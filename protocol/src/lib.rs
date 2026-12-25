@@ -117,6 +117,8 @@ pub mod door {
     #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
     #[serde(rename_all = "kebab-case", tag = "type")]
     pub enum Ask {
+        /// Say the secret, so that the one who asks knows it is talking to this person's ZDM.
+        Prove,
         /// Show the window.
         Open,
     }
@@ -126,5 +128,6 @@ pub mod door {
     pub enum Answer {
         Ok,
         No,
+        Secret { secret: String },
     }
 }

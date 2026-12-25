@@ -79,21 +79,39 @@ fn draws_better_alone() -> bool {
         return false;
     }
     let found = Instance::new(&InstanceDescriptor::default()).enumerate_adapters(Backends::all());
-    found.iter().map(|a| a.get_info()).all(|card| imitated(card.device_type, card.vendor))
+    found.iter().all(|card| imitated(&card.get_info()))
 }
 
-fn imitated(kind: wgpu::DeviceType, maker: u32) -> bool {
+fn imitated(card: &wgpu::AdapterInfo) -> bool {
+    use wgpu::{Backend, DeviceType};
     // Virtual cards may call themselves real ones: Microsoft, VMware, VirtualBox, Red Hat (two numbers), Parallels.
-    const VIRTUAL: [u32; 6] = [0x1414, 0x15ad, 0x80ee, 0x1af4, 0x1b36, 0x1ab8];
-    matches!(kind, wgpu::DeviceType::Cpu | wgpu::DeviceType::VirtualGpu) || VIRTUAL.contains(&maker)
+    const MAKERS: [u32; 6] = [0x1414, 0x15ad, 0x80ee, 0x1af4, 0x1b36, 0x1ab8];
+    const NAMES: [&str; 4] = ["svga3d", "virgl", "llvmpipe", "virtualbox"];
+    let name = card.name.to_lowercase();
+    matches!(card.device_type, DeviceType::Cpu | DeviceType::VirtualGpu)
+        || MAKERS.contains(&card.vendor)
+        || NAMES.iter().any(|virtual_one| name.contains(virtual_one))
+        // A real card on Windows 10 or later also knows DirectX 12 or Vulkan.
+        || (cfg!(windows) && card.backend == Backend::Gl)
 }
 
 #[test]
 fn only_real_cards_count() {
-    use wgpu::DeviceType::{Cpu, DiscreteGpu, IntegratedGpu, Other};
-    let (nvidia, intel, vmware) = (0x10de, 0x8086, 0x15ad);
-    assert!(imitated(Cpu, intel) && imitated(DiscreteGpu, vmware));
-    assert!(!imitated(DiscreteGpu, nvidia) && !imitated(IntegratedGpu, intel) && !imitated(Other, nvidia));
+    use wgpu::{Backend, DeviceType};
+    let card = |name: &str, vendor, device_type, backend| wgpu::AdapterInfo {
+        name: name.into(),
+        vendor,
+        device: 0,
+        device_type,
+        driver: String::new(),
+        driver_info: String::new(),
+        backend,
+    };
+    assert!(imitated(&card("Microsoft Basic Render Driver", 0x1414, DeviceType::Cpu, Backend::Dx12)));
+    assert!(imitated(&card("SVGA3D; build: RELEASE", 0, DeviceType::Other, Backend::Gl)));
+    assert!(imitated(&card("VMware SVGA 3D", 0x15ad, DeviceType::DiscreteGpu, Backend::Vulkan)));
+    assert!(!imitated(&card("NVIDIA GeForce RTX 4070", 0x10de, DeviceType::DiscreteGpu, Backend::Vulkan)));
+    assert!(!imitated(&card("Intel(R) UHD Graphics", 0x8086, DeviceType::IntegratedGpu, Backend::Dx12)));
 }
 
 fn main() -> iced::Result {

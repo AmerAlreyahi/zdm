@@ -1,8 +1,10 @@
 //! The private door of the running ZDM: a socket, or a named pipe on Windows. Only this person can open it, and
 //! nothing listens on the network. A second start knocks here instead of opening a second ZDM.
 //!
-//! One line of JSON in, one line out, as in `protocol/`.
+//! One line of JSON in, one line out, as in `protocol/`. The first question is always for the secret: it lies in a file
+//! only this person can read, so a program of somebody else on the computer can't pretend to be ZDM.
 use std::io::{BufRead, BufReader, Read, Write};
+use std::path::PathBuf;
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -13,6 +15,41 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
 use zdm_protocol::door::{Answer, Ask};
 
 use crate::app::Message;
+
+/// What the running ZDM writes down for those who want to ask it.
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+struct Note {
+    /// The name of the pipe. New at every start, so that nobody can take it beforehand.
+    name: String,
+    secret: String,
+}
+
+impl Note {
+    fn new() -> Self {
+        use std::hash::{BuildHasher, RandomState};
+        // Each state is made from the random numbers of the system.
+        let random = || (0..4).map(|i| format!("{:016x}", RandomState::new().hash_one(i))).collect();
+        Self { name: random(), secret: random() }
+    }
+
+    fn file() -> Option<PathBuf> {
+        Some(crate::prefs::folder()?.join("door.json"))
+    }
+
+    fn read() -> Option<Self> {
+        serde_json::from_slice(&std::fs::read(Self::file()?).ok()?).ok()
+    }
+
+    fn write(&self) -> Option<()> {
+        let file = Self::file()?;
+        let _ = std::fs::remove_file(&file);
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        options.open(file).ok()?.write_all(&serde_json::to_vec(self).ok()?).ok()
+    }
+}
 
 const LONGEST: u64 = 1 << 20;
 const PATIENCE: Duration = Duration::from_secs(3);
@@ -35,7 +72,7 @@ mod place {
         private.then(|| folder.join("zdm.sock"))
     }
 
-    pub fn knock() -> Option<UnixStream> {
+    pub fn knock(_: &super::Note) -> Option<UnixStream> {
         UnixStream::connect(path()?).ok()
     }
 
@@ -43,7 +80,7 @@ mod place {
 
     impl Door {
         /// Only for the ZDM that holds the list: what is there belongs to one that is gone.
-        pub fn open() -> Option<Self> {
+        pub fn open(_: &super::Note) -> Option<Self> {
             let path = path()?;
             let _ = std::fs::remove_file(&path);
             UnixListener::bind(path).ok().map(Self)
@@ -59,25 +96,31 @@ mod place {
 mod place {
     use tokio::net::windows::named_pipe::{NamedPipeServer, ServerOptions};
 
-    fn name() -> Option<String> {
-        Some(format!(r"\\.\pipe\zdm-{}", std::env::var("USERNAME").ok()?))
+    fn name(note: &super::Note) -> String {
+        format!(r"\\.\pipe\zdm-{}", note.name)
     }
 
-    pub fn knock() -> Option<std::fs::File> {
-        std::fs::OpenOptions::new().read(true).write(true).open(name()?).ok()
+    pub fn knock(note: &super::Note) -> Option<std::fs::File> {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        // SECURITY_IDENTIFICATION: whoever answers can't act in this person's name.
+        const IDENTIFICATION: u32 = 0x0001_0000;
+        let mut options = std::fs::OpenOptions::new();
+        options.read(true).write(true).security_qos_flags(IDENTIFICATION).open(name(note)).ok()
     }
 
-    pub struct Door(NamedPipeServer);
+    pub struct Door(NamedPipeServer, String);
 
     impl Door {
-        pub fn open() -> Option<Self> {
+        pub fn open(note: &super::Note) -> Option<Self> {
+            let name = name(note);
             // Fails if somebody else already has a pipe of this name.
-            ServerOptions::new().first_pipe_instance(true).create(name()?).ok().map(Self)
+            let first = ServerOptions::new().first_pipe_instance(true).create(&name).ok()?;
+            Some(Self(first, name))
         }
 
         pub async fn guest(&mut self) -> Option<NamedPipeServer> {
             self.0.connect().await.ok()?;
-            let next = ServerOptions::new().create(name()?).ok()?;
+            let next = ServerOptions::new().create(&self.1).ok()?;
             Some(std::mem::replace(&mut self.0, next))
         }
     }
@@ -88,28 +131,40 @@ pub fn show_the_open_one() -> bool {
     let (tx, rx) = mpsc::channel();
     // In a thread, because a stuck ZDM must not hold this one.
     std::thread::spawn(move || {
-        let answer = place::knock().and_then(|door| ask(door, &Ask::Open));
-        let _ = tx.send(matches!(answer, Some(Answer::Ok)));
+        let shown =
+            Note::read().is_some_and(|note| place::knock(&note).is_some_and(|door| show(door, &note.secret)));
+        let _ = tx.send(shown);
     });
     rx.recv_timeout(PATIENCE).unwrap_or(false)
 }
 
-fn ask(mut door: impl Read + Write, what: &Ask) -> Option<Answer> {
+/// Asks for nothing before the other side has proved to be ZDM.
+fn show(door: impl Read + Write, secret: &str) -> bool {
+    let mut door = BufReader::new(door);
+    matches!(ask(&mut door, &Ask::Prove), Some(Answer::Secret { secret: said }) if said == secret)
+        && matches!(ask(&mut door, &Ask::Open), Some(Answer::Ok))
+}
+
+fn ask(door: &mut BufReader<impl Read + Write>, what: &Ask) -> Option<Answer> {
     let mut line = serde_json::to_vec(what).ok()?;
     line.push(b'\n');
-    door.write_all(&line).ok()?;
+    door.get_mut().write_all(&line).ok()?;
     let mut answer = String::new();
-    BufReader::new(door.take(LONGEST)).read_line(&mut answer).ok()?;
+    door.take(LONGEST).read_line(&mut answer).ok()?;
     serde_json::from_str(&answer).ok()
 }
 
 pub fn guests() -> Subscription<Message> {
     Subscription::run(|| {
         stream::channel(16, async |window: Sender<Message>| {
-            let Some(mut door) = place::Door::open() else { return };
+            let note = Note::new();
+            let Some(mut door) = place::Door::open(&note) else { return };
+            if note.write().is_none() {
+                return;
+            }
             loop {
                 match door.guest().await {
-                    Some(guest) => drop(tokio::spawn(serve(guest, window.clone()))),
+                    Some(guest) => drop(tokio::spawn(serve(guest, window.clone(), note.secret.clone()))),
                     None => tokio::time::sleep(PATIENCE).await,
                 }
             }
@@ -120,23 +175,26 @@ pub fn guests() -> Subscription<Message> {
 async fn serve(
     guest: impl tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
     mut window: Sender<Message>,
+    secret: String,
 ) {
     let (read, mut write) = tokio::io::split(guest);
-    let mut line = String::new();
     let mut read = tokio::io::BufReader::new(read.take(LONGEST));
-    if !matches!(tokio::time::timeout(PATIENCE, read.read_line(&mut line)).await, Ok(Ok(1..))) {
-        return;
-    }
-    let answer = match serde_json::from_str(&line) {
-        Ok(Ask::Open) if window.send(Message::Show).await.is_ok() => Answer::Ok,
-        _ => Answer::No,
-    };
-    if let Ok(mut answer) = serde_json::to_vec(&answer) {
+    // Until the guest leaves, says nothing for a while, or has said too much.
+    loop {
+        let mut line = String::new();
+        if !matches!(tokio::time::timeout(PATIENCE, read.read_line(&mut line)).await, Ok(Ok(1..))) {
+            return;
+        }
+        let answer = match serde_json::from_str(&line) {
+            Ok(Ask::Prove) => Answer::Secret { secret: secret.clone() },
+            Ok(Ask::Open) if window.send(Message::Show).await.is_ok() => Answer::Ok,
+            _ => Answer::No,
+        };
+        let Ok(mut answer) = serde_json::to_vec(&answer) else { return };
         answer.push(b'\n');
-        let _ = write.write_all(&answer).await;
-        let _ = write.flush().await;
-        // On Windows an answer nobody has read yet is lost when the pipe closes.
-        let _ = tokio::time::timeout(PATIENCE, read.read_line(&mut line)).await;
+        if write.write_all(&answer).await.is_err() || write.flush().await.is_err() {
+            return;
+        }
     }
 }
 
@@ -149,11 +207,12 @@ mod tests {
         for (says, answer, shown) in [
             ("{\"type\":\"open\"}\n", "{\"type\":\"ok\"}\n", true),
             ("{\"type\":\"format\"}\n", "{\"type\":\"no\"}\n", false),
+            ("{\"type\":\"prove\"}\n", "{\"type\":\"secret\",\"secret\":\"s\"}\n", false),
             ("nonsense\n", "{\"type\":\"no\"}\n", false),
         ] {
             let (mut guest, door) = tokio::io::duplex(1024);
             let (tx, mut rx) = iced::futures::channel::mpsc::channel(4);
-            let serving = tokio::spawn(serve(door, tx));
+            let serving = tokio::spawn(serve(door, tx, "s".into()));
             guest.write_all(says.as_bytes()).await.unwrap();
             let mut got = String::new();
             tokio::io::BufReader::new(&mut guest).read_line(&mut got).await.unwrap();
@@ -162,5 +221,34 @@ mod tests {
             serving.await.unwrap();
             assert_eq!(matches!(rx.try_recv(), Ok(Message::Show)), shown);
         }
+    }
+
+    /// Says the same thing to everything, and keeps what it heard.
+    struct Stranger(std::io::Cursor<Vec<u8>>, Vec<u8>);
+
+    impl Read for Stranger {
+        fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+            Read::read(&mut self.0, buffer)
+        }
+    }
+
+    impl Write for Stranger {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            Write::write(&mut self.1, bytes)
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_stranger_is_not_believed() {
+        let says = |answer: &str| {
+            Stranger(std::io::Cursor::new(format!("{answer}\n{{\"type\":\"ok\"}}\n").into()), Vec::new())
+        };
+        assert!(show(says(r#"{"type":"secret","secret":"right"}"#), "right"));
+        assert!(!show(says(r#"{"type":"secret","secret":"wrong"}"#), "right"));
+        assert!(!show(says(r#"{"type":"ok"}"#), "right"));
+        assert_ne!(Note::new().secret, Note::new().secret);
     }
 }
