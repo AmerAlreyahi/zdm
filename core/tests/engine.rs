@@ -1,0 +1,541 @@
+//! The engine against a site that misbehaves on request. Names say which Z-04 behaviour they prove.
+mod server;
+
+use server::Server;
+use sha2::{Digest, Sha256};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
+use zdm_core::{Download, Engine, Id, New, Problem, Settings, State, Tuning};
+
+const MIB: usize = 1 << 20;
+
+/// A folder that goes when the test does.
+struct Temp(PathBuf);
+
+impl Temp {
+    fn new() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!("zdm-test-{}-{n}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).unwrap();
+        Self(path)
+    }
+
+    fn files(&self) -> PathBuf {
+        self.0.join("files")
+    }
+}
+
+impl Drop for Temp {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn quick() -> Tuning {
+    Tuning { retry_wait: Duration::from_millis(5), retries: 4, ..Tuning::default() }
+}
+
+fn engine(temp: &Temp) -> Arc<Engine> {
+    Engine::open_with(&temp.0, quick()).unwrap()
+}
+
+fn new(temp: &Temp, url: String, connections: u8) -> New {
+    let folder = temp.files().to_string_lossy().into_owned();
+    New { url, name: String::new(), folder, connections, start_at: None, sha256: None }
+}
+
+fn get(engine: &Engine, id: Id) -> Download {
+    engine.list().into_iter().find(|d| d.id == id).expect("in the list")
+}
+
+async fn until(engine: &Engine, id: Id, what: impl Fn(&Download) -> bool) -> Download {
+    let began = Instant::now();
+    loop {
+        let d = get(engine, id);
+        if what(&d) {
+            return d;
+        }
+        assert!(began.elapsed() < Duration::from_secs(20), "stuck: {d:?}");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+async fn ended(engine: &Engine, id: Id) -> Download {
+    until(engine, id, |d| matches!(d.state, State::Done | State::NeedsYou)).await
+}
+
+#[track_caller]
+fn identical(d: &Download, server: &Server) {
+    assert_eq!(d.state, State::Done, "{:?}", d.problem);
+    let got = std::fs::read(&d.path).unwrap();
+    // Not assert_eq: a failure would print megabytes.
+    assert!(got.len() == server.file().len() && got == *server.file(), "the file differs");
+    assert!(!Path::new(&format!("{}.zdmpart", d.path)).exists());
+}
+
+/// The parts cover the file once each and all are full.
+#[track_caller]
+fn covered(d: &Download) {
+    let mut at = 0;
+    for p in &d.parts {
+        assert_eq!((p.start, p.done), (at, p.end - p.start), "{:?}", d.parts);
+        at = p.end;
+    }
+    assert_eq!(Some(at), d.size);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn z04_eight_parts_give_an_identical_file() {
+    let (temp, server) = (Temp::new(), Server::start(64 * MIB).await);
+    let engine = engine(&temp);
+    let probe = engine.probe(&server.url()).await.unwrap();
+    assert_eq!((probe.name.as_str(), probe.size, probe.resumable), ("big file.bin", Some(64 << 20), true));
+    let id = engine.add(new(&temp, server.url(), 8)).await.unwrap();
+    let d = ended(&engine, id).await;
+    identical(&d, &server);
+    covered(&d);
+    assert!(d.parts.len() >= 8 && d.average > 0);
+    engine.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn z04_ten_cuts_still_give_an_identical_file() {
+    let (temp, server) = (Temp::new(), Server::start(16 * MIB).await);
+    (server.site().cuts, server.site().cut_after) = (10, 300_000);
+    let engine = engine(&temp);
+    let id = engine.add(new(&temp, server.url(), 4)).await.unwrap();
+    let d = ended(&engine, id).await;
+    identical(&d, &server);
+    covered(&d);
+    assert_eq!(server.site().cuts, 0);
+    engine.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn z04_pause_reopen_and_finish() {
+    let (temp, server) = (Temp::new(), Server::start(8 * MIB).await);
+    server.site().slow = Some(Duration::from_millis(10));
+    let first = engine(&temp);
+    let id = first.add(new(&temp, server.url(), 4)).await.unwrap();
+    until(&first, id, |d| d.done > MIB as u64).await;
+    first.pause(id);
+    assert_eq!(get(&first, id).state, State::Paused);
+    first.close().await;
+    let paused = get(&first, id);
+    drop(first);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(temp.0.join("downloads.json")).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600, "links can hold tokens");
+    }
+
+    server.site().slow = None;
+    server.site().asked.clear();
+    let second = engine(&temp);
+    let back = get(&second, id);
+    assert_eq!((back.state, back.done), (State::Paused, paused.done));
+    second.resume(id);
+    let d = ended(&second, id).await;
+    identical(&d, &server);
+    // Only what was missing is asked for again.
+    let starts: Vec<u64> = server.site().asked.iter().map(|a| a.0).collect();
+    for p in &paused.parts {
+        assert!(p.done == p.end - p.start || starts.contains(&(p.start + p.done)), "{starts:?}");
+    }
+    second.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn z04_running_downloads_come_back_after_a_restart() {
+    let (temp, server) = (Temp::new(), Server::start(8 * MIB).await);
+    server.site().slow = Some(Duration::from_millis(10));
+    let first = engine(&temp);
+    let id = first.add(new(&temp, server.url(), 4)).await.unwrap();
+    until(&first, id, |d| d.done > MIB as u64).await;
+    first.close().await;
+    drop(first);
+    server.site().slow = None;
+    let second = engine(&temp);
+    assert!(get(&second, id).done > 0);
+    identical(&ended(&second, id).await, &server);
+    second.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn z04_a_slow_part_gets_help() {
+    let (temp, server) = (Temp::new(), Server::start(16 * MIB).await);
+    // The second of four parts takes 2.5 s on its own if nobody helps.
+    (server.site().slow, server.site().slow_from) = (Some(Duration::from_millis(10)), Some(4 << 20));
+    let engine = engine(&temp);
+    let began = Instant::now();
+    let id = engine.add(new(&temp, server.url(), 4)).await.unwrap();
+    let d = ended(&engine, id).await;
+    identical(&d, &server);
+    covered(&d);
+    assert!(d.parts.len() > 4, "no part was split: {:?}", d.parts);
+    assert!(began.elapsed() < Duration::from_secs(2), "{:?}", began.elapsed());
+    {
+        let site = server.site();
+        // Every part was asked for from its own start, once.
+        let mut starts: Vec<u64> = site.asked.iter().map(|a| a.0).collect();
+        starts.sort_unstable();
+        assert_eq!(starts, d.parts.iter().map(|p| p.start).collect::<Vec<_>>());
+        // A cut connection leaves a little in its buffers; nothing near a part is sent twice.
+        assert!(site.sent < (16 * MIB + 4 * MIB) as u64, "sent {}", site.sent);
+    }
+    engine.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn z04_a_changed_file_is_never_mixed() {
+    let (temp, server) = (Temp::new(), Server::start(8 * MIB).await);
+    server.site().slow = Some(Duration::from_millis(10));
+    let engine = engine(&temp);
+    let id = engine.add(new(&temp, server.url(), 4)).await.unwrap();
+    until(&engine, id, |d| d.done > MIB as u64).await;
+    engine.pause(id);
+    server.site().etag = "\"two\"".into();
+    server.site().slow = None;
+    engine.resume(id);
+    let d = ended(&engine, id).await;
+    assert_eq!(d.problem, Some(Problem::Changed));
+    assert!(!Path::new(&d.path).exists());
+    // Resuming then starts again from nothing.
+    engine.resume(id);
+    identical(&ended(&engine, id).await, &server);
+    engine.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn z04_a_file_that_changes_under_a_connection_is_noticed() {
+    let (temp, server) = (Temp::new(), Server::start(8 * MIB).await);
+    (server.site().slow, server.site().cuts, server.site().cut_after) =
+        (Some(Duration::from_millis(5)), 4, MIB);
+    let engine = engine(&temp);
+    let id = engine.add(new(&temp, server.url(), 4)).await.unwrap();
+    until(&engine, id, |d| d.done > 0).await;
+    server.site().etag = "\"two\"".into();
+    let d = ended(&engine, id).await;
+    assert_eq!(d.problem, Some(Problem::Changed));
+    engine.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn z04_checksum_right_and_wrong() {
+    let (temp, server) = (Temp::new(), Server::start(MIB / 2).await);
+    let right: String = Sha256::digest(server.file().as_slice()).iter().map(|b| format!("{b:02X}")).collect();
+    let engine = engine(&temp);
+    let id = engine.add(New { sha256: Some(right), ..new(&temp, server.url(), 2) }).await.unwrap();
+    identical(&ended(&engine, id).await, &server);
+
+    let id = engine.add(New { sha256: Some("0".repeat(64)), ..new(&temp, server.url(), 2) }).await.unwrap();
+    let d = ended(&engine, id).await;
+    assert_eq!(d.problem, Some(Problem::WrongChecksum));
+    assert!(!Path::new(&d.path).exists(), "a wrong file never gets its name");
+    let wrong = New { sha256: Some("abc".into()), ..new(&temp, server.url(), 2) };
+    assert!(engine.add(wrong).await.is_err());
+    engine.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn z04_sites_without_ranges_or_length() {
+    for (no_ranges, no_length) in [(true, false), (true, true)] {
+        let (temp, server) = (Temp::new(), Server::start(3 * MIB).await);
+        (server.site().no_ranges, server.site().no_length) = (no_ranges, no_length);
+        // A cut means starting over; with no length a cut can't be seen, so none then.
+        if !no_length {
+            (server.site().cuts, server.site().cut_after) = (2, MIB);
+        }
+        let engine = engine(&temp);
+        assert!(!engine.probe(&server.url()).await.unwrap().resumable);
+        let id = engine.add(new(&temp, server.url(), 8)).await.unwrap();
+        let d = ended(&engine, id).await;
+        identical(&d, &server);
+        assert_eq!((d.parts.len(), d.resumable, d.size), (1, false, Some(3 << 20)));
+        engine.close().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn z04_an_empty_file() {
+    let (temp, server) = (Temp::new(), Server::start(0).await);
+    server.site().no_ranges = true;
+    let engine = engine(&temp);
+    let id = engine.add(new(&temp, server.url(), 8)).await.unwrap();
+    identical(&ended(&engine, id).await, &server);
+    engine.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn z04_busy_sites_and_refused_connections() {
+    let (temp, server) = (Temp::new(), Server::start(8 * MIB).await);
+    (server.site().busy, server.site().max_connections) = (1, Some(2));
+    server.site().slow = Some(Duration::from_millis(1));
+    let engine = engine(&temp);
+    let began = Instant::now();
+    // Named, so that adding asks the site nothing and the download meets the 429.
+    let id = engine.add(New { name: "busy.bin".into(), ..new(&temp, server.url(), 8) }).await.unwrap();
+    identical(&ended(&engine, id).await, &server);
+    assert!(began.elapsed() >= Duration::from_secs(1), "Retry-After was ignored");
+    assert!(server.site().refused > 1);
+    engine.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn z04_wrong_content_range_is_retried_then_reported() {
+    let (temp, server) = (Temp::new(), Server::start(4 * MIB).await);
+    server.site().wrong_range = 3;
+    let engine = engine(&temp);
+    let id = engine.add(new(&temp, server.url(), 2)).await.unwrap();
+    identical(&ended(&engine, id).await, &server);
+
+    server.site().wrong_range = 1000;
+    let id = engine.add(new(&temp, server.url(), 2)).await.unwrap();
+    let d = ended(&engine, id).await;
+    assert!(matches!(d.problem, Some(Problem::Other { .. })), "{:?}", d.problem);
+    assert_eq!(d.done, 0, "nothing wrong was written");
+    engine.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn z04_an_expired_link_takes_a_new_one() {
+    let (temp, server) = (Temp::new(), Server::start(8 * MIB).await);
+    server.site().slow = Some(Duration::from_millis(10));
+    let engine = engine(&temp);
+    let id = engine.add(new(&temp, server.url(), 4)).await.unwrap();
+    until(&engine, id, |d| d.done > MIB as u64).await;
+    engine.pause(id);
+    server.site().expired = Some("/files/big%20file.bin");
+    server.site().slow = None;
+    engine.resume(id);
+    let d = ended(&engine, id).await;
+    assert_eq!(d.problem, Some(Problem::LinkExpired));
+    let had = d.done;
+    let error = engine.probe(&server.url()).await.unwrap_err();
+    assert!(error.to_string().contains("no longer works"), "{error}");
+
+    let other = Server::start(MIB).await;
+    assert!(engine.new_link(id, &other.url()).await.is_err(), "a different file");
+    server.site().asked.clear();
+    engine.new_link(id, &format!("{}/fresh", server.address)).await.unwrap();
+    let d = ended(&engine, id).await;
+    identical(&d, &server);
+    let again: u64 = server.site().asked.iter().map(|a| a.1 - a.0).sum();
+    assert!(again <= (8 * MIB) as u64 - had + (4 * MIB) as u64, "started over");
+    engine.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn z04_a_site_that_never_answers_is_unreachable() {
+    let temp = Temp::new();
+    // A port nothing listens on.
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let engine = engine(&temp);
+    let id = engine.add(new(&temp, format!("http://127.0.0.1:{port}/x.bin"), 4)).await.unwrap();
+    let d = ended(&engine, id).await;
+    assert_eq!((d.problem, d.name.as_str()), (Some(Problem::Unreachable), "x.bin"));
+    assert!(engine.add(new(&temp, "ftp://example.com/x".into(), 1)).await.is_err());
+    engine.close().await;
+}
+
+/// Downloads `count` files of `len` at `limit` and returns the seconds taken.
+async fn timed(temp: &Temp, server: &Server, count: usize, limit: u64) -> f64 {
+    let engine = engine(temp);
+    engine.set_settings(Settings { down_limit: limit, ..Settings::default() });
+    let began = Instant::now();
+    let mut ids = Vec::new();
+    for _ in 0..count {
+        ids.push(engine.add(new(temp, server.url(), 4)).await.unwrap());
+    }
+    for &id in &ids {
+        identical(&ended(&engine, id).await, server);
+    }
+    let took = began.elapsed().as_secs_f64();
+    engine.close().await;
+    took
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn z04_one_limit_holds_for_everything() {
+    let (temp, server) = (Temp::new(), Server::start(4 * MIB).await);
+    // 8 MiB in all at 4 MiB/s.
+    let took = timed(&temp, &server, 2, 4 << 20).await;
+    assert!((1.7..=2.3).contains(&took), "{took} s for 2 s of data");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn z04_at_once_holds_and_the_rest_wait_in_order() {
+    let (temp, server) = (Temp::new(), Server::start(2 * MIB).await);
+    server.site().slow = Some(Duration::from_millis(5));
+    let engine = engine(&temp);
+    engine.set_settings(Settings { at_once: 2, ..Settings::default() });
+    let mut ids = Vec::new();
+    for _ in 0..5 {
+        ids.push(engine.add(new(&temp, server.url(), 1)).await.unwrap());
+    }
+    let mut most = 0;
+    let mut finished = Vec::new();
+    let began = Instant::now();
+    while finished.len() < 5 {
+        assert!(began.elapsed() < Duration::from_secs(20), "stuck: {finished:?}");
+        let list = engine.list();
+        most = most.max(list.iter().filter(|d| d.state == State::Running).count());
+        for d in &list {
+            if d.state == State::Done && !finished.contains(&d.id) {
+                finished.push(d.id);
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert_eq!(most, 2);
+    assert_eq!(finished.last(), Some(&ids[4]));
+    engine.close().await;
+    let again = Engine::open(&temp.0).unwrap();
+    assert_eq!(again.settings().at_once, 2);
+    assert_eq!(again.list().iter().map(|d| d.id).collect::<Vec<_>>(), ids);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn z04_scheduled_downloads_wait_and_resume_starts_them() {
+    let (temp, server) = (Temp::new(), Server::start(MIB).await);
+    let engine = engine(&temp);
+    let later = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() + 3600;
+    let id = engine.add(New { start_at: Some(later as i64), ..new(&temp, server.url(), 1) }).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(get(&engine, id).state, State::Scheduled);
+    engine.pause_all();
+    assert_eq!(get(&engine, id).state, State::Paused);
+    engine.resume_all();
+    assert_eq!(get(&engine, id).state, State::Scheduled);
+    engine.resume(id);
+    identical(&ended(&engine, id).await, &server);
+    engine.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn z04_no_space_before_and_while_downloading() {
+    let (temp, server) = (Temp::new(), Server::start(4 * MIB).await);
+    let free = Arc::new(AtomicU64::new(1000));
+    let probe = free.clone();
+    let tuning = Tuning { free_space: Arc::new(move |_| Ok(probe.load(Ordering::Relaxed))), ..quick() };
+    let engine = Engine::open_with(&temp.0, tuning).unwrap();
+    let id = engine.add(new(&temp, server.url(), 2)).await.unwrap();
+    let d = ended(&engine, id).await;
+    assert_eq!(d.problem, Some(Problem::NoSpace { needed: 4 << 20, free: 1000 }));
+    assert!(server.site().asked.is_empty());
+
+    free.store(u64::MAX, Ordering::Relaxed);
+    server.site().slow = Some(Duration::from_millis(20));
+    engine.resume(id);
+    until(&engine, id, |d| d.done > 0).await;
+    free.store(1000, Ordering::Relaxed);
+    let d = ended(&engine, id).await;
+    assert!(matches!(d.problem, Some(Problem::NoSpace { free: 1000, .. })), "{:?}", d.problem);
+    engine.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn z04_existing_files_are_never_overwritten() {
+    let (temp, server) = (Temp::new(), Server::start(MIB).await);
+    std::fs::create_dir_all(temp.files()).unwrap();
+    let mine = temp.files().join("big file.bin");
+    std::fs::write(&mine, b"mine").unwrap();
+    server.site().slow = Some(Duration::from_millis(5));
+    let engine = engine(&temp);
+    let first = engine.add(new(&temp, server.url(), 1)).await.unwrap();
+    let second = engine.add(new(&temp, server.url(), 1)).await.unwrap();
+    assert_eq!(get(&engine, first).name, "big file (2).bin");
+    assert_eq!(get(&engine, second).name, "big file (3).bin");
+    // Somebody takes the name while it downloads.
+    let taken = temp.files().join("big file (2).bin");
+    std::fs::write(&taken, b"theirs").unwrap();
+    let d = ended(&engine, first).await;
+    identical(&d, &server);
+    assert_ne!(Path::new(&d.path), taken);
+    assert_eq!(std::fs::read(&taken).unwrap(), b"theirs");
+    assert_eq!(std::fs::read(&mine).unwrap(), b"mine");
+    engine.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn z04_names_from_the_site_stay_in_the_folder() {
+    let (temp, server) = (Temp::new(), Server::start(1000).await);
+    server.site().disposition = Some("attachment; filename=\"../../evil.sh\"");
+    let engine = engine(&temp);
+    let id = engine.add(new(&temp, server.url(), 1)).await.unwrap();
+    let d = ended(&engine, id).await;
+    identical(&d, &server);
+    assert_eq!(Path::new(&d.path).parent(), Some(temp.files().as_path()));
+    engine.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn z04_remove_takes_the_data_with_it() {
+    let (temp, server) = (Temp::new(), Server::start(4 * MIB).await);
+    let engine = engine(&temp);
+    let done = engine.add(new(&temp, server.url(), 2)).await.unwrap();
+    let kept = ended(&engine, done).await.path;
+    server.site().slow = Some(Duration::from_millis(20));
+    let running = engine.add(new(&temp, server.url(), 2)).await.unwrap();
+    until(&engine, running, |d| d.done > 0).await;
+    engine.remove(running, true);
+    engine.remove(done, false);
+    assert!(engine.list().is_empty());
+    engine.close().await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let left: Vec<_> = std::fs::read_dir(temp.files()).unwrap().map(|e| e.unwrap().path()).collect();
+    assert_eq!(left, [PathBuf::from(kept)]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn z04_a_damaged_list_is_kept_aside() {
+    let temp = Temp::new();
+    std::fs::write(temp.0.join("downloads.json"), b"{ half").unwrap();
+    std::fs::write(temp.0.join("settings.json"), b"nonsense").unwrap();
+    let engine = engine(&temp);
+    assert!(engine.list().is_empty());
+    assert_eq!(engine.settings(), Settings::default());
+    engine.close().await;
+    let aside = |name: &str| {
+        let found = std::fs::read_dir(&temp.0)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .find(|p| p.file_name().unwrap().to_string_lossy().starts_with(&format!("{name}.damaged")));
+        std::fs::read(found.expect("kept aside")).unwrap()
+    };
+    assert_eq!(aside("downloads.json"), b"{ half");
+    assert_eq!(aside("settings.json"), b"nonsense");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn z04_parts_stay_on_the_mirror_a_redirect_chose() {
+    let (temp, server) = (Temp::new(), Server::start(4 * MIB).await);
+    let engine = engine(&temp);
+    let link = New { name: "x.bin".into(), ..new(&temp, format!("{}/go", server.address), 4) };
+    let id = engine.add(link).await.unwrap();
+    identical(&ended(&engine, id).await, &server);
+    assert_eq!(server.site().redirects, 1);
+    engine.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn z04_new_link_before_any_byte_and_remove_from_another_thread() {
+    let (temp, server) = (Temp::new(), Server::start(2 * MIB).await);
+    server.site().expired = Some("/old");
+    let engine = engine(&temp);
+    let id = engine.add(new(&temp, format!("{}/old", server.address), 2)).await.unwrap();
+    assert_eq!(ended(&engine, id).await.problem, Some(Problem::LinkExpired));
+    engine.new_link(id, &server.url()).await.unwrap();
+    identical(&ended(&engine, id).await, &server);
+    // A window calls from its own thread, outside the runtime.
+    let window = engine.clone();
+    std::thread::spawn(move || window.remove(id, true)).join().unwrap();
+    engine.close().await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(std::fs::read_dir(temp.files()).unwrap().count(), 0);
+}

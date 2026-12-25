@@ -11,6 +11,11 @@ zdm-protocol.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
+reqwest.workspace = true
+fs4.workspace = true
+sha2.workspace = true
+httpdate.workspace = true
+percent-encoding.workspace = true
 
 [lints]
 workspace = true

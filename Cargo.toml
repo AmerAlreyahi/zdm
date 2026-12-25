@@ -19,6 +19,12 @@ iced = { version = "0.14", default-features = false, features = [
   "wgpu-bare", "tiny-skia", "x11", "wayland", "tokio", "canvas", "svg", "image-without-codecs", "advanced", "web-colors",
 ] }
 iced_test = "0.14"
+# The download engine. HTTP/1.1 only; TLS with rustls and the system's trusted roots.
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "system-proxy"] }
+fs4 = "1"
+sha2 = "0.11"
+httpdate = "1"
+percent-encoding = "2"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
