@@ -12,9 +12,17 @@ zdm-core.workspace = true
 zdm-ui-kit.workspace = true
 iced.workspace = true
 tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+dirs.workspace = true
+url.workspace = true
+rfd.workspace = true
 
 [dev-dependencies]
 iced_test.workspace = true
+# Time that jumps ahead, so that no test waits.
+tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true

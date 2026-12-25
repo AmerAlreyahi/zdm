@@ -674,3 +674,13 @@ async fn z04_a_part_file_that_is_a_hard_link_is_left_alone() {
     assert!(matches!(d.problem, Some(Problem::Other { .. })), "{:?}", d.problem);
     engine.close().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn z04_a_second_engine_on_the_same_list_is_refused() {
+    let temp = Temp::new();
+    let first = engine(&temp);
+    let refused = Engine::open_with(&temp.0, quick()).err().map(|e| e.to_string());
+    assert_eq!(refused.as_deref(), Some("ZDM is already open."));
+    first.close().await;
+    engine(&temp).close().await;
+}

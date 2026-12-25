@@ -193,6 +193,8 @@ pub(crate) struct Shared {
     pub limit: Limiter,
     pub tuning: Tuning,
     dir: PathBuf,
+    /// Locked until the engine is closed.
+    only: Mutex<Option<fs::File>>,
     /// Held while saving, which keeps part files open.
     pub saving: tokio::sync::Mutex<()>,
 }
@@ -257,6 +259,13 @@ impl Engine {
     pub fn open_with(dir: &Path, tuning: Tuning) -> Result<Arc<Engine>, Error> {
         let folder = |_| Error::new("ZDM can't use the folder where it keeps its list.");
         fs::create_dir_all(dir).map_err(folder)?;
+        let only = fs::File::create(dir.join("lock")).map_err(folder)?;
+        // Two engines would write over each other's list. The system frees the lock if ZDM crashes.
+        match only.try_lock() {
+            Err(fs::TryLockError::WouldBlock) => return Err(Error::new("ZDM is already open.")),
+            // Some network drives have no locks; the list is still worth opening.
+            Ok(()) | Err(fs::TryLockError::Error(_)) => {}
+        }
         let settings: Settings = store::load(dir, SETTINGS).map_err(folder)?;
         let records: Vec<Record> = store::load(dir, DOWNLOADS).map_err(folder)?;
         let http = link::client(tuning.read_timeout)
@@ -281,6 +290,7 @@ impl Engine {
             http,
             tuning,
             dir: dir.to_owned(),
+            only: Mutex::new(Some(only)),
             saving: tokio::sync::Mutex::new(()),
         });
         tokio::spawn(clock(shared.clone()));
@@ -508,6 +518,7 @@ impl Engine {
         }
         self.shared.list().dirty = true;
         self.shared.save().await;
+        self.shared.only.lock().unwrap_or_else(|e| e.into_inner()).take();
     }
 
     fn stop(&self) {

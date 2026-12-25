@@ -66,11 +66,12 @@ function noteFor(reply: Reply, url: string, name: string, from: { private: boole
 async function add(url: string, o: { name?: string; size?: number; referrer?: string; page?: string; storeId?: string; private: boolean }) {
   // Chrome doesn't name a private window's cookie jar, so no sign-in goes with its downloads.
   const cookies = o.private && !o.storeId ? '' : await cookiesFor(url, o.storeId);
+  const referrer = referrerFor(o.referrer ?? '', url);
   return ask({
     type: 'add', url, userAgent: navigator.userAgent,
     ...(o.name ? { name: o.name } : {}),
     ...(o.size ? { size: o.size } : {}),
-    ...(o.referrer && isWeb(o.referrer) ? { referrer: o.referrer } : {}),
+    ...(referrer ? { referrer } : {}),
     ...(o.page && isWeb(o.page) ? { page: o.page } : {}),
     ...(cookies ? { cookies } : {}),
   });
@@ -135,6 +136,6 @@ api.contextMenus.onClicked.addListener((info, tab) => {
   const storeId = (tab as { cookieStoreId?: string } | undefined)?.cookieStoreId;
   const from = { private: tab?.incognito ?? false, ...(storeId ? { storeId } : {}) };
   const page = info.pageUrl ?? '';
-  void add(url, { ...from, referrer: referrerFor(page, url), page })
+  void add(url, { ...from, referrer: page, page })
     .then((reply) => tell(noteFor(reply, url, nameOf(url), from)));
 });
