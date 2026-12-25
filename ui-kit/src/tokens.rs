@@ -119,6 +119,10 @@ pub mod dim {
     pub const SMALL_CONTROL: f32 = 30.0;
     pub const ROW: f32 = 58.0;
     pub const DIALOG: f32 = 600.0;
+    pub const WIDE_DIALOG: f32 = 640.0;
+    /// A field for several lines, and the list of what was found in it.
+    pub const EDITOR: f32 = 88.0;
+    pub const MANY: f32 = 262.0;
     pub const SMALL_DIALOG: f32 = 480.0;
     pub const CHART: f32 = 150.0;
     pub const TABLE_HEAD: f32 = 21.0;

@@ -616,3 +616,34 @@ fn a_queue_is_a_group_of_the_list() {
     assert_eq!(s.app.settings.queues.len(), 1);
     assert!(s.app.get(Id(7)).is_some());
 }
+
+#[test]
+fn many_links_at_once() {
+    use crate::many::Change;
+    let mut s = stage();
+    let before = s.app.list.len();
+    // One link opens the small window, several the large one.
+    s.tell(Message::Pasted(Some("https://a.example/one.zip".into())));
+    assert!(matches!(s.app.dialog, Some(Dialog::Add(_))));
+    s.tell(Message::CloseDialog);
+    s.tell(Message::Pasted(Some("https://a.example/part-[01-03].zip\nhttps://a.example/trip.mp4".into())));
+    assert!(s.find("4 found, 23.6 GB together.").is_some(), "the sites were asked");
+    let number = s.app.dialog_number;
+    let change = |s: &mut Stage, change| s.tell(Message::Dialog(number, Ask::Many(change)));
+    change(&mut s, Change::Include(0, false));
+    change(&mut s, Change::Answered("https://a.example/part-02.zip".into(), Err("Not there.".into())));
+    assert!(s.find("Missing").is_some());
+    change(&mut s, Change::Queue(Some(1)));
+    s.click("Add 2 downloads");
+    assert!(s.app.dialog.is_none());
+    assert_eq!(s.app.list.len(), before + 2);
+    let new: Vec<_> = s.app.list[before..].iter().map(|d| (d.name.as_str(), d.queue)).collect();
+    assert_eq!(new, [("part-03.zip", Some(1)), ("trip.mp4", Some(1))]);
+    assert!(s.app.list[before].path.contains("Archives") && s.app.list[before + 1].path.contains("Video"));
+
+    // A mistake in the numbers adds nothing.
+    s.tell(Message::Pasted(Some("https://a.example/[1-9999].zip".into())));
+    assert!(s.find("That is more than 500 links. Add them in parts.").is_some());
+    s.tell(Message::Dialog(s.app.dialog_number, Ask::Send));
+    assert_eq!(s.app.list.len(), before + 2);
+}

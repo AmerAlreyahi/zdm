@@ -12,6 +12,7 @@ mod icons;
 mod kinds;
 mod list;
 mod look;
+mod many;
 mod one;
 mod parts;
 mod prefs;

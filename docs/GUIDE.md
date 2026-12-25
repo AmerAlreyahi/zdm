@@ -11,6 +11,12 @@ paused. Then choose:
 
 If the site doesn't answer you can add the link anyway; ZDM tries again several times.
 
+## Add many links
+
+Copy several links and press `Ctrl` `V`, or press **Add many**. For files that are numbered, write `[01-20]` where the number stands:
+`https://site.example/part-[01-20].zip` is twenty files. `[a-f]` goes through letters. ZDM asks the site about each one, and you choose which
+to take. Up to 500 at a time.
+
 ## Queues, for example for the night
 
 A queue is a group in the list whose downloads only run in its hours. **Night** is there from the start: 02:00 to 07:00.

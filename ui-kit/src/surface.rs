@@ -55,6 +55,18 @@ impl Ui {
         self.card(all).padding(Padding::from(19).left(SIDE).right(0)).height(Length::Fill)
     }
 
+    /// A list in a frame, that scrolls when it gets higher than this.
+    pub fn box_of<'a, M: 'a>(self, content: Element<'a, M>, most: f32) -> Element<'a, M> {
+        let t = self.t;
+        // The bar stands in the space at the right, not on the content.
+        let content = self.scroll(container(content).padding(Padding::from([4, 15]).right(17)));
+        container(content)
+            .width(Length::Fill)
+            .max_height(most)
+            .style(move |_| quad(t.card, t.line, RADIUS))
+            .into()
+    }
+
     /// A frame around something that was found or belongs together.
     pub fn found<'a, M: 'a>(self, content: impl Into<Element<'a, M>>) -> Element<'a, M> {
         let t = self.t;

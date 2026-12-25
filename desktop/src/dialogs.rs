@@ -9,6 +9,7 @@ use zdm_ui_kit::{Button, Field, Head, Icon, Kind, Tone, Ui, dim, gap};
 
 use crate::app::{App, Message as AppMessage};
 use crate::kinds::{Category, last_word, link};
+use crate::many::{self, Many};
 use crate::queues::{self, Change, Draft};
 use crate::{format, words};
 
@@ -26,6 +27,7 @@ pub enum Dialog {
         delete: bool,
     },
     Queue(Draft),
+    Many(Box<Many>),
     NewLink {
         id: Id,
         link: String,
@@ -71,6 +73,7 @@ pub enum Message {
     Connections(u8),
     In(Option<u32>),
     Queue(Change),
+    Many(many::Change),
     Checksum(String),
     Send,
     Added(Result<Id, String>),
@@ -167,6 +170,13 @@ impl App {
     }
 
     pub fn answer(&mut self, number: u64, message: Message) -> Task<AppMessage> {
+        if number == self.dialog_number && matches!(self.dialog, Some(Dialog::Many(_))) {
+            return match message {
+                Message::Many(change) => self.change_many(number, change),
+                Message::Send => self.add_many(),
+                _ => Task::none(),
+            };
+        }
         let dialog = self.dialog.as_mut().filter(|_| number == self.dialog_number);
         match dialog {
             Some(Dialog::Add(add)) => match message {
@@ -287,6 +297,8 @@ impl App {
                 }
                 _ => {}
             },
+            // Answered above.
+            Some(Dialog::Many(_)) => {}
             None => self.late(message),
         }
         Task::none()
@@ -316,6 +328,7 @@ pub fn view<'a>(app: &'a App, dialog: &'a Dialog) -> Element<'a, AppMessage> {
     match dialog {
         Dialog::Add(add) => add_view(app, to, add),
         Dialog::Queue(draft) => queues::view(app, to, draft),
+        Dialog::Many(many) => many::view(app, to, many),
         Dialog::Remove { ids, finished, delete } => remove_view(app, to, ids, finished, *delete),
         Dialog::NewLink { id, link, busy, error } => {
             let ui = app.ui;
@@ -356,7 +369,7 @@ fn file_line<'a>(ui: Ui, name: &str, below: String, end: Element<'a, AppMessage>
     )
 }
 
-fn tile_icon(name: &str) -> Icon {
+pub fn tile_icon(name: &str) -> Icon {
     match Category::of(name) {
         Category::Programs if crate::kinds::kind(name) == words::DISK_IMAGE => Icon::Disk,
         Category::Programs => Icon::Box,
