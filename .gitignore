@@ -1,0 +1,20 @@
+/reference/
+/target/
+/builds/
+/dist/
+/.claude/
+/docs/internal/
+/AGENTS.local.md
+/design/canvas/
+/design/shots/
+/design/review/
+node_modules/
+__pycache__/
+.env*
+*.key
+# SDLC Kit: local only
+docs/internal/
+AGENTS.local.md
+.claude/
+builds/
+/design/source/canvas.local.json

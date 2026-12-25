@@ -1,0 +1,10 @@
+# Copied by `sdlc init --ci`. Weekly grouped updates; add your package ecosystems (npm, pip, cargo, pub...).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]

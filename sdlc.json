@@ -1,0 +1,7 @@
+{
+  "tracker": {
+    "type": "none"
+  },
+  "gate": "python3 design/source/themes.py && python3 design/source/build.py",
+  "build": ""
+}

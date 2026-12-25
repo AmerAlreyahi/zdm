@@ -1,0 +1,35 @@
+# ZDM: agent guide
+
+A download manager in Rust and Iced, with ZDM Server and a browser extension. Planning stage: no code yet. ZDM is a working name.
+Roadmap: `docs/roadmap.json`. **This repository is public.**
+
+Start of every session: read `AGENTS.local.md` (gitignored), then `docs/internal/NEXT_SESSION.md` (gitignored).
+
+## Never
+- Commit anything private: people, companies, hosts, machine paths, where code came from, open security holes. Those go in the gitignored files.
+- Release a version that can't update itself, or change the format of `latest.json` after 0.1.0.
+- Open a file in a shared folder by name after checking it. See `docs/security/SECURITY.md`.
+
+## Architecture
+See `ARCHITECTURE.md`. Parts: `core`, `protocol`, `service`, `ui-kit`, `desktop`, `server`, `cli`, `extension`.
+
+## Commands
+    Gate:      the `gate` line in sdlc.json (themes readable, no broken link between screens)
+    Pictures:  design/README.md
+
+## Owner decisions (25 December 2026)
+- **Product:** three parts: ZDM, ZDM Server, ZDM extension. ZDM works without the others. A ZDM Server is one of the servers in the list.
+- **Look:** 18 themes, simple motion, no glass.
+- **Downloads:** the app opens on them; queues are groups in the list. Choose by click, Ctrl, Shift or a drawn box, then right-click. Chosen
+  rows are rounded. The summary sits on the side or at the bottom, percentage first.
+- **One download:** one card with 8 parts, the percentage in the exact centre and the whole file, both sides the same size, no lines between.
+- **Sidebar:** a tree, categories under Downloads and places under Servers.
+- **Top bar:** search in the centre, large, no frame, no shortcut text, the same space above and below.
+- **Files on servers:** one list with drag in, right-click and Download, not two panes. Sync is a tab of a server.
+- **Settings:** a page with tabs.
+- **Missing extension:** tell the person and give the link, but not as a banner across the page.
+- **Files show their real icon** where the system gives one, otherwise their type.
+
+## Domain quirks
+- Firefox has no `downloads.onDeterminingFilename`; a download can only be cancelled after it began.
+- An extension can't be seen from outside the browser. ZDM only knows whether it has ever called.
