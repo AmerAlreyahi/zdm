@@ -5,6 +5,7 @@ Newest first. Versions follow [semver](https://semver.org).
 ## 0.1.0, not released yet
 
 - Downloads links in up to 16 parts that help each other. Goes on after a pause, a lost connection or a restart.
+- Marks finished files as coming from the internet, so that Windows and macOS ask before one is opened.
 - Checks the SHA-256, the free space and whether the file changed on the site. Never overwrites a file.
 - One speed limit for everything, and a number of downloads at once.
 - The window: Downloads page with search and filters, summary on the side or at the bottom, a page for each download, 18 themes.

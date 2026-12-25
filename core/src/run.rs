@@ -2,7 +2,7 @@
 use crate::engine::{self, Job, Meter, Shared, part_path};
 use crate::link::{self, Fail};
 use crate::parts::{self, UNKNOWN};
-use crate::{Id, Problem, State, Visit, names};
+use crate::{Id, Problem, State, Visit, mark, names};
 use reqwest::header;
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -202,6 +202,7 @@ async fn drive(shared: Arc<Shared>, id: Id, mut stop: watch::Receiver<bool>) -> 
                 id,
                 // Every part asks the same mirror, or their validators may differ.
                 url: info.url.clone(),
+                at_home: info.at_home,
                 origin: url.clone(),
                 visit: visit.clone(),
                 file: file.clone(),
@@ -468,6 +469,8 @@ fn move_over(shared: &Shared, id: Id, part: &Path, written: Arc<fs::File>, targe
     // Windows refuses to rename a file held without delete sharing, so it is closed here and no
     // earlier: only the rename itself happens while its name is free to be swapped.
     drop(written);
+    // Before the real name exists, so that nobody can open it unmarked.
+    mark::from_the_internet(part);
     fs::rename(part, target)
 }
 
@@ -477,6 +480,8 @@ struct Worker {
     id: Id,
     url: reqwest::Url,
     origin: reqwest::Url,
+    /// Whether `url` was reached without leaving the site of `origin`.
+    at_home: bool,
     visit: Visit,
     /// The part file as opened once; its name is never followed again.
     file: Arc<fs::File>,
@@ -559,7 +564,7 @@ impl Worker {
             }
             // The address a redirect led to may be short-lived; the link itself can give a new one.
             if fail.expired() && self.url != self.origin {
-                self.url = self.origin.clone();
+                (self.url, self.at_home) = (self.origin.clone(), true);
                 continue;
             }
             if fail.hopeless() {
@@ -600,9 +605,16 @@ impl Worker {
                 headers.insert(header::IF_RANGE, validator);
             }
         }
-        let asking = link::fetch(&self.shared.http, self.url.clone(), &self.origin, &self.visit, &headers);
+        let asking = link::fetch(
+            &self.shared.http,
+            self.url.clone(),
+            &self.origin,
+            &self.visit,
+            &headers,
+            self.at_home,
+        );
         let mut response = match unless(&mut self.stop, asking).await.ok_or(Leave::Stopped)? {
-            Ok(response) => response,
+            Ok((response, _)) => response,
             Err(fail) => return Ok(Reply::Failed(fail)),
         };
 

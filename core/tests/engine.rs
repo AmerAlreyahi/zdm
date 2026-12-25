@@ -763,3 +763,37 @@ async fn z04_a_link_that_leads_round_in_circles_ends() {
     assert_eq!(server.site().redirects, 11);
     engine.close().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn z12_who_was_away_doesnt_get_the_sign_in_again() {
+    let (temp, home, away) = (Temp::new(), Server::start(4 * MIB).await, Server::start(MIB).await);
+    home.site().elsewhere = Some(format!("{}/hop", away.address));
+    away.site().back = Some(home.url());
+    let engine = engine(&temp);
+    let link = format!("{}/go", home.address);
+    let id = engine.add(New { visit: visit(), ..new(&temp, link, 2) }).await.unwrap();
+    identical(&ended(&engine, id).await, &home);
+    // Only the first question of all went there straight from the person.
+    let told = home.site().told.clone();
+    let with = told.iter().filter(|t| t[0].is_some()).count();
+    assert!(told.len() > 3 && with == home.site().redirects, "{told:?}");
+    engine.close().await;
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+#[tokio::test(flavor = "multi_thread")]
+async fn z04_a_finished_file_is_marked_as_from_the_internet() {
+    let (temp, server) = (Temp::new(), Server::start(MIB).await);
+    let engine = engine(&temp);
+    let id = engine.add(new(&temp, server.url(), 1)).await.unwrap();
+    let path = ended(&engine, id).await.path;
+    #[cfg(windows)]
+    assert!(std::fs::read_to_string(format!("{path}:Zone.Identifier")).unwrap().contains("ZoneId=3"));
+    #[cfg(target_os = "macos")]
+    {
+        let mut xattr = std::process::Command::new("/usr/bin/xattr");
+        let mark = xattr.args(["-p", "com.apple.quarantine"]).arg(&path).output().unwrap();
+        assert!(String::from_utf8_lossy(&mark.stdout).contains("Zero Download Manager"));
+    }
+    engine.close().await;
+}

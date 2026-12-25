@@ -30,6 +30,8 @@ pub struct Site {
     pub disposition: Option<&'static str>,
     /// Where `/go` leads, if not to the file here.
     pub elsewhere: Option<String>,
+    /// Where `/hop` leads, if not to the file here.
+    pub back: Option<String>,
     /// The file comes only with this sign-in.
     pub wants: Option<&'static str>,
     /// Sign-in, referrer and name of the program of each request.
@@ -137,7 +139,9 @@ async fn answer(stream: &mut TcpStream, site: &Mutex<Site>, request: &str) -> bo
         let refusal = if s.expired == Some(path) || stranger {
             Some("403 Forbidden")
         } else if path == "/hop" {
-            Some("302 Found\r\nLocation: /files/big%20file.bin")
+            onward =
+                format!("302 Found\r\nLocation: {}", s.back.as_deref().unwrap_or("/files/big%20file.bin"));
+            Some(onward.as_str())
         } else if path == "/go" {
             s.redirects += 1;
             let to = s.elsewhere.as_deref().unwrap_or("/files/big%20file.bin");

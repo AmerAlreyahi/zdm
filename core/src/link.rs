@@ -35,15 +35,17 @@ pub(crate) fn web(url: &str) -> Option<Url> {
 }
 
 /// Asks for a file and follows where the site sends it. The sign-in goes only to the site of `link`, the address the
-/// person gave, and no more once the way has left it.
+/// person gave, and no more once the way has left it: `at_home` says whether it was still there so far, and the answer
+/// says so again.
 pub(crate) async fn fetch(
     client: &reqwest::Client,
     start: Url,
     link: &Url,
     visit: &Visit,
     extra: &HeaderMap,
-) -> Result<Response, Fail> {
-    let (mut url, mut at_home) = (start, true);
+    mut at_home: bool,
+) -> Result<(Response, bool), Fail> {
+    let mut url = start;
     for _ in 0..=HOPS {
         at_home &= url.origin() == link.origin();
         let mut headers = extra.clone();
@@ -63,7 +65,7 @@ pub(crate) async fn fetch(
         }
         let response = client.get(url.clone()).headers(headers).send().await.map_err(|_| Fail::Network)?;
         if !matches!(response.status().as_u16(), 301 | 302 | 303 | 307 | 308) {
-            return Ok(response);
+            return Ok((response, at_home));
         }
         let next = text(response.headers(), &header::LOCATION).and_then(|to| url.join(to).ok());
         let next = next.filter(|next| matches!(next.scheme(), "http" | "https")).ok_or(Fail::BadReply)?;
@@ -205,6 +207,8 @@ pub(crate) fn content_range(headers: &HeaderMap) -> Option<ContentRange> {
 pub(crate) struct Info {
     /// Where redirects ended.
     pub url: Url,
+    /// The way there never left the site of the link.
+    pub at_home: bool,
     pub name: String,
     pub size: Option<u64>,
     pub ranges: bool,
@@ -214,7 +218,7 @@ pub(crate) struct Info {
 /// Asks for the first byte, which shows the size and whether the site sends pieces.
 pub(crate) async fn probe(client: &reqwest::Client, url: Url, visit: &Visit) -> Result<Info, Fail> {
     let first_byte = HeaderMap::from_iter([(header::RANGE, HeaderValue::from_static("bytes=0-0"))]);
-    let response = fetch(client, url.clone(), &url, visit, &first_byte).await?;
+    let (response, at_home) = fetch(client, url.clone(), &url, visit, &first_byte, true).await?;
     let headers = response.headers();
     let (size, ranges) = match response.status().as_u16() {
         206 => {
@@ -227,6 +231,7 @@ pub(crate) async fn probe(client: &reqwest::Client, url: Url, visit: &Visit) -> 
         _ => return Err(Fail::of(&response)),
     };
     Ok(Info {
+        at_home,
         url: response.url().clone(),
         name: name(headers, response.url()),
         size,
