@@ -15,6 +15,7 @@ With real browsers, a small website and a stand-in for the bridge (none of your 
 
     npm i --no-save playwright-core@1.66.1
     CHROMIUM=<Chromium or Chrome for Testing> node e2e/chromium.mjs
+    ZDM=<zdm-desktop> CHROMIUM=<Chromium> node e2e/real.mjs      the real ZDM, nothing standing in
     FIREFOX=<Firefox> node e2e/firefox.mjs
 
 ## What it must do

@@ -42,6 +42,12 @@ impl Stage {
         app.fixed_now = Some(sample::now());
         let clock = tokio::runtime::Builder::new_current_thread().enable_all().start_paused(true).build();
         let clock = clock.unwrap();
+        // Without them each system would put its own letters, with other widths, in their place.
+        static FONTS: std::sync::Once = std::sync::Once::new();
+        FONTS.call_once(|| {
+            let mut system = iced::advanced::graphics::text::font_system().write().unwrap();
+            zdm_ui_kit::FONTS.into_iter().for_each(|font| system.load_font(font.into()));
+        });
         let renderer = clock.block_on(Renderer::new(zdm_ui_kit::SANS, 16.into(), Some("tiny-skia"))).unwrap();
         let mut stage = Self {
             app,

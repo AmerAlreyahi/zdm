@@ -15,39 +15,18 @@ pub(crate) fn client(read_timeout: Duration) -> reqwest::Result<reqwest::Client>
         .user_agent(concat!("ZDM/", env!("CARGO_PKG_VERSION")))
         .connect_timeout(Duration::from_secs(20))
         .read_timeout(read_timeout)
-        .redirect(redirects(https))
+        // `fetch` follows them itself: at each step it has to decide anew what a site may be told.
+        .redirect(Policy::none())
         // A link can hold a token; don't hand it to the next site.
         .referer(false)
         .build()
 }
 
-fn https(url: &Url) -> bool {
-    url.scheme() == "https"
-}
-
-/// reqwest's own rules (ten hops), except that a protected link never goes on unprotected.
-/// The test of what counts as protected is passed in, as the tests have no TLS site.
-fn redirects(protected: fn(&Url) -> bool) -> Policy {
-    Policy::custom(move |attempt| {
-        let lost = attempt.previous().last().is_some_and(protected) && !protected(attempt.url());
-        if lost { attempt.error(Unprotected) } else { Policy::default().redirect(attempt) }
-    })
-}
+/// More steps than this lead nowhere.
+const HOPS: usize = 10;
 
 const UNPROTECTED: &str =
     "This link moves from a protected address (https) to an unprotected one (http), so ZDM didn't follow it.";
-
-/// The redirect that was refused.
-#[derive(Debug)]
-struct Unprotected;
-
-impl std::fmt::Display for Unprotected {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(UNPROTECTED)
-    }
-}
-
-impl std::error::Error for Unprotected {}
 
 /// The link if it is one ZDM downloads.
 pub(crate) fn web(url: &str) -> Option<Url> {
@@ -55,26 +34,59 @@ pub(crate) fn web(url: &str) -> Option<Url> {
     matches!(url.scheme(), "http" | "https").then_some(url)
 }
 
-/// A request for the bytes as they are on the site.
-///
-/// `link` is the address the person gave: the sign-in goes only there, never to where a redirect led.
-pub(crate) fn get(client: &reqwest::Client, url: Url, link: &Url, visit: &Visit) -> reqwest::RequestBuilder {
-    let mut headers = HeaderMap::new();
-    headers.insert(header::ACCEPT_ENCODING, HeaderValue::from_static("identity"));
-    let same_site = url.origin() == link.origin();
-    let told = [
-        (header::REFERER, visit.referrer.as_deref()),
-        (header::USER_AGENT, visit.user_agent.as_deref()),
-        (header::COOKIE, visit.cookies.as_deref().filter(|_| same_site)),
-    ];
-    for (name, value) in told {
-        // What can't stand in a header is left out, so nothing can be smuggled in.
-        if let Some(mut value) = value.and_then(|v| HeaderValue::from_str(v).ok()) {
-            value.set_sensitive(name == header::COOKIE);
-            headers.insert(name, value);
+/// Asks for a file and follows where the site sends it. The sign-in goes only to the site of `link`, the address the
+/// person gave, and no more once the way has left it.
+pub(crate) async fn fetch(
+    client: &reqwest::Client,
+    start: Url,
+    link: &Url,
+    visit: &Visit,
+    extra: &HeaderMap,
+) -> Result<Response, Fail> {
+    let (mut url, mut at_home) = (start, true);
+    for _ in 0..=HOPS {
+        at_home &= url.origin() == link.origin();
+        let mut headers = extra.clone();
+        // The bytes as they are on the site.
+        headers.insert(header::ACCEPT_ENCODING, HeaderValue::from_static("identity"));
+        let told = [
+            (header::REFERER, referrer(visit, &url, at_home)),
+            (header::USER_AGENT, visit.user_agent.clone()),
+            (header::COOKIE, visit.cookies.clone().filter(|_| at_home)),
+        ];
+        for (name, value) in told {
+            // What can't stand in a header is left out, so nothing can be smuggled in.
+            if let Some(mut value) = value.and_then(|v| HeaderValue::from_str(&v).ok()) {
+                value.set_sensitive(name == header::COOKIE);
+                headers.insert(name, value);
+            }
         }
+        let response = client.get(url.clone()).headers(headers).send().await.map_err(|_| Fail::Network)?;
+        if !matches!(response.status().as_u16(), 301 | 302 | 303 | 307 | 308) {
+            return Ok(response);
+        }
+        let next = text(response.headers(), &header::LOCATION).and_then(|to| url.join(to).ok());
+        let next = next.filter(|next| matches!(next.scheme(), "http" | "https")).ok_or(Fail::BadReply)?;
+        if lost_protection(&url, &next) {
+            return Err(Fail::Unprotected);
+        }
+        url = next;
     }
-    client.get(url).headers(headers)
+    Err(Fail::Network)
+}
+
+fn lost_protection(from: &Url, to: &Url) -> bool {
+    from.scheme() == "https" && to.scheme() != "https"
+}
+
+/// Another site only learns which site the person came from, and an unprotected one nothing of a protected one.
+fn referrer(visit: &Visit, to: &Url, at_home: bool) -> Option<String> {
+    let whole = visit.referrer.as_ref()?;
+    let from = web(whole)?;
+    if lost_protection(&from, to) {
+        return None;
+    }
+    Some(if at_home { whole.clone() } else { format!("{}/", from.origin().ascii_serialization()) })
 }
 
 /// Why one try didn't work.
@@ -94,18 +106,6 @@ pub(crate) enum Fail {
 impl Fail {
     pub fn of(response: &Response) -> Self {
         Self::Status(response.status(), retry_after(response.headers()))
-    }
-
-    /// Why a request got no answer.
-    pub fn unanswered(error: &reqwest::Error) -> Self {
-        let mut cause = std::error::Error::source(error);
-        while let Some(inner) = cause {
-            if inner.is::<Unprotected>() {
-                return Self::Unprotected;
-            }
-            cause = inner.source();
-        }
-        Self::Network
     }
 
     /// Trying again can't help.
@@ -213,8 +213,8 @@ pub(crate) struct Info {
 
 /// Asks for the first byte, which shows the size and whether the site sends pieces.
 pub(crate) async fn probe(client: &reqwest::Client, url: Url, visit: &Visit) -> Result<Info, Fail> {
-    let request = get(client, url.clone(), &url, visit).header(header::RANGE, "bytes=0-0");
-    let response = request.send().await.map_err(|e| Fail::unanswered(&e))?;
+    let first_byte = HeaderMap::from_iter([(header::RANGE, HeaderValue::from_static("bytes=0-0"))]);
+    let response = fetch(client, url.clone(), &url, visit, &first_byte).await?;
     let headers = response.headers();
     let (size, ranges) = match response.status().as_u16() {
         206 => {
@@ -298,48 +298,23 @@ fn disposition(value: &[u8]) -> Option<String> {
 mod tests {
     use super::*;
 
-    #[tokio::test]
-    async fn z04_a_protected_link_is_never_followed_to_an_unprotected_one() {
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let site = format!("http://{}", listener.local_addr().unwrap());
-        let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-        let seen = asked.clone();
-        tokio::spawn(async move {
-            while let Ok((mut stream, _)) = listener.accept().await {
-                let mut buffer = [0; 4096];
-                let n = stream.read(&mut buffer).await.unwrap();
-                let request = String::from_utf8_lossy(&buffer[..n]).into_owned();
-                let path = request.split(' ').nth(1).unwrap().to_owned();
-                // /a moves to /b, which moves to /c, and so on.
-                let next = char::from(path.as_bytes()[1] + 1);
-                seen.lock().unwrap().push(path);
-                let answer = format!(
-                    "HTTP/1.1 302 Found\r\nLocation: /{next}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-                );
-                stream.write_all(answer.as_bytes()).await.unwrap();
-            }
-        });
-        let follow = async |protected: fn(&Url) -> bool| {
-            let client = reqwest::Client::builder().redirect(redirects(protected)).build().unwrap();
-            asked.lock().unwrap().clear();
-            let error = client.get(format!("{site}/a")).send().await.unwrap_err();
-            (Fail::unanswered(&error), asked.lock().unwrap().len())
-        };
+    #[test]
+    fn z04_a_protected_link_is_never_followed_to_an_unprotected_one() {
+        let url = |s: &str| web(s).unwrap();
+        assert!(lost_protection(&url("https://a.example"), &url("http://a.example")));
+        assert!(!lost_protection(&url("http://a.example"), &url("https://a.example")));
+        assert!(!lost_protection(&url("https://a.example"), &url("https://b.example")));
+        assert!(Fail::Unprotected.hopeless(), "asking again can't help");
+        assert_eq!(Fail::Unprotected.problem(), Problem::Other { message: UNPROTECTED.into() });
+    }
 
-        // Here /a and /b stand for https: the step between them is taken, the one to /c is not.
-        let (fail, requests) = follow(|url| matches!(url.path(), "/a" | "/b")).await;
-        assert!(matches!(fail, Fail::Unprotected), "{fail:?}");
-        assert_eq!(requests, 2);
-        assert!(fail.hopeless(), "asking again can't help");
-        assert_eq!(fail.problem(), Problem::Other { message: UNPROTECTED.into() });
-        // Towards protection is fine, and ten hops are still the most.
-        let (fail, requests) = follow(|url| url.path() != "/a").await;
-        assert!(matches!(fail, Fail::Network), "{fail:?}");
-        assert_eq!(requests, 11);
-
-        assert!(https(&web("https://example.com").unwrap()));
-        assert!(!https(&web("http://example.com").unwrap()));
+    #[test]
+    fn z12_what_a_site_learns_about_the_page_before() {
+        let visit = Visit { referrer: Some("https://a.example/inbox?token=1".into()), ..Visit::default() };
+        let told = |to: &str, at_home| referrer(&visit, &web(to).unwrap(), at_home);
+        assert_eq!(told("https://a.example/f", true).as_deref(), Some("https://a.example/inbox?token=1"));
+        assert_eq!(told("https://b.example/f", false).as_deref(), Some("https://a.example/"));
+        assert_eq!(told("http://b.example/f", false), None);
     }
 
     #[test]

@@ -540,3 +540,41 @@ fn a_new_version_is_offered_and_taken_only_when_asked() {
     s.tell(Message::Update(Update::Hourly));
     assert_eq!(s.app.updates.state, Is::Quiet);
 }
+
+#[test]
+fn the_browser_hands_a_download_over() {
+    use crate::door::Reply;
+    use zdm_protocol::door::{Answer, Ask, Hidden, Link};
+    let mut s = stage();
+    let ask = |s: &mut Stage, what| {
+        let (reply, mut said) = Reply::new();
+        s.tell(Message::Asked(what, reply));
+        said.try_recv().expect("an answer")
+    };
+    let before = s.app.list.len();
+    let add = |url: &str| Ask::Add {
+        url: url.into(),
+        name: Some("trip.mp4".into()),
+        referrer: None,
+        cookies: Some(Hidden("id=secret".into())),
+        user_agent: None,
+    };
+    assert!(!format!("{:?}", add("https://a.example/1")).contains("secret"));
+    let Answer::Added { download } = ask(&mut s, add("https://a.example/1")) else { panic!() };
+    assert_eq!(s.app.list.len(), before + 1);
+    let new = s.app.get(Id(download)).unwrap();
+    assert!(new.path.contains("Video") && new.path.ends_with("trip.mp4"), "{}", new.path);
+
+    assert_eq!(ask(&mut s, Ask::Open { download: Some(download) }), Answer::Ok);
+    assert!(s.app.page == Page::One(Id(download)));
+    let link = |url: &str| Link { url: url.into(), name: None };
+    let many = Ask::AddMany {
+        links: vec![link("https://a.example/a.zip"), link("javascript:alert(1)")],
+        page: None,
+    };
+    assert_eq!(ask(&mut s, many), Answer::Count { count: 1 });
+    assert!(matches!(ask(&mut s, Ask::Hello { browser: "Firefox".into() }), Answer::App { .. }));
+    assert!(s.app.prefs.browsers.contains("Firefox"));
+    let _ = s.begin(Message::Quit);
+    assert!(matches!(ask(&mut s, add("https://a.example/2")), Answer::No { .. }), "the browser keeps it");
+}

@@ -79,6 +79,11 @@ pub fn host(url: &str) -> String {
     link(url).and_then(|url| url.host_str().map(str::to_string)).unwrap_or_default()
 }
 
+/// The address of the site of a page, without the page.
+pub fn site(url: &str) -> Option<String> {
+    link(url).map(|url| format!("{}/", url.origin().ascii_serialization()))
+}
+
 /// The last word of a link's path, to guess what it is.
 pub fn last_word(url: &str) -> String {
     link(url).and_then(|url| url.path_segments()?.next_back().map(str::to_string)).unwrap_or_default()

@@ -67,6 +67,10 @@ pub const REMOVE: &str = "Remove";
 pub const CANCEL: &str = "Cancel";
 pub const DOWNLOAD: &str = "Download";
 pub const OPEN: &str = "Open";
+// To the browser and other starts
+pub const IS_CLOSING: &str = "ZDM is closing.";
+pub const NOT_UNDERSTOOD: &str = "ZDM didn’t understand that. Is it an older version?";
+pub const NOT_RUNNING: &str = "ZDM isn’t running.";
 // Updates
 pub const UPDATES: &str = "Updates";
 pub const RESTART_NOW: &str = "Restart now";

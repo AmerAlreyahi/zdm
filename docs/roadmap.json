@@ -90,7 +90,7 @@
     {
      "id": "Z-03",
      "title": "Engine and background service",
-     "status": "todo",
+     "status": "done",
      "depends": [
       "Z-01"
      ],
@@ -103,7 +103,7 @@
     {
      "id": "Z-04",
      "title": "Link downloads: parts help each other, sign-ins, space check",
-     "status": "in-progress",
+     "status": "done",
      "depends": [
       "Z-01"
      ],
@@ -127,7 +127,7 @@
     {
      "id": "Z-06",
      "title": "Signed updates on three systems",
-     "status": "todo",
+     "status": "in-progress",
      "depends": [
       "Z-05"
      ],
@@ -139,7 +139,7 @@
     {
      "id": "Z-07",
      "title": "Downloads page with its summary, and Add a link",
-     "status": "in-progress",
+     "status": "done",
      "depends": [
       "Z-04",
       "Z-05"
@@ -151,7 +151,7 @@
     {
      "id": "Z-08",
      "title": "The page of one download",
-     "status": "todo",
+     "status": "done",
      "depends": [
       "Z-07"
      ],
@@ -173,7 +173,7 @@
     {
      "id": "Z-10",
      "title": "Installers for Windows, macOS and Linux",
-     "status": "todo",
+     "status": "in-progress",
      "depends": [
       "Z-05"
      ],
@@ -219,12 +219,12 @@
     {
      "id": "Z-11",
      "title": "Proof: taking a download over in Firefox",
-     "status": "in-progress"
+     "status": "done"
     },
     {
      "id": "Z-12",
      "title": "Bridge between browser and ZDM",
-     "status": "todo",
+     "status": "in-progress",
      "depends": [
       "Z-11"
      ]
@@ -607,6 +607,12 @@
    "date": "2026-12-25",
    "decision": "The licence is MIT",
    "why": "The owner's choice: as many people as possible may use it"
+  },
+  {
+   "id": "D-11",
+   "date": "2026-12-26",
+   "decision": "One program: ZDM is also its own background service and its own bridge to the browser",
+   "why": "Nothing more to install, sign or update"
   }
  ],
  "parked": [
@@ -623,6 +629,10 @@
  ],
  "archive": [],
  "changelog": [
+  {
+   "date": "2026-12-26",
+   "change": "ZDM downloads, stays beside the clock, updates itself and takes downloads from the browser. No separate service or bridge."
+  },
   {
    "date": "2026-12-25",
    "change": "Licence: MIT."

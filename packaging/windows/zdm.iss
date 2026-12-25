@@ -40,6 +40,14 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
 Name: "{autoprograms}\{#Name}"; Filename: "{app}\{#Exe}"
 Name: "{autodesktop}\{#Name}"; Filename: "{app}\{#Exe}"; Tasks: desktopicon
 
+[Registry]
+; ZDM tells the browsers itself where it is. This only takes it back when ZDM is removed.
+Root: HKCU; Subkey: "Software\Google\Chrome\NativeMessagingHosts\io.github.ameralreyahi.zdm"; Flags: dontcreatekey uninsdeletekey
+Root: HKCU; Subkey: "Software\Microsoft\Edge\NativeMessagingHosts\io.github.ameralreyahi.zdm"; Flags: dontcreatekey uninsdeletekey
+Root: HKCU; Subkey: "Software\Chromium\NativeMessagingHosts\io.github.ameralreyahi.zdm"; Flags: dontcreatekey uninsdeletekey
+Root: HKCU; Subkey: "Software\BraveSoftware\Brave-Browser\NativeMessagingHosts\io.github.ameralreyahi.zdm"; Flags: dontcreatekey uninsdeletekey
+Root: HKCU; Subkey: "Software\Mozilla\NativeMessagingHosts\io.github.ameralreyahi.zdm"; Flags: dontcreatekey uninsdeletekey
+
 [Run]
 Filename: "{app}\{#Exe}"; Description: "{cm:LaunchProgram,{#Name}}"; Flags: nowait postinstall skipifsilent
 

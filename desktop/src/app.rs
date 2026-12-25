@@ -7,13 +7,15 @@ use iced::keyboard::{self, Key, Modifiers, key::Named};
 use iced::theme::Mode as SystemMode;
 use iced::window::{self, Direction};
 use iced::{Event, Point, Size, Subscription, Task, event};
-use zdm_protocol::{Download, Id, Settings, State};
+use zdm_protocol::door::{Answer, Ask};
+use zdm_protocol::{Download, Id, New, Settings, State, Visit};
 use zdm_ui_kit::{Press, SEARCH, Tokens, Ui, dim, reveal, set_scale};
 
 use crate::choose::{Chosen, How};
 use crate::dialogs::{self, Dialog};
+use crate::door::Reply;
 use crate::engine::Engine;
-use crate::kinds::{Category, link};
+use crate::kinds::{Category, host, link, site};
 use crate::prefs::{Dock, Mode, Prefs};
 use crate::updates::{self, Updates};
 use crate::{format, prefs, system, tray, view, words};
@@ -80,6 +82,9 @@ pub enum Message {
     OpenTray,
     Tray(bool),
     Update(updates::Message),
+    /// Through the private door.
+    Asked(Ask, Reply),
+    Taken(Reply, Result<Id, String>),
     /// Which of Ctrl, Shift and the others are held.
     Held(Modifiers),
     Key(Stroke),
@@ -417,6 +422,73 @@ impl App {
         self.window.is_some()
     }
 
+    /// A question from a second start, an installer or the browser.
+    fn asked(&mut self, what: Ask, reply: &Reply) -> Task<Message> {
+        if self.closing {
+            reply.say(Answer::no("closing", words::IS_CLOSING));
+            return Task::none();
+        }
+        match what {
+            // The door answers this itself.
+            Ask::Prove => Task::none(),
+            Ask::Quit => {
+                reply.say(Answer::Ok);
+                self.update(Message::Quit)
+            }
+            Ask::Open { download } => {
+                reply.say(Answer::Ok);
+                if let Some(id) = download.map(Id).filter(|id| self.get(*id).is_some()) {
+                    self.page = Page::One(id);
+                }
+                self.show()
+            }
+            Ask::Hello { browser } => {
+                reply.say(Answer::App { app: env!("CARGO_PKG_VERSION").into() });
+                if self.prefs.browsers.len() < 16
+                    && self.prefs.browsers.insert(browser.chars().take(20).collect())
+                {
+                    self.save_prefs();
+                }
+                Task::none()
+            }
+            Ask::Add { url, name, referrer, cookies, user_agent } => {
+                let visit = Visit { referrer, user_agent, cookies: cookies.map(|c| c.0) };
+                let new = self.as_the_browser_says(url, name, visit);
+                let (engine, reply) = (self.engine.clone(), reply.clone());
+                Task::perform(engine.add(new), move |taken| Message::Taken(reply.clone(), taken))
+            }
+            Ask::AddMany { links, page } => {
+                let new: Vec<New> = links
+                    .into_iter()
+                    .filter(|l| link(&l.url).is_some())
+                    .map(|l| {
+                        self.as_the_browser_says(
+                            l.url,
+                            l.name,
+                            Visit { referrer: page.as_deref().and_then(site), ..Visit::default() },
+                        )
+                    })
+                    .collect();
+                // The browser doesn't wait for a thousand files to be made.
+                reply.say(Answer::Count { count: new.len() });
+                let engine = self.engine.clone();
+                let add = async move {
+                    for new in new {
+                        let _ = engine.clone().add(new).await;
+                    }
+                };
+                Task::perform(add, |()| Message::Tick)
+            }
+        }
+    }
+
+    fn as_the_browser_says(&self, url: String, name: Option<String>, visit: Visit) -> New {
+        // With a name the engine doesn't ask the site first, and the browser gets its answer in time.
+        let name = name.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| host(&url));
+        let folder = dialogs::inside(&self.settings.folder, Category::of(&name));
+        New { url, name, folder, connections: self.settings.connections, start_at: None, sha256: None, visit }
+    }
+
     fn tell_tray(&self) {
         if self.tray {
             let running = self.count(Filter::Running);
@@ -489,6 +561,14 @@ impl App {
                 self.tell_tray();
             }
             Message::Update(message) => return updates::update(self, message),
+            Message::Asked(what, reply) => return self.asked(what, &reply),
+            Message::Taken(reply, taken) => {
+                reply.say(match taken {
+                    Ok(id) => Answer::Added { download: id.0 },
+                    Err(why) => Answer::no("refused", why),
+                });
+                self.refresh();
+            }
             Message::Show => return self.show(),
             Message::ShowPage(page) => {
                 self.page = page;

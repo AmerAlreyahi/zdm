@@ -697,7 +697,7 @@ async fn z04_a_second_engine_on_the_same_list_is_refused() {
 fn visit() -> Visit {
     let some = |s: &str| Some(s.to_string());
     Visit {
-        referrer: some("https://a.example/"),
+        referrer: some("http://a.example/inbox?token=1"),
         user_agent: some("Browser/1"),
         cookies: some("id=secret-7"),
     }
@@ -716,7 +716,10 @@ async fn z12_a_sign_in_opens_the_file_and_is_never_kept() {
     let id = engine.add(with).await.unwrap();
     identical(&ended(&engine, id).await, &server);
     let told = server.site().told.last().unwrap().clone();
-    assert_eq!(told, ["id=secret-7", "https://a.example/", "Browser/1"].map(|s| Some(s.to_string())));
+    assert_eq!(
+        told,
+        ["id=secret-7", "http://a.example/inbox?token=1", "Browser/1"].map(|s| Some(s.to_string()))
+    );
     engine.close().await;
     for file in std::fs::read_dir(&temp.0).unwrap().flatten().filter(|f| f.path().is_file()) {
         let text = std::fs::read_to_string(file.path()).unwrap();
@@ -727,13 +730,17 @@ async fn z12_a_sign_in_opens_the_file_and_is_never_kept() {
 #[tokio::test(flavor = "multi_thread")]
 async fn z12_another_site_never_gets_the_sign_in() {
     let (temp, first, other) = (Temp::new(), Server::start(2 * MIB).await, Server::start(2 * MIB).await);
-    first.site().elsewhere = Some(other.url());
+    // Two steps: a library that only looks at the last one would send the sign-in again at the second.
+    first.site().elsewhere = Some(format!("{}/hop", other.address));
     let engine = engine(&temp);
     let link = format!("{}/go", first.address);
     let id = engine.add(New { visit: visit(), ..new(&temp, link, 2) }).await.unwrap();
     identical(&ended(&engine, id).await, &other);
     assert!(first.site().told.iter().all(|t| t[0].is_some()));
-    assert!(!other.site().told.is_empty() && other.site().told.iter().all(|t| t[0].is_none()));
+    let heard = other.site().told.clone();
+    assert!(heard.len() > 2 && heard.iter().all(|t| t[0].is_none()), "{heard:?}");
+    // It learns which site sent the person, not which page.
+    assert!(heard.iter().all(|t| t[1].as_deref() == Some("http://a.example/")), "{heard:?}");
 
     // Nor does the site of a new link.
     let later = New { start_at: Some(i64::MAX), visit: visit(), ..new(&temp, first.url(), 2) };
@@ -742,6 +749,17 @@ async fn z12_another_site_never_gets_the_sign_in() {
     engine.new_link(id, &other.url()).await.unwrap();
     engine.resume(id);
     identical(&ended(&engine, id).await, &other);
-    assert!(other.site().told.iter().all(|t| t[0].is_none()));
+    assert!(other.site().told.iter().all(|t| t[0].is_none() && t[1].is_none()));
+    engine.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn z04_a_link_that_leads_round_in_circles_ends() {
+    let (temp, server) = (Temp::new(), Server::start(MIB).await);
+    server.site().elsewhere = Some("/go".into());
+    let engine = engine(&temp);
+    let error = engine.probe(&format!("{}/go", server.address)).await.unwrap_err();
+    assert_eq!(error.to_string(), "The site didn't answer. Check the link and your connection.");
+    assert_eq!(server.site().redirects, 11);
     engine.close().await;
 }

@@ -11,4 +11,5 @@ Newest first. Versions follow [semver](https://semver.org).
 - An icon beside the clock: downloads go on when the window is closed. A second start shows the open window.
 - Installers: a setup for Windows, a disk image for both kinds of Mac, an AppImage and a .deb for Linux.
 - Signed updates: ZDM only installs what was signed with our key.
-- The browser extension for Chrome, Edge and Firefox, waiting for its bridge to the app.
+- The browser extension for Chrome, Edge and Firefox hands downloads over, with the sign-in for that one site. ZDM keeps it in memory only,
+  and never sends it to another site.

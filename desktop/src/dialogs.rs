@@ -75,7 +75,7 @@ pub enum Message {
     Delete(bool),
 }
 
-fn inside(home: &str, category: Category) -> String {
+pub fn inside(home: &str, category: Category) -> String {
     if home.is_empty() {
         return String::new();
     }

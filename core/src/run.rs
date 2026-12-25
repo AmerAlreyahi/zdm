@@ -592,18 +592,18 @@ impl Worker {
         let (size, validator) =
             with(&self.shared, self.id, |job| (job.rec.d.size, job.rec.validator.clone()))
                 .ok_or(Leave::Stopped)?;
-        let mut request = link::get(&self.shared.http, self.url.clone(), &self.origin, &self.visit);
+        let mut headers = header::HeaderMap::new();
         if self.ranges {
-            request = request.header(header::RANGE, format!("bytes={at}-{}", end - 1));
+            headers.extend(format!("bytes={at}-{}", end - 1).parse().map(|range| (header::RANGE, range)));
             // A changed file then comes whole, with 200, instead of as a piece of the new one.
-            if let Some(validator) = &validator {
-                request = request.header(header::IF_RANGE, validator);
+            if let Some(validator) = validator.as_ref().and_then(|v| v.parse().ok()) {
+                headers.insert(header::IF_RANGE, validator);
             }
         }
-        let response = unless(&mut self.stop, request.send()).await.ok_or(Leave::Stopped)?;
-        let mut response = match response {
+        let asking = link::fetch(&self.shared.http, self.url.clone(), &self.origin, &self.visit, &headers);
+        let mut response = match unless(&mut self.stop, asking).await.ok_or(Leave::Stopped)? {
             Ok(response) => response,
-            Err(e) => return Ok(Reply::Failed(Fail::unanswered(&e))),
+            Err(fail) => return Ok(Reply::Failed(fail)),
         };
 
         let changed = validator.as_deref().is_some_and(|v| !link::same_file(v, response.headers()));

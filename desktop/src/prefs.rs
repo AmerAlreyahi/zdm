@@ -39,6 +39,8 @@ pub struct Prefs {
     pub look_for_updates: bool,
     /// When it last asked, in seconds since 1970.
     pub looked: i64,
+    /// Those whose extension has called at least once.
+    pub browsers: BTreeSet<String>,
 }
 
 const NIGHT: &str = "iris";
@@ -54,6 +56,7 @@ impl Default for Prefs {
             open_folder: BTreeSet::new(),
             look_for_updates: true,
             looked: 0,
+            browsers: BTreeSet::new(),
         }
     }
 }

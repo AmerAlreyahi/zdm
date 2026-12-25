@@ -136,6 +136,8 @@ async fn answer(stream: &mut TcpStream, site: &Mutex<Site>, request: &str) -> bo
         let onward;
         let refusal = if s.expired == Some(path) || stranger {
             Some("403 Forbidden")
+        } else if path == "/hop" {
+            Some("302 Found\r\nLocation: /files/big%20file.bin")
         } else if path == "/go" {
             s.redirects += 1;
             let to = s.elsewhere.as_deref().unwrap_or("/files/big%20file.bin");
@@ -150,7 +152,7 @@ async fn answer(stream: &mut TcpStream, site: &Mutex<Site>, request: &str) -> bo
             None
         };
         if let Some(status) = refusal {
-            s.refused += usize::from(path != "/go");
+            s.refused += usize::from(!matches!(path, "/go" | "/hop"));
             (format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\n\r\n"), None, None, None)
         } else {
             let (start, end) = range.unwrap_or((0, len));

@@ -481,8 +481,8 @@ impl Engine {
             rec.validator = None;
         }
         job.rec.d.url = url;
-        // It was for the old link, which may have been another site.
-        job.rec.visit.cookies = None;
+        // They were for the old link, which may have been another site.
+        (job.rec.visit.cookies, job.rec.visit.referrer) = (None, None);
         job.stop();
         job.queue();
         list.dirty = true;

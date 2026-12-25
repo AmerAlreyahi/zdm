@@ -5,16 +5,18 @@
 //! only this person can read, so a program of somebody else on the computer can't pretend to be ZDM.
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::PathBuf;
-use std::sync::mpsc;
+use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::time::Duration;
 
 use iced::futures::SinkExt as _;
 use iced::futures::channel::mpsc::Sender;
 use iced::{Subscription, stream};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
+use tokio::sync::oneshot;
 use zdm_protocol::door::{Answer, Ask};
 
 use crate::app::Message;
+use crate::words;
 
 /// What the running ZDM writes down for those who want to ask it.
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
@@ -51,7 +53,8 @@ impl Note {
     }
 }
 
-const LONGEST: u64 = 1 << 20;
+/// A page can have thousands of links.
+const LONGEST: u64 = 8 << 20;
 const PATIENCE: Duration = Duration::from_secs(3);
 
 #[cfg(unix)]
@@ -128,12 +131,12 @@ mod place {
 
 /// Asks the running ZDM to show itself. False when none answers.
 pub fn show_the_open_one() -> bool {
-    tell_the_open_one(Ask::Open)
+    matches!(tell_the_open_one(Ask::Open { download: None }, PATIENCE), Some(Answer::Ok))
 }
 
 /// Asks the running ZDM to end, and waits until it has. True when none runs any more.
 pub fn end_the_open_one() -> bool {
-    tell_the_open_one(Ask::Quit);
+    tell_the_open_one(Ask::Quit, PATIENCE);
     let lock = crate::prefs::folder().map(|folder| folder.join("lock"));
     // Only a running ZDM holds the lock of its list.
     let free = || {
@@ -148,22 +151,25 @@ pub fn end_the_open_one() -> bool {
     })
 }
 
-fn tell_the_open_one(what: Ask) -> bool {
+/// The answer of the running ZDM, or nothing when there is none.
+pub fn tell_the_open_one(what: Ask, patience: Duration) -> Option<Answer> {
     let (tx, rx) = mpsc::channel();
     // In a thread, because a stuck ZDM must not hold this one.
     std::thread::spawn(move || {
-        let shown = Note::read()
-            .is_some_and(|note| place::knock(&note).is_some_and(|door| tell(door, &note.secret, &what)));
-        let _ = tx.send(shown);
+        let answer = Note::read()
+            .and_then(|note| place::knock(&note).and_then(|door| tell(door, &note.secret, &what)));
+        let _ = tx.send(answer);
     });
-    rx.recv_timeout(PATIENCE).unwrap_or(false)
+    rx.recv_timeout(patience).ok().flatten()
 }
 
 /// Asks for nothing before the other side has proved to be ZDM.
-fn tell(door: impl Read + Write, secret: &str, what: &Ask) -> bool {
+fn tell(door: impl Read + Write, secret: &str, what: &Ask) -> Option<Answer> {
     let mut door = BufReader::new(door);
-    matches!(ask(&mut door, &Ask::Prove), Some(Answer::Secret { secret: said }) if said == secret)
-        && matches!(ask(&mut door, what), Some(Answer::Ok))
+    match ask(&mut door, &Ask::Prove)? {
+        Answer::Secret { secret: said } if said == secret => ask(&mut door, what),
+        _ => None,
+    }
 }
 
 fn ask(door: &mut BufReader<impl Read + Write>, what: &Ask) -> Option<Answer> {
@@ -173,6 +179,11 @@ fn ask(door: &mut BufReader<impl Read + Write>, what: &Ask) -> Option<Answer> {
     let mut answer = String::new();
     door.take(LONGEST).read_line(&mut answer).ok()?;
     serde_json::from_str(&answer).ok()
+}
+
+/// Whether a ZDM is there to be asked.
+pub fn is_open() -> bool {
+    Note::read().is_some_and(|note| place::knock(&note).is_some())
 }
 
 /// Nobody finds this ZDM any more.
@@ -198,6 +209,30 @@ pub fn guests() -> Subscription<Message> {
     })
 }
 
+/// Where the answer to one question goes. It can be given once.
+#[derive(Clone)]
+pub struct Reply(Arc<Mutex<Option<oneshot::Sender<Answer>>>>);
+
+impl std::fmt::Debug for Reply {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Reply")
+    }
+}
+
+impl Reply {
+    pub fn say(&self, answer: Answer) {
+        if let Some(reply) = self.0.lock().unwrap_or_else(PoisonError::into_inner).take() {
+            let _ = reply.send(answer);
+        }
+    }
+
+    #[cfg(test)]
+    pub fn new() -> (Self, oneshot::Receiver<Answer>) {
+        let (tx, rx) = oneshot::channel();
+        (Self(Arc::new(Mutex::new(Some(tx)))), rx)
+    }
+}
+
 async fn serve(
     guest: impl tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
     mut window: Sender<Message>,
@@ -213,9 +248,13 @@ async fn serve(
         }
         let answer = match serde_json::from_str(&line) {
             Ok(Ask::Prove) => Answer::Secret { secret: secret.clone() },
-            Ok(Ask::Open) if window.send(Message::Show).await.is_ok() => Answer::Ok,
-            Ok(Ask::Quit) if window.send(Message::Quit).await.is_ok() => Answer::Ok,
-            _ => Answer::No,
+            Ok(what) => {
+                let (tx, rx) = oneshot::channel();
+                let sent = window.send(Message::Asked(what, Reply(Arc::new(Mutex::new(Some(tx)))))).await;
+                let answer = if sent.is_ok() { rx.await.ok() } else { None };
+                answer.unwrap_or_else(|| Answer::no("closing", words::IS_CLOSING))
+            }
+            Err(_) => Answer::no("unknown", words::NOT_UNDERSTOOD),
         };
         let Ok(mut answer) = serde_json::to_vec(&answer) else { return };
         answer.push(b'\n');
@@ -230,23 +269,28 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn only_what_it_knows_is_done() {
-        for (says, answer, shown) in [
-            ("{\"type\":\"open\"}\n", "{\"type\":\"ok\"}\n", true),
-            ("{\"type\":\"format\"}\n", "{\"type\":\"no\"}\n", false),
-            ("{\"type\":\"prove\"}\n", "{\"type\":\"secret\",\"secret\":\"s\"}\n", false),
-            ("nonsense\n", "{\"type\":\"no\"}\n", false),
+    async fn questions_reach_the_window_and_answers_come_back() {
+        let (guest, door) = tokio::io::duplex(1024);
+        let (tx, mut rx) = iced::futures::channel::mpsc::channel(4);
+        tokio::spawn(serve(door, tx, "s".into()));
+        tokio::spawn(async move {
+            use iced::futures::StreamExt as _;
+            while let Some(Message::Asked(what, reply)) = rx.next().await {
+                assert_eq!(what, Ask::Open { download: None });
+                reply.say(Answer::Ok);
+            }
+        });
+        let mut guest = tokio::io::BufReader::new(guest);
+        for (says, answer) in [
+            (r#"{"type":"prove"}"#, r#"{"type":"secret","secret":"s"}"#),
+            (r#"{"type":"open","what":"app"}"#, r#"{"type":"ok"}"#),
+            (r#"{"type":"format"}"#, r#"{"type":"no","reason":"unknown""#),
+            ("nonsense", r#"{"type":"no","reason":"unknown""#),
         ] {
-            let (mut guest, door) = tokio::io::duplex(1024);
-            let (tx, mut rx) = iced::futures::channel::mpsc::channel(4);
-            let serving = tokio::spawn(serve(door, tx, "s".into()));
-            guest.write_all(says.as_bytes()).await.unwrap();
+            guest.get_mut().write_all(format!("{says}\n").as_bytes()).await.unwrap();
             let mut got = String::new();
-            tokio::io::BufReader::new(&mut guest).read_line(&mut got).await.unwrap();
-            assert_eq!(got, answer);
-            drop(guest);
-            serving.await.unwrap();
-            assert_eq!(matches!(rx.try_recv(), Ok(Message::Show)), shown);
+            guest.read_line(&mut got).await.unwrap();
+            assert!(got.starts_with(answer), "{got}");
         }
     }
 
@@ -273,9 +317,12 @@ mod tests {
         let says = |answer: &str| {
             Stranger(std::io::Cursor::new(format!("{answer}\n{{\"type\":\"ok\"}}\n").into()), Vec::new())
         };
-        assert!(tell(says(r#"{"type":"secret","secret":"right"}"#), "right", &Ask::Open));
-        assert!(!tell(says(r#"{"type":"secret","secret":"wrong"}"#), "right", &Ask::Open));
-        assert!(!tell(says(r#"{"type":"ok"}"#), "right", &Ask::Open));
+        assert_eq!(
+            tell(says(r#"{"type":"secret","secret":"right"}"#), "right", &Ask::Quit),
+            Some(Answer::Ok)
+        );
+        assert_eq!(tell(says(r#"{"type":"secret","secret":"wrong"}"#), "right", &Ask::Quit), None);
+        assert_eq!(tell(says(r#"{"type":"ok"}"#), "right", &Ask::Quit), None);
         assert_ne!(Note::new().secret, Note::new().secret);
     }
 }

@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 //! The ZDM window.
 mod app;
+mod bridge;
+mod browsers;
 mod choose;
 mod dialogs;
 mod door;
@@ -55,6 +57,11 @@ fn boot() -> (App, Task<Message>) {
     // Runs inside of tokio, which the engine needs.
     let mut app = App::new(engine::open(), prefs::folder().map(|f| f.join("window.json")));
     let alone = app.broken.is_none();
+    if alone {
+        let installed = app.updates.installed.clone();
+        // Nobody has to wait for the browsers.
+        std::thread::spawn(move || browsers::tell(&installed));
+    }
     let tasks = [
         app.show(),
         iced::system::theme().map(Message::System),
@@ -124,8 +131,15 @@ fn only_real_cards_count() {
 }
 
 fn main() -> iced::Result {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if bridge::from_a_browser(&args) {
+        if bridge::called(&args) {
+            let _ = bridge::run();
+        }
+        return Ok(());
+    }
     // The installer asks for this before it changes the files.
-    if std::env::args().any(|arg| arg == "--quit") {
+    if args.iter().any(|arg| arg == "--quit") {
         std::process::exit(i32::from(!door::end_the_open_one()));
     }
     if door::show_the_open_one() {
