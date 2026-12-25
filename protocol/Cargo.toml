@@ -1,0 +1,13 @@
+[package]
+name = "zdm-protocol"
+description = "What the parts of ZDM say to each other"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+
+[lints]
+workspace = true

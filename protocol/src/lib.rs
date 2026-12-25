@@ -1,0 +1,111 @@
+//! What the parts of ZDM say to each other. No logic lives here.
+use serde::{Deserialize, Serialize};
+
+/// Names one download for as long as it is in the list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct Id(pub u64);
+
+/// What a site says about a link before anything is downloaded.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Probe {
+    pub name: String,
+    pub size: Option<u64>,
+    /// The site sends any part of the file, so it can be paused and split.
+    pub resumable: bool,
+}
+
+/// A download to be added.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct New {
+    pub url: String,
+    pub name: String,
+    pub folder: String,
+    /// 1 to 16.
+    pub connections: u8,
+    /// Seconds since 1970. None starts as soon as there is room.
+    pub start_at: Option<i64>,
+    /// 64 hex digits the finished file must have.
+    pub sha256: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum State {
+    Running,
+    Waiting,
+    Scheduled,
+    Paused,
+    /// Stopped until the person does something. `Download::problem` says what.
+    NeedsYou,
+    Done,
+}
+
+/// Why a download can't go on by itself.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", tag = "kind")]
+pub enum Problem {
+    /// The link no longer works. A new one for the same file helps.
+    LinkExpired,
+    /// The file is another one than when it began.
+    Changed,
+    NoSpace {
+        needed: u64,
+        free: u64,
+    },
+    WrongChecksum,
+    /// Tried several times without an answer.
+    Unreachable,
+    Other {
+        message: String,
+    },
+}
+
+/// One connection's share of the file: the bytes `start..end`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Part {
+    pub start: u64,
+    pub end: u64,
+    pub done: u64,
+    /// Bytes per second.
+    pub speed: u64,
+}
+
+/// One line of the list.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Download {
+    pub id: Id,
+    pub url: String,
+    pub name: String,
+    /// The whole path of the finished file.
+    pub path: String,
+    pub size: Option<u64>,
+    pub done: u64,
+    /// Bytes per second now, and on average while it ran.
+    pub speed: u64,
+    pub average: u64,
+    pub parts: Vec<Part>,
+    pub resumable: bool,
+    pub state: State,
+    pub problem: Option<Problem>,
+    /// Seconds since 1970.
+    pub added: i64,
+    pub start_at: Option<i64>,
+    pub finished: Option<i64>,
+    pub sha256: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub folder: String,
+    pub connections: u8,
+    pub at_once: u8,
+    /// Bytes per second for everything together. 0 means no limit.
+    pub down_limit: u64,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self { folder: String::new(), connections: 8, at_once: 3, down_limit: 0 }
+    }
+}

@@ -5,7 +5,8 @@
  "outcome": "A 5 GB download survives a closed window, a lost connection and a restart, and arrives checked, without the user doing anything.",
  "status": "on-track",
  "approval": {
-  "state": "draft",
+  "state": "approved",
+  "date": "2026-12-25",
   "by": "Owner"
  },
  "updated": "2026-12-25",
@@ -77,11 +78,6 @@
    "question": "Free, paid or both?",
    "recommended": "Free until 1.0, then decide",
    "blocks": "Z-53 in 1.0.0"
-  },
-  {
-   "id": "Q-08",
-   "question": "Do you approve this roadmap and the brief?",
-   "recommended": "Yes, or say what to move"
   }
  ],
  "releases": [
@@ -95,12 +91,12 @@
     {
      "id": "Z-01",
      "title": "Repository, gate and checks in CI",
-     "status": "in-progress"
+     "status": "done"
     },
     {
      "id": "Z-02",
      "title": "Brief, architecture, roadmap and design",
-     "status": "in-progress"
+     "status": "done"
     },
     {
      "id": "Z-03",
@@ -118,18 +114,19 @@
     {
      "id": "Z-04",
      "title": "Link downloads: parts help each other, sign-ins, space check",
-     "status": "todo",
+     "status": "in-progress",
      "depends": [
-      "Z-03"
+      "Z-01"
      ],
      "area": [
-      "core/src/link"
+      "core",
+      "protocol"
      ]
     },
     {
      "id": "Z-05",
      "title": "Kit, themes, window frame and tray",
-     "status": "todo",
+     "status": "in-progress",
      "depends": [
       "Z-01"
      ],
@@ -153,7 +150,7 @@
     {
      "id": "Z-07",
      "title": "Downloads page with its summary, and Add a link",
-     "status": "todo",
+     "status": "in-progress",
      "depends": [
       "Z-04",
       "Z-05"
@@ -596,6 +593,10 @@
  ],
  "archive": [],
  "changelog": [
+  {
+   "date": "2026-12-25",
+   "change": "Design, brief and roadmap approved. Work on 0.1.0 begins with the link engine and the window."
+  },
   {
    "date": "2026-12-25",
    "change": "Name decided: Zero Download Manager."

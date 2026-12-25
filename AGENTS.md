@@ -1,6 +1,6 @@
 # Zero Download Manager (ZDM): agent guide
 
-A download manager in Rust and Iced, with ZDM Server and a browser extension. Planning stage: no code yet.
+A download manager in Rust and Iced, with ZDM Server and a browser extension. Work on 0.1.0.
 Roadmap: `docs/roadmap.json`. **This repository is public.**
 
 Start of every session: read `AGENTS.local.md` (gitignored), then `docs/internal/NEXT_SESSION.md` (gitignored).
@@ -14,10 +14,12 @@ Start of every session: read `AGENTS.local.md` (gitignored), then `docs/internal
 See `ARCHITECTURE.md`. Parts: `core`, `protocol`, `service`, `ui-kit`, `desktop`, `server`, `cli`, `extension`.
 
 ## Commands
-    Gate:      the `gate` line in sdlc.json (themes readable, no broken link between screens)
+    Gate:      the `gate` line in sdlc.json (design, format, lints, tests)
+    Run:       cargo run -p zdm-desktop
     Pictures:  design/README.md
 
 ## Owner decisions (25 December 2026)
+- **Approved:** the design, the brief and the roadmap.
 - **Name:** Zero Download Manager. ZDM is the short form. In stores, installers and on the web always the full name: another download manager
   is called ZDM.
 - **Product:** three parts: ZDM, ZDM Server, ZDM extension. ZDM works without the others. A ZDM Server is one of the servers in the list.

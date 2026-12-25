@@ -1,4 +1,4 @@
-# Zero Download Manager: brief (25 December 2026, draft)
+# Zero Download Manager: brief (25 December 2026, approved by the owner)
 
 ZDM is the short form.
 

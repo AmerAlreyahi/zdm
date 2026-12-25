@@ -1,0 +1,20 @@
+[package]
+name = "zdm-desktop"
+description = "The ZDM window"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+publish.workspace = true
+
+[dependencies]
+zdm-protocol.workspace = true
+zdm-core.workspace = true
+zdm-ui-kit.workspace = true
+iced.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+iced_test.workspace = true
+
+[lints]
+workspace = true
