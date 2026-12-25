@@ -1,0 +1,222 @@
+{
+ "extName": {
+  "message": "Zero Download Manager",
+  "description": "Arabic not yet read by a native speaker."
+ },
+ "extShort": {
+  "message": "ZDM"
+ },
+ "extDescription": {
+  "message": "يسلّم التنزيلات والروابط من المتصفح إلى Zero Download Manager على هذا الجهاز."
+ },
+ "connected": {
+  "message": "متصل"
+ },
+ "connectedTo": {
+  "message": "متصل بـ ZDM $1"
+ },
+ "notRunning": {
+  "message": "لا يعمل"
+ },
+ "notFound": {
+  "message": "غير موجود"
+ },
+ "options": {
+  "message": "الخيارات"
+ },
+ "catchHere": {
+  "message": "التقاط التنزيلات هنا"
+ },
+ "leftToBrowser": {
+  "message": "متروك للمتصفح"
+ },
+ "catchSite": {
+  "message": "التقاط التنزيلات من هذا الموقع"
+ },
+ "nothingTitle": {
+  "message": "لا يُلتقط شيء هنا"
+ },
+ "nothingText": {
+  "message": "انقر الرابط بالزر الأيمن واختر «تنزيل بواسطة ZDM» لإرسال ذلك الرابط وحده."
+ },
+ "accessTitle": {
+  "message": "الالتقاط متوقف"
+ },
+ "accessText": {
+  "message": "يحتاج ZDM إلى إذنك ليرى التنزيلات الناتجة عن النماذج فيتركها للمتصفح، وليمرّر تسجيل دخولك إلى الموقع."
+ },
+ "allow": {
+  "message": "السماح"
+ },
+ "allLinks": {
+  "message": "كل الروابط"
+ },
+ "openZdm": {
+  "message": "فتح ZDM"
+ },
+ "notRunningTitle": {
+  "message": "ZDM لا يعمل"
+ },
+ "notRunningText": {
+  "message": "يواصل متصفحك التنزيل بنفسه إلى أن يعود ZDM."
+ },
+ "startZdm": {
+  "message": "تشغيل ZDM"
+ },
+ "installTitle": {
+  "message": "ثبّت ZDM أولًا"
+ },
+ "installText": {
+  "message": "تقتصر الإضافة على تسليم التنزيلات، والبرنامج على جهازك هو الذي يقوم بالعمل."
+ },
+ "getZdm": {
+  "message": "احصل على ZDM"
+ },
+ "back": {
+  "message": "رجوع"
+ },
+ "linkCount": {
+  "message": "الروابط: $1، المختارة: $2"
+ },
+ "filter": {
+  "message": "تصفية"
+ },
+ "kind": {
+  "message": "النوع"
+ },
+ "kindAll": {
+  "message": "الكل"
+ },
+ "kindImages": {
+  "message": "الصور"
+ },
+ "kindVideo": {
+  "message": "الفيديو"
+ },
+ "kindFiles": {
+  "message": "الملفات"
+ },
+ "chooseAll": {
+  "message": "اختيار كل المعروض"
+ },
+ "noLinks": {
+  "message": "لا روابط هنا"
+ },
+ "sendMany": {
+  "message": "إرسال $1 إلى ZDM"
+ },
+ "notTaken": {
+  "message": "لم يستلمه ZDM"
+ },
+ "zdmHasIt": {
+  "message": "استلمه ZDM"
+ },
+ "useBrowser": {
+  "message": "استخدام المتصفح"
+ },
+ "open": {
+  "message": "فتح"
+ },
+ "menuOne": {
+  "message": "تنزيل بواسطة ZDM"
+ },
+ "menuAll": {
+  "message": "تنزيل كل الروابط"
+ },
+ "unitKB": {
+  "message": "ك.ب"
+ },
+ "unitMB": {
+  "message": "م.ب"
+ },
+ "unitGB": {
+  "message": "غ.ب"
+ },
+ "optionsTitle": {
+  "message": "خيارات الإضافة"
+ },
+ "optionsSub": {
+  "message": "تُضبط الحدود والمجلدات في ZDM نفسه."
+ },
+ "whatToCatch": {
+  "message": "ما الذي يُلتقط"
+ },
+ "downloads": {
+  "message": "التنزيلات"
+ },
+ "downloadsHint": {
+  "message": "تسليمها إلى ZDM بدلًا من المتصفح."
+ },
+ "largerThan": {
+  "message": "الملفات الأكبر من هذا الحجم فقط"
+ },
+ "sitesTitle": {
+  "message": "مواقع تُترك وشأنها"
+ },
+ "addSite": {
+  "message": "إضافة موقع"
+ },
+ "site": {
+  "message": "الموقع"
+ },
+ "add": {
+  "message": "إضافة"
+ },
+ "removeSite": {
+  "message": "إزالة $1"
+ },
+ "privacy": {
+  "message": "الخصوصية"
+ },
+ "signIn": {
+  "message": "تمرير تسجيل الدخول مع التنزيل"
+ },
+ "signInHint": {
+  "message": "للملف الذي تنزّله فقط، وإلى ZDM على هذا الجهاز فقط."
+ },
+ "private": {
+  "message": "النوافذ الخاصة"
+ },
+ "privateHint": {
+  "message": "متوقف ما لم تسمح به من المتصفح."
+ },
+ "leaves": {
+  "message": "ما الذي يغادر هذا الجهاز"
+ },
+ "leavesHint": {
+  "message": "لا شيء. لا يوجد حساب ولا تتبّع."
+ },
+ "nothing": {
+  "message": "لا شيء"
+ },
+ "welcomeReady": {
+  "message": "جاهز. نزّل كالمعتاد."
+ },
+ "welcomeAlmost": {
+  "message": "بقيت خطوة."
+ },
+ "welcomeAnswered": {
+  "message": "أجاب ZDM على هذا الجهاز. يذهب إليه الملف التالي الأكبر من $1 م.ب تلقائيًا."
+ },
+ "welcomeAllow": {
+  "message": "أجاب ZDM على هذا الجهاز. اسمح بالالتقاط لتذهب إليه الملفات الأكبر من $1 م.ب تلقائيًا."
+ },
+ "welcomeNotRunning": {
+  "message": "ZDM لا يعمل. يواصل متصفحك التنزيل بنفسه إلى أن يعمل."
+ },
+ "welcomeNotFound": {
+  "message": "ZDM غير مثبّت على هذا الجهاز بعد. يواصل متصفحك التنزيل بنفسه."
+ },
+ "cardDownload": {
+  "message": "اضغط تنزيل"
+ },
+ "cardDownloadText": {
+  "message": "تفتح الملفات الكبيرة في ZDM."
+ },
+ "cardMenu": {
+  "message": "انقر رابطًا بالزر الأيمن"
+ },
+ "cardMenuText": {
+  "message": "لإرسال ذلك الرابط وحده."
+ }
+}

@@ -26,6 +26,26 @@ pub struct New {
     pub start_at: Option<i64>,
     /// 64 hex digits the finished file must have.
     pub sha256: Option<String>,
+    /// What the browser would have told the site.
+    #[serde(default)]
+    pub visit: Visit,
+}
+
+/// How a browser came to a file. A site may refuse the file without it.
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Visit {
+    pub referrer: Option<String>,
+    pub user_agent: Option<String>,
+    /// The sign-in for the site of the link. Never written to a file, a log or another site.
+    #[serde(default, skip_serializing)]
+    pub cookies: Option<String>,
+}
+
+impl std::fmt::Debug for Visit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let cookies = self.cookies.as_ref().map(|_| "hidden");
+        f.debug_struct("Visit").field("referrer", &self.referrer).field("cookies", &cookies).finish()
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -107,5 +127,85 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self { folder: String::new(), connections: 8, at_once: 3, down_limit: 0 }
+    }
+}
+
+/// What a second start, an installer and the browser may ask the ZDM that is running. The extension's part of it is in
+/// `extension/src/protocol.ts`.
+pub mod door {
+    use serde::{Deserialize, Serialize};
+
+    /// Never shown in a log.
+    #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(transparent)]
+    pub struct Hidden(pub String);
+
+    impl std::fmt::Debug for Hidden {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("hidden")
+        }
+    }
+
+    #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+    pub struct Link {
+        pub url: String,
+        pub name: Option<String>,
+    }
+
+    #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase", rename_all_fields = "camelCase", tag = "type")]
+    pub enum Ask {
+        /// Say the secret, so that the one who asks knows it is talking to this person's ZDM.
+        Prove,
+        /// End, for an installer.
+        Quit,
+        /// Show the window, or the page of one download.
+        Open {
+            download: Option<u64>,
+        },
+        Hello {
+            browser: String,
+        },
+        Add {
+            url: String,
+            name: Option<String>,
+            referrer: Option<String>,
+            cookies: Option<Hidden>,
+            user_agent: Option<String>,
+        },
+        AddMany {
+            links: Vec<Link>,
+            page: Option<String>,
+        },
+    }
+
+    #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase", tag = "type")]
+    pub enum Answer {
+        Ok,
+        /// Why not, in a word for programs and in words for a person.
+        No {
+            reason: String,
+            message: String,
+        },
+        Secret {
+            secret: String,
+        },
+        /// The version of ZDM.
+        App {
+            app: String,
+        },
+        Added {
+            download: u64,
+        },
+        Count {
+            count: usize,
+        },
+    }
+
+    impl Answer {
+        pub fn no(reason: &str, message: impl Into<String>) -> Self {
+            Self::No { reason: reason.into(), message: message.into() }
+        }
     }
 }

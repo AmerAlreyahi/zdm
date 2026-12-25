@@ -1,0 +1,112 @@
+# Builds the installers. A tag makes a draft release that the owner tries and publishes; a pull request only builds.
+name: release
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+    paths: ['packaging/**', '.github/workflows/release.yml', 'update/**']
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        # The older Ubuntu, so that ZDM also runs on older systems.
+        os: [ubuntu-22.04, windows-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+      - name: Version, the same in Cargo.toml and the tag
+        shell: bash
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Cargo.toml says $version, the tag says $GITHUB_REF_NAME"; exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libxkbcommon-dev libxkbcommon-x11-0 libxcb-xkb1 libwayland-dev \
+            libx11-dev libxcursor-dev libxi-dev libxrandr-dev libfontconfig1-dev desktop-file-utils
+          cargo build --release --locked -p zdm-desktop
+          packaging/linux/build.sh "$VERSION"
+      - name: Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cargo build --release --locked -p zdm-desktop
+          if ($LASTEXITCODE) { exit 1 }
+          choco install innosetup -y --no-progress | Select-Object -Last 3
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /Q "/DVersion=$env:VERSION" packaging\windows\zdm.iss
+          if ($LASTEXITCODE) { exit 1 }
+      - name: macOS
+        if: runner.os == 'macOS'
+        env:
+          MACOSX_DEPLOYMENT_TARGET: '11.0'
+        run: |
+          cargo build --release --locked -p zdm-desktop --target aarch64-apple-darwin --target x86_64-apple-darwin
+          packaging/macos/build.sh "$VERSION"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ${{ runner.os }}
+          path: dist/*
+          if-no-files-found: error
+
+  # The only place with the key. It may read, and nothing else; the environment gives the key only to version tags.
+  sign:
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    environment: release
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          path: dist
+          merge-multiple: true
+      # Built before the key is there, so that only our own small program ever sees it.
+      - run: cargo build --locked -p zdm-update --example sign
+      - name: Sign the list. Fails if the key isn't the one built into ZDM
+        env:
+          KEY: ${{ secrets.ZDM_SIGNING_KEY }}
+        run: |
+          v=${GITHUB_REF_NAME#v}; key=$(mktemp); trap 'rm -f "$key"' EXIT; printf %s "$KEY" > "$key"
+          ./target/debug/examples/sign "$key" "$v" \
+            "windows-x86_64=dist/ZDM-Setup-$v-x64.exe" "linux-x86_64=dist/ZDM-$v-x86_64.AppImage" \
+            "macos-aarch64=dist/ZDM-$v-macos-aarch64.tar.gz" "macos-x86_64=dist/ZDM-$v-macos-x86_64.tar.gz" > latest.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: list
+          path: latest.json
+
+  draft:
+    needs: sign
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Draft for the owner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          (cd dist && sha256sum * > ../SHA256SUMS) && mv SHA256SUMS dist/
+          gh release create "$GITHUB_REF_NAME" dist/* --draft --title "ZDM ${GITHUB_REF_NAME#v}" --generate-notes

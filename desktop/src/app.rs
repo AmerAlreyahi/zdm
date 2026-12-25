@@ -1,0 +1,900 @@
+//! What the window knows and how it answers.
+use std::collections::{HashMap, VecDeque};
+use std::path::PathBuf;
+use std::time::Duration;
+
+use iced::keyboard::{self, Key, Modifiers, key::Named};
+use iced::theme::Mode as SystemMode;
+use iced::window::{self, Direction};
+use iced::{Event, Point, Size, Subscription, Task, event};
+use zdm_protocol::door::{Answer, Ask};
+use zdm_protocol::{Download, Id, New, Settings, State, Visit};
+use zdm_ui_kit::{Press, SEARCH, Tokens, Ui, dim, reveal, set_scale};
+
+use crate::choose::{Chosen, How};
+use crate::dialogs::{self, Dialog};
+use crate::door::Reply;
+use crate::engine::Engine;
+use crate::kinds::{Category, host, link, site};
+use crate::prefs::{Dock, Mode, Prefs};
+use crate::updates::{self, Updates};
+use crate::{format, prefs, system, tray, view, words};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Page {
+    /// Everything, or only one kind of file.
+    List(Option<Category>),
+    One(Id),
+    Settings,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Filter {
+    All,
+    Running,
+    Waiting,
+    NeedsYou,
+    Finished,
+}
+
+impl Filter {
+    pub const ALL: [Self; 5] = [Self::All, Self::Running, Self::Waiting, Self::NeedsYou, Self::Finished];
+
+    pub fn fits(self, state: State) -> bool {
+        match self {
+            Self::All => state != State::Done,
+            Self::Running => state == State::Running,
+            Self::Waiting => matches!(state, State::Waiting | State::Scheduled | State::Paused),
+            Self::NeedsYou => state == State::NeedsYou,
+            Self::Finished => state == State::Done,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tab {
+    General,
+    Pieces,
+    Connections,
+}
+
+#[derive(Debug, Clone)]
+pub enum Message {
+    Tick,
+    // The window itself
+    Opened(window::Id),
+    Resized(Size),
+    /// How many pixels of the screen make one of ours.
+    Scaled(f32),
+    System(SystemMode),
+    Drag,
+    Edge(Direction),
+    Minimise,
+    Maximise,
+    /// The window goes. ZDM stays beside the clock, if it can.
+    Close,
+    Quit,
+    Closed,
+    Show,
+    ShowPage(Page),
+    AddCopied,
+    /// Put the icon beside the clock, and whether that worked.
+    OpenTray,
+    Tray(bool),
+    Update(updates::Message),
+    /// Through the private door.
+    Asked(Ask, Reply),
+    Taken(Reply, Result<Id, String>),
+    /// Which of Ctrl, Shift and the others are held.
+    Held(Modifiers),
+    Key(Stroke),
+    // Where to look
+    Go(Page),
+    Filter(Filter),
+    Search(String),
+    Find(String),
+    Dock(Dock),
+    Tab(Tab),
+    // Rows
+    Press(Id, Press),
+    Check(Id),
+    CheckAll,
+    Menu(Id, Point),
+    MenuHere,
+    CloseMenu,
+    // Orders
+    Pause(Vec<Id>),
+    Resume(Vec<Id>),
+    PauseAll,
+    ResumeAll,
+    ShowFolder(Id),
+    OpenPage(String),
+    Copy(String),
+    Pasted(Option<String>),
+    OpenWhenDone(Id, bool),
+    // Dialogs
+    AskAdd,
+    AskRemove(Vec<Id>),
+    AskNewLink(Id),
+    /// With the number of the dialog it belongs to.
+    Dialog(u64, dialogs::Message),
+    CloseDialog,
+    CloseNotice,
+    // Looks
+    Mode(Mode),
+    Theme(&'static str),
+}
+
+/// A key that was pressed.
+#[derive(Debug, Clone)]
+pub struct Stroke {
+    key: Key,
+    /// The Latin letter in this place of the keyboard, for shortcuts on any layout.
+    letter: Option<char>,
+    held: Modifiers,
+    /// A field or button has already used it.
+    taken: bool,
+}
+
+/// An open menu.
+pub struct Menu {
+    /// At the pointer, or at the "More" button.
+    pub at: Option<Point>,
+    /// The entry the arrow keys stand on.
+    pub marked: Option<usize>,
+    /// What it was opened for. When that changes the entries would move under the pointer, so it closes.
+    about: Vec<(Id, State)>,
+}
+
+/// The name of the list, to scroll in it.
+pub const LIST: &str = "list";
+/// How long closing may wait for the engine.
+const PATIENCE: Duration = Duration::from_secs(5);
+
+/// Speeds of the last two minutes, two a second.
+#[derive(Default)]
+pub struct History {
+    pub all: VecDeque<f32>,
+    pub each: HashMap<Id, VecDeque<f32>>,
+}
+
+const REMEMBERED: usize = 240;
+
+impl History {
+    fn note(&mut self, list: &[Download]) {
+        let push = |line: &mut VecDeque<f32>, speed: u64| {
+            line.push_back(speed as f32);
+            if line.len() > REMEMBERED {
+                line.pop_front();
+            }
+        };
+        push(&mut self.all, format::total(list.iter().map(|d| d.speed)));
+        for d in list.iter().filter(|d| d.state == State::Running) {
+            push(self.each.entry(d.id).or_default(), d.speed);
+        }
+        self.each.retain(|id, _| list.iter().any(|d| d.id == *id && d.state != State::Done));
+    }
+}
+
+pub struct App {
+    pub ui: Ui,
+    pub engine: Engine,
+    /// Why there is no engine.
+    pub broken: Option<String>,
+    pub settings: Settings,
+    pub prefs: Prefs,
+    /// `None` keeps nothing, for tests.
+    prefs_file: Option<PathBuf>,
+    dark: bool,
+    pub list: Vec<Download>,
+    pub history: History,
+    pub page: Page,
+    pub filter: Filter,
+    /// The words in the top bar, and those above the list.
+    pub search: String,
+    pub find: String,
+    pub chosen: Chosen,
+    pub tab: Tab,
+    pub menu: Option<Menu>,
+    pub dialog: Option<Dialog>,
+    /// Counts the dialogs, so that a late answer never lands in another one.
+    pub dialog_number: u64,
+    /// The question about a link that is on its way. Dropping it ends it.
+    pub question: Option<iced::task::Handle>,
+    pub notice: Option<String>,
+    pub updates: Updates,
+    pub size: Size,
+    window: Option<window::Id>,
+    held: Modifiers,
+    closing: bool,
+    /// There is an icon beside the clock to come back from.
+    tray: bool,
+    /// A fixed moment for pictures.
+    pub fixed_now: Option<i64>,
+}
+
+fn window_settings() -> window::Settings {
+    window::Settings {
+        size: Size::new(dim::WINDOW.0, dim::WINDOW.1),
+        min_size: Some(Size::new(dim::LEAST_WINDOW.0, dim::LEAST_WINDOW.1)),
+        decorations: false,
+        exit_on_close_request: false,
+        icon: tray::window_icon(),
+        ..window::Settings::default()
+    }
+}
+
+fn ui_of(prefs: &Prefs, dark: bool) -> Ui {
+    Ui { t: Tokens::from(prefs.theme(dark)) }
+}
+
+impl App {
+    pub fn new(engine: Result<Engine, String>, prefs_file: Option<PathBuf>) -> Self {
+        let (engine, broken) = match engine {
+            Ok(engine) => (engine, None),
+            Err(why) => (Engine::Off, Some(why)),
+        };
+        let mut settings = engine.settings();
+        if settings.folder.is_empty()
+            && let Some(folder) = prefs::downloads()
+        {
+            settings.folder = folder.display().to_string();
+            engine.set_settings(settings.clone());
+        }
+        let prefs = prefs_file.as_deref().map(Prefs::load).unwrap_or_default();
+        let mut app = Self {
+            ui: ui_of(&prefs, true),
+            list: engine.list(),
+            engine,
+            broken,
+            settings,
+            prefs,
+            prefs_file,
+            dark: true,
+            history: History::default(),
+            page: Page::List(None),
+            filter: Filter::All,
+            search: String::new(),
+            find: String::new(),
+            chosen: Chosen::default(),
+            tab: Tab::General,
+            menu: None,
+            dialog: None,
+            dialog_number: 0,
+            question: None,
+            notice: None,
+            updates: Updates::new(),
+            size: Size::new(dim::WINDOW.0, dim::WINDOW.1),
+            window: None,
+            held: Modifiers::empty(),
+            closing: false,
+            tray: false,
+            fixed_now: None,
+        };
+        app.chosen.step(true, &app.shown_ids());
+        app
+    }
+
+    pub fn now(&self) -> i64 {
+        self.fixed_now.unwrap_or_else(|| chrono::Local::now().timestamp())
+    }
+
+    pub fn get(&self, id: Id) -> Option<&Download> {
+        self.list.iter().find(|d| d.id == id)
+    }
+
+    /// Fits the words of both searches.
+    fn fits_words(&self, d: &Download) -> bool {
+        if self.search.is_empty() && self.find.is_empty() {
+            return true;
+        }
+        let text = format!("{} {}", d.name, d.url).to_lowercase();
+        let words = self.search.split_whitespace().chain(self.find.split_whitespace());
+        words.map(str::to_lowercase).all(|w| text.contains(&w))
+    }
+
+    /// Whether a download belongs to this choice. Somebody who looks for words in "All" means finished ones too.
+    fn fits(&self, d: &Download, filter: Filter) -> bool {
+        let looking = !(self.search.trim().is_empty() && self.find.trim().is_empty());
+        self.fits_words(d) && (filter.fits(d.state) || (looking && filter == Filter::All))
+    }
+
+    pub fn count(&self, filter: Filter) -> usize {
+        self.list.iter().filter(|d| self.fits(d, filter)).count()
+    }
+
+    /// The rows of the list, in their order.
+    pub fn shown(&self) -> Vec<&Download> {
+        let fits = |d: &&Download| match self.page {
+            Page::List(Some(category)) => Category::of(&d.name) == category && self.fits_words(d),
+            Page::List(None) => self.fits(d, self.filter),
+            _ => false,
+        };
+        self.list.iter().filter(fits).collect()
+    }
+
+    /// The list is empty only because everything has finished.
+    pub fn all_here(&self) -> bool {
+        let looking = !(self.search.trim().is_empty() && self.find.trim().is_empty());
+        matches!(self.page, Page::List(None))
+            && self.filter == Filter::All
+            && !looking
+            && self.shown().is_empty()
+    }
+
+    fn shown_ids(&self) -> Vec<Id> {
+        self.shown().iter().map(|d| d.id).collect()
+    }
+
+    pub fn chosen_downloads(&self) -> Vec<&Download> {
+        self.list.iter().filter(|d| self.chosen.has(d.id)).collect()
+    }
+
+    /// What a button does for these: pause when something runs, otherwise go on.
+    pub fn runs(d: &Download) -> bool {
+        matches!(d.state, State::Running | State::Waiting)
+    }
+
+    fn refresh(&mut self) {
+        let before = std::mem::replace(&mut self.list, self.engine.list());
+        self.settings = self.engine.settings();
+        let mut open = Vec::new();
+        for d in self.list.iter().filter(|d| d.state == State::Done) {
+            let was_done = before.iter().any(|b| b.id == d.id && b.state == State::Done);
+            if !was_done && self.prefs.open_folder.contains(&d.id.0) {
+                open.push(d.id);
+            }
+        }
+        for id in &open {
+            self.show_folder(*id);
+        }
+        // Forget wishes for downloads that are done or gone.
+        if self.broken.is_none() && !self.prefs.open_folder.is_empty() {
+            let waits = |id: &u64| self.list.iter().any(|d| d.id.0 == *id && d.state != State::Done);
+            let wishes = self.prefs.open_folder.iter().copied().filter(waits).collect();
+            if wishes != self.prefs.open_folder {
+                self.prefs.open_folder = wishes;
+                self.save_prefs();
+            }
+        }
+        if let Page::One(id) = self.page
+            && self.get(id).is_none()
+        {
+            self.page = Page::List(None);
+        }
+        self.keep_shown();
+        if self.menu.as_ref().is_some_and(|menu| menu.about != self.about()) {
+            self.menu = None;
+        }
+    }
+
+    /// The chosen downloads and how they are, which decides what a menu offers.
+    fn about(&self) -> Vec<(Id, State)> {
+        self.chosen_downloads().iter().map(|d| (d.id, d.state)).collect()
+    }
+
+    fn open_menu(&mut self, at: Option<Point>, marked: Option<usize>) {
+        let about = self.about();
+        self.menu = (!about.is_empty()).then_some(Menu { at, marked, about });
+    }
+
+    fn keep_shown(&mut self) {
+        if matches!(self.page, Page::List(_)) {
+            let shown = self.shown_ids();
+            self.chosen.keep(&shown);
+        }
+    }
+
+    /// Bring the one chosen row into view.
+    fn reveal(&self) -> Task<Message> {
+        let place = self.shown().iter().position(|d| self.chosen.has(d.id));
+        place.map_or_else(Task::none, |row| reveal(LIST, row))
+    }
+
+    fn show_folder(&mut self, id: Id) {
+        if self.get(id).is_some_and(|d| !system::show(&d.path)) {
+            self.notice = Some(words::NO_FOLDER.into());
+        }
+    }
+
+    pub fn save_prefs(&mut self) {
+        if self.prefs_file.as_deref().is_some_and(|file| self.prefs.save(file).is_err()) {
+            self.notice = Some(words::NOT_SAVED.into());
+        }
+        self.ui = ui_of(&self.prefs, self.dark);
+    }
+
+    /// Opens the window, or brings the open one to the front.
+    pub fn show(&mut self) -> Task<Message> {
+        if self.closing {
+            return Task::none();
+        }
+        if let Some(id) = self.window {
+            return Task::batch([window::minimize(id, false), window::gain_focus(id)]);
+        }
+        let (id, open) = window::open(window_settings());
+        self.window = Some(id);
+        open.discard()
+    }
+
+    #[cfg(test)]
+    pub fn has_window(&self) -> bool {
+        self.window.is_some()
+    }
+
+    /// A question from a second start, an installer or the browser.
+    fn asked(&mut self, what: Ask, reply: &Reply) -> Task<Message> {
+        if self.closing {
+            reply.say(Answer::no("closing", words::IS_CLOSING));
+            return Task::none();
+        }
+        match what {
+            // The door answers this itself.
+            Ask::Prove => Task::none(),
+            Ask::Quit => {
+                reply.say(Answer::Ok);
+                self.update(Message::Quit)
+            }
+            Ask::Open { download } => {
+                reply.say(Answer::Ok);
+                if let Some(id) = download.map(Id).filter(|id| self.get(*id).is_some()) {
+                    self.page = Page::One(id);
+                }
+                self.show()
+            }
+            Ask::Hello { browser } => {
+                reply.say(Answer::App { app: env!("CARGO_PKG_VERSION").into() });
+                if self.prefs.browsers.len() < 16
+                    && self.prefs.browsers.insert(browser.chars().take(20).collect())
+                {
+                    self.save_prefs();
+                }
+                Task::none()
+            }
+            Ask::Add { url, name, referrer, cookies, user_agent } => {
+                let visit = Visit { referrer, user_agent, cookies: cookies.map(|c| c.0) };
+                let new = self.as_the_browser_says(url, name, visit);
+                let (engine, reply) = (self.engine.clone(), reply.clone());
+                Task::perform(engine.add(new), move |taken| Message::Taken(reply.clone(), taken))
+            }
+            Ask::AddMany { links, page } => {
+                let new: Vec<New> = links
+                    .into_iter()
+                    .filter(|l| link(&l.url).is_some())
+                    .map(|l| {
+                        self.as_the_browser_says(
+                            l.url,
+                            l.name,
+                            Visit { referrer: page.as_deref().and_then(site), ..Visit::default() },
+                        )
+                    })
+                    .collect();
+                // The browser doesn't wait for a thousand files to be made.
+                reply.say(Answer::Count { count: new.len() });
+                let engine = self.engine.clone();
+                let add = async move {
+                    for new in new {
+                        let _ = engine.clone().add(new).await;
+                    }
+                };
+                Task::perform(add, |()| Message::Tick)
+            }
+        }
+    }
+
+    fn as_the_browser_says(&self, url: String, name: Option<String>, visit: Visit) -> New {
+        // With a name the engine doesn't ask the site first, and the browser gets its answer in time.
+        let name = name.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| host(&url));
+        let folder = dialogs::inside(&self.settings.folder, Category::of(&name));
+        New { url, name, folder, connections: self.settings.connections, start_at: None, sha256: None, visit }
+    }
+
+    fn tell_tray(&self) {
+        if self.tray {
+            let running = self.count(Filter::Running);
+            tray::say(match running {
+                0 => words::FULL_NAME.into(),
+                _ => words::tray(
+                    running,
+                    &format::speed_line(format::total(self.list.iter().map(|d| d.speed))),
+                ),
+            });
+        }
+    }
+
+    /// Gone from the screen at once. The engine gets a moment to write down where it was.
+    pub fn leave(&mut self) -> (Task<Message>, impl Future<Output = ()> + Send + 'static) {
+        self.closing = true;
+        let hide = self.on_window(|id| window::set_mode(id, window::Mode::Hidden));
+        let engine = self.engine.clone();
+        (hide, async { tokio::time::timeout(PATIENCE, engine.close()).await.unwrap_or(()) })
+    }
+
+    fn on_window(&self, act: impl FnOnce(window::Id) -> Task<Message>) -> Task<Message> {
+        self.window.map_or_else(Task::none, act)
+    }
+
+    pub fn update(&mut self, message: Message) -> Task<Message> {
+        let beside_the_menu = matches!(
+            message,
+            Message::Tick
+                | Message::Opened(_)
+                | Message::Resized(_)
+                | Message::Scaled(_)
+                | Message::System(_)
+                | Message::Held(_)
+                | Message::Key(_)
+                | Message::Dialog(..)
+        );
+        if !beside_the_menu {
+            self.menu = None;
+        }
+        match message {
+            Message::Tick => {
+                self.refresh();
+                if self.list.iter().any(Self::runs) {
+                    self.history.note(&self.list);
+                }
+                self.tell_tray();
+            }
+            Message::Opened(id) => {
+                self.window = Some(id);
+                return window::scale_factor(id).map(Message::Scaled);
+            }
+            Message::Resized(size) => self.size = size,
+            Message::Scaled(scale) => set_scale(scale),
+            Message::System(mode) => {
+                self.dark = mode != SystemMode::Light;
+                self.ui = ui_of(&self.prefs, self.dark);
+            }
+            Message::Drag => return self.on_window(window::drag),
+            Message::Edge(to) => return self.on_window(|id| window::drag_resize(id, to)),
+            Message::Minimise => return self.on_window(|id| window::minimize(id, true)),
+            Message::Maximise => return self.on_window(window::toggle_maximize),
+            Message::Close if self.tray && !self.closing => {
+                self.dialog = None;
+                return self.window.take().map_or_else(Task::none, window::close);
+            }
+            Message::OpenTray => return tray::open(),
+            Message::Tray(there) => {
+                self.tray = there;
+                self.tell_tray();
+            }
+            Message::Update(message) => return updates::update(self, message),
+            Message::Asked(what, reply) => return self.asked(what, &reply),
+            Message::Taken(reply, taken) => {
+                reply.say(match taken {
+                    Ok(id) => Answer::Added { download: id.0 },
+                    Err(why) => Answer::no("refused", why),
+                });
+                self.refresh();
+            }
+            Message::Show => return self.show(),
+            Message::ShowPage(page) => {
+                self.page = page;
+                return self.show();
+            }
+            Message::AddCopied => return self.show().chain(iced::clipboard::read().map(Message::Pasted)),
+            Message::Close | Message::Quit if self.closing => {}
+            Message::Close | Message::Quit => {
+                let (hide, close) = self.leave();
+                return hide.chain(Task::perform(close, |()| Message::Closed));
+            }
+            Message::Closed => return iced::exit(),
+            Message::Held(held) => self.held = held,
+            Message::Key(stroke) => return self.key(&stroke),
+            Message::Go(page) => {
+                if self.page != page {
+                    self.find.clear();
+                    self.search.clear();
+                }
+                self.page = page;
+                self.keep_shown();
+            }
+            Message::Filter(filter) => {
+                self.filter = filter;
+                self.keep_shown();
+            }
+            Message::Search(words) => {
+                if self.search.is_empty() {
+                    // A new search looks everywhere. A click on a tab narrows it afterwards.
+                    self.filter = Filter::All;
+                }
+                self.search = words;
+                self.page = Page::List(None);
+                self.keep_shown();
+            }
+            Message::Find(words) => {
+                self.find = words;
+                self.keep_shown();
+            }
+            Message::Dock(dock) => {
+                self.prefs.dock = dock;
+                self.save_prefs();
+            }
+            Message::Tab(tab) => self.tab = tab,
+            Message::Press(id, press) => {
+                let how = if self.held.shift() {
+                    How::Range
+                } else if self.held.command() {
+                    How::Toggle
+                } else {
+                    How::Only
+                };
+                self.chosen.press(id, how, &self.shown_ids());
+                if press == Press::Twice && how == How::Only {
+                    self.page = Page::One(id);
+                }
+            }
+            Message::Check(id) => self.chosen.toggle(id),
+            Message::CheckAll => {
+                let shown = self.shown_ids();
+                if shown.iter().all(|id| self.chosen.has(*id)) {
+                    self.chosen.clear();
+                } else {
+                    self.chosen.all(&shown);
+                }
+            }
+            Message::Menu(id, at) => {
+                self.chosen.menu(id);
+                self.open_menu(Some(at), None);
+            }
+            Message::MenuHere => self.open_menu(None, None),
+            Message::CloseMenu => {}
+            Message::Pause(ids) => {
+                ids.into_iter().for_each(|id| self.engine.pause(id));
+                self.refresh();
+            }
+            Message::Resume(ids) => {
+                ids.into_iter().for_each(|id| self.engine.resume(id));
+                self.refresh();
+            }
+            Message::PauseAll => {
+                self.engine.pause_all();
+                self.refresh();
+            }
+            Message::ResumeAll => {
+                self.engine.resume_all();
+                self.refresh();
+            }
+            Message::ShowFolder(id) => self.show_folder(id),
+            Message::OpenPage(url) => {
+                if !system::open_page(&url) {
+                    self.notice = Some(words::NO_PAGE.into());
+                }
+            }
+            Message::Copy(words) if words.is_empty() => {}
+            Message::Copy(words) => return iced::clipboard::write(words),
+            Message::Pasted(words) => {
+                let words = words.unwrap_or_default();
+                if self.dialog.is_none() && link(&words).is_some() {
+                    return self.open_add(words.trim().to_string());
+                }
+            }
+            Message::OpenWhenDone(id, on) => {
+                if on {
+                    self.prefs.open_folder.insert(id.0);
+                } else {
+                    self.prefs.open_folder.remove(&id.0);
+                }
+                self.save_prefs();
+            }
+            Message::AskAdd => return self.open_add(String::new()),
+            Message::AskRemove(ids) => {
+                if !ids.is_empty() {
+                    let dialog = Dialog::remove(ids, &self.list);
+                    self.open_dialog(dialog);
+                }
+            }
+            Message::AskNewLink(id) => {
+                self.open_dialog(Dialog::new_link(id));
+                return iced::widget::operation::focus(dialogs::FIRST);
+            }
+            Message::Dialog(number, message) => return self.answer(number, message),
+            Message::CloseDialog => self.close_dialog(),
+            Message::CloseNotice => self.notice = None,
+            Message::Mode(mode) => {
+                self.prefs.mode = mode;
+                self.save_prefs();
+            }
+            Message::Theme(key) => {
+                // Choosing a theme shows it, also when the other half of the day is on.
+                if let Some(theme) = zdm_ui_kit::Theme::find(key) {
+                    let (place, mode) = if theme.light {
+                        (&mut self.prefs.day, Mode::Light)
+                    } else {
+                        (&mut self.prefs.night, Mode::Dark)
+                    };
+                    *place = key.into();
+                    if self.prefs.theme(self.dark).light != theme.light {
+                        self.prefs.mode = mode;
+                    }
+                }
+                self.save_prefs();
+            }
+        }
+        Task::none()
+    }
+
+    fn open_dialog(&mut self, dialog: Dialog) {
+        self.close_dialog();
+        self.dialog_number += 1;
+        self.dialog = Some(dialog);
+    }
+
+    pub fn close_dialog(&mut self) {
+        self.dialog = None;
+        // Nobody waits for the answer of the site any more.
+        self.question = None;
+    }
+
+    fn open_add(&mut self, link: String) -> Task<Message> {
+        if self.broken.is_some() {
+            return Task::none();
+        }
+        self.open_dialog(Dialog::add(&self.settings));
+        let ask = if link.is_empty() {
+            Task::none()
+        } else {
+            self.answer(self.dialog_number, dialogs::Message::Link(link))
+        };
+        Task::batch([ask, iced::widget::operation::focus(dialogs::FIRST)])
+    }
+
+    /// What a dialog has done is in the list at once.
+    pub fn finish_dialog(&mut self, added: Option<Id>) {
+        self.close_dialog();
+        self.refresh();
+        if let Some(id) = added {
+            self.page = Page::List(None);
+            self.filter = Filter::All;
+            self.search.clear();
+            self.find.clear();
+            self.chosen.only(id);
+        }
+    }
+
+    /// The list may have changed behind the back of the window.
+    pub fn look_again(&mut self) {
+        self.refresh();
+    }
+
+    fn key(&mut self, stroke: &Stroke) -> Task<Message> {
+        let Stroke { key, letter, held, taken } = stroke;
+        let named = if let Key::Named(named) = key { Some(*named) } else { None };
+        if named == Some(Named::Escape) {
+            // One thing at a time, the topmost first.
+            if self.menu.take().is_some() {
+            } else if self.dialog.is_some() {
+                self.close_dialog();
+            } else if !taken {
+                match self.page {
+                    Page::List(_) => self.chosen.clear(),
+                    _ => return self.update(Message::Go(Page::List(None))),
+                }
+            }
+            return Task::none();
+        }
+        if *taken {
+            return Task::none();
+        }
+        if self.menu.is_some() {
+            return self.key_in_menu(named, *held);
+        }
+        if named == Some(Named::Tab) {
+            return if held.shift() {
+                iced::widget::operation::focus_previous()
+            } else {
+                iced::widget::operation::focus_next()
+            };
+        }
+        if self.dialog.is_some() {
+            return Task::none();
+        }
+        if held.command() && !held.alt() {
+            match letter {
+                Some('v') => return iced::clipboard::read().map(Message::Pasted),
+                Some('n') => return self.open_add(String::new()),
+                Some('f') => return iced::widget::operation::focus(SEARCH),
+                Some('a') => self.chosen.all(&self.shown_ids()),
+                _ => {}
+            }
+            return Task::none();
+        }
+        if !matches!(self.page, Page::List(_)) {
+            return Task::none();
+        }
+        let chosen: Vec<Id> = self.chosen.ids().collect();
+        match named {
+            Some(Named::ArrowDown | Named::ArrowUp) => {
+                self.chosen.step(named == Some(Named::ArrowDown), &self.shown_ids());
+                return self.reveal();
+            }
+            Some(Named::Enter) if chosen.len() == 1 => self.page = Page::One(chosen[0]),
+            Some(Named::Delete) => return self.update(Message::AskRemove(chosen)),
+            Some(Named::ContextMenu) => self.open_menu(None, Some(0)),
+            Some(Named::F10) if held.shift() => self.open_menu(None, Some(0)),
+            _ => {}
+        }
+        Task::none()
+    }
+
+    fn key_in_menu(&mut self, named: Option<Named>, held: Modifiers) -> Task<Message> {
+        let mut entries = view::entries(self);
+        let count = entries.len();
+        let Some(menu) = self.menu.as_mut().filter(|_| count > 0) else { return Task::none() };
+        let down = match named {
+            Some(Named::ArrowDown) => true,
+            Some(Named::ArrowUp) => false,
+            Some(Named::Tab) => !held.shift(),
+            Some(Named::Enter) => {
+                if let Some(at) = menu.marked.filter(|at| *at < count) {
+                    let press = entries.swap_remove(at).press;
+                    return self.update(press);
+                }
+                return Task::none();
+            }
+            _ => return Task::none(),
+        };
+        menu.marked = Some(match (menu.marked, down) {
+            (None, true) => 0,
+            (None, false) => count - 1,
+            (Some(at), true) => (at + 1) % count,
+            (Some(at), false) => (at + count - 1) % count,
+        });
+        Task::none()
+    }
+
+    pub fn subscription(&self) -> Subscription<Message> {
+        // Nothing asks the engine while nothing can change by itself.
+        let beat = if self.list.iter().any(Self::runs) {
+            Some(Duration::from_millis(500))
+        } else if self.list.iter().any(|d| d.state == State::Scheduled) {
+            Some(Duration::from_secs(5))
+        } else {
+            None
+        };
+        let beat =
+            beat.map_or_else(Subscription::none, |every| iced::time::every(every).map(|_| Message::Tick));
+        Subscription::batch([
+            beat,
+            event::listen_with(heard),
+            iced::system::theme_changes().map(Message::System),
+        ])
+    }
+}
+
+/// What the window hears besides its own buttons and fields.
+pub fn heard(event: Event, status: event::Status, id: window::Id) -> Option<Message> {
+    match event {
+        Event::Window(window::Event::Opened { .. }) => Some(Message::Opened(id)),
+        Event::Window(window::Event::Resized(size)) => Some(Message::Resized(size)),
+        Event::Window(window::Event::Rescaled(scale)) => Some(Message::Scaled(scale)),
+        Event::Window(window::Event::CloseRequested) => Some(Message::Close),
+        // Keys that are let go in another window are never heard here.
+        Event::Window(window::Event::Unfocused) => Some(Message::Held(Modifiers::empty())),
+        Event::Keyboard(keyboard::Event::ModifiersChanged(held)) => Some(Message::Held(held)),
+        Event::Keyboard(keyboard::Event::KeyPressed { key, physical_key, modifiers, .. }) => {
+            let ours = matches!(
+                key,
+                Key::Named(
+                    Named::Tab
+                        | Named::Escape
+                        | Named::Enter
+                        | Named::Delete
+                        | Named::ArrowUp
+                        | Named::ArrowDown
+                        | Named::ContextMenu
+                        | Named::F10
+                )
+            );
+            (ours || modifiers.command()).then(|| {
+                // Also with Caps Lock or an Arabic layout.
+                let letter = key.to_latin(physical_key).map(|c| c.to_ascii_lowercase());
+                let taken = status == event::Status::Captured;
+                Message::Key(Stroke { key, letter, held: modifiers, taken })
+            })
+        }
+        _ => None,
+    }
+}

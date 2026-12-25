@@ -1,0 +1,37 @@
+# Using ZDM
+
+## Add a download
+
+Copy a link and press `Ctrl` `V` in ZDM, or press **Add a link**. ZDM asks the site and shows the name, the size and whether the file can be
+paused. Then choose:
+
+- **Category and folder.** ZDM suggests both from the kind of file.
+- **Connections.** 8 is right for most sites. Fewer if a site refuses, more for a slow, far one.
+- **Checksum.** If the site shows a SHA-256, paste it here. ZDM checks the finished file against it.
+
+If the site doesn't answer you can add the link anyway; ZDM tries again several times.
+
+## When something needs you
+
+| It says | What to do |
+|---|---|
+| **Link expired** | Many sites give links that end after a while. Get a new one, and press the link button: ZDM goes on where it stopped |
+| **The file changed** | The site has another version now. Resume starts it from the beginning, so two versions are never mixed |
+| **Not enough space** | Free some, then press resume |
+| **Checksum doesn't match** | The file isn't the one the site described. Resume fetches it again; if it stays wrong, don't open it |
+| **No answer** | ZDM tried several times. Check the connection, then press resume |
+
+## New versions
+
+ZDM looks once a day and shows a small box above the speed. **Restart now** fetches the new version, checks our signature, and starts it;
+downloads go on by themselves. Installed by the package system of Linux? Then ZDM only tells you. You can switch the daily look off in
+Settings.
+
+## Good to know
+
+- While a file is on its way it is called `name.zdmpart`. It gets its real name only when it is whole.
+- A file with the same name is never overwritten: the new one becomes `name (2)`.
+- **Can resume: No** means the site only sends whole files. A pause then starts over.
+- Closing the window leaves ZDM beside the clock, and downloads go on. **Quit ZDM** in the menu of that icon ends it; downloads go on at the
+  next start. On a desktop without such icons, closing the window ends ZDM.
+- Removing a finished download from the list keeps the file, unless you say otherwise. Removing an unfinished one deletes its data.

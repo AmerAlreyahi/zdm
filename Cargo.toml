@@ -1,24 +1,46 @@
 [workspace]
 resolver = "3"
-members = ["protocol", "core", "ui-kit", "desktop"]
+members = ["protocol", "core", "ui-kit", "desktop", "update"]
+exclude = ["vendor"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-license-file = "LICENSE"
+license = "MIT"
 publish = false
 
 [workspace.dependencies]
 zdm-protocol = { path = "protocol" }
 zdm-core = { path = "core" }
 zdm-ui-kit = { path = "ui-kit" }
+zdm-update = { path = "update" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "io-util", "net", "sync", "time"] }
 iced = { version = "0.14", default-features = false, features = [
-  "wgpu-bare", "tiny-skia", "x11", "wayland", "tokio", "canvas", "svg", "image-without-codecs", "advanced", "web-colors",
+  "wgpu", "tiny-skia", "x11", "wayland", "tokio", "canvas", "svg", "image-without-codecs", "advanced", "web-colors", "linux-theme-detection",
 ] }
 iced_test = "0.14"
+wgpu = { version = "27", default-features = false }
+# The download engine. HTTP/1.1 only; TLS with rustls and the system's trusted roots.
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "system-proxy"] }
+fs4 = "1"
+sha2 = "0.11"
+httpdate = "1"
+percent-encoding = "2"
+dirs = "6"
+url = "2"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+rfd = { version = "0.17", default-features = false, features = ["xdg-portal"] }
+ed25519-dalek = "2.1"
+# The icon beside the clock.
+ksni = "0.4"
+tray-icon = { version = "0.29", default-features = false }
+
+# See vendor/README.md.
+[patch.crates-io]
+iced_tiny_skia = { path = "vendor/iced_tiny_skia" }
+winit = { path = "vendor/winit" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

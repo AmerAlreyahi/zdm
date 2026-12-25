@@ -1,1 +1,32 @@
 //! The engine: downloads links. It knows nothing about windows.
+//!
+//! [`Engine::open`] inside a tokio runtime, then [`Engine::add`] and watch [`Engine::list`].
+mod engine;
+mod limit;
+mod link;
+mod mark;
+mod names;
+mod parts;
+mod run;
+mod store;
+
+pub use engine::{Engine, Tuning};
+pub use zdm_protocol::{Download, Id, New, Part, Probe, Problem, Settings, State, Visit};
+
+/// Why something couldn't be done, in words for a person.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Error(String);
+
+impl Error {
+    fn new(message: impl Into<String>) -> Self {
+        Self(message.into())
+    }
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Error {}

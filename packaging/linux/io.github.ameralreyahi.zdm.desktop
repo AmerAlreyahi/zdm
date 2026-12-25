@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Zero Download Manager
+Comment=Big files, fast and whole
+Comment[ar]=ملفات كبيرة، سريعة وكاملة
+Exec=zdm-desktop
+Icon=io.github.ameralreyahi.zdm
+Terminal=false
+Categories=Network;FileTransfer;
+Keywords=download;manager;zdm;

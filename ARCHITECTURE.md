@@ -1,6 +1,6 @@
 # Architecture
 
-How ZDM will be built. No code exists yet. What comes when: [docs/roadmap.json](docs/roadmap.json). Decisions: [AGENTS.md](AGENTS.md).
+How ZDM is built, and what is still to come. What comes when: [docs/roadmap.json](docs/roadmap.json). Decisions: [AGENTS.md](AGENTS.md).
 
 ## The parts, in plain words
 
@@ -10,8 +10,8 @@ How ZDM will be built. No code exists yet. What comes when: [docs/roadmap.json](
 | **ZDM extension** | Everyone who wants it | Hands downloads and links from the browser to ZDM. Nothing else | Yes |
 | **ZDM Server** | People with a home server or a company | One central place: files, who may see what, sync, and downloads while the PC is off | Yes |
 
-Inside ZDM, not installed separately: the background part that keeps downloads going when the window is closed, the small
-bridge the browser talks to, and the command line.
+One program does it all: with its window closed ZDM stays beside the clock, and the browser starts the same program to
+pass a message on. Nothing else has to be installed, signed or updated.
 
 **No separate client.** To share files from a machine, install ZDM Server on it. So ZDM has no "Computers"
 page either: a ZDM Server is one of your servers, beside SFTP, FTP, WebDAV and S3.
@@ -27,19 +27,19 @@ it is this repository.
 zdm/
   core/        engine and protocols, knows nothing about windows
   protocol/    the messages the parts send each other, one place
-  service/     background service
+  update/      finds, checks and installs a newer version
+  packaging/   installers for the three systems
   ui-kit/      colours, fonts, buttons, tables
   desktop/     ZDM window and tray          -> zdm-desktop
   server/      ZDM Server: the Docker image for ZerOS. The same engine and service, people and folders,
                and its web page (TypeScript, shares styles with the extension)
   cli/         command line and MCP         -> zdm
   extension/   browser extension, TypeScript, own package and tests
-    bridge/    small Rust program the browser starts -> zdm-bridge
   design/      approved screens and tokens
   docs/
 ```
 
-Rules: `core` never depends on a window. `desktop`, `cli` and `bridge` reach the engine only through `protocol`.
+Rules: `core` never depends on a window. `desktop` runs the engine; `cli` and the browser reach it through the private door, in the words of `protocol`.
 `server` and `extension` build and release on their own. One repository because a protocol change touches several
 parts at once; separate repositories would let versions drift apart.
 
@@ -49,8 +49,10 @@ parts at once; separate repositories would let versions drift apart.
 
 1. The extension sees a download starting (Chrome, Edge: `downloads.onDeterminingFilename`; Firefox has no such event,
    so there it cancels after `downloads.onCreated`. To be proven in 0.2.0).
-2. It sends address, name, referrer and that site's sign-in to `zdm-bridge` (native messaging).
-3. The bridge checks the message and passes it to the service. No network port is opened.
+2. It sends address, name, referrer and that site's sign-in to `zdm-desktop`, which the browser starts for each message (native
+   messaging, `desktop/src/bridge.rs`).
+3. That copy checks the message and asks the running ZDM through a private door (`desktop/src/door.rs`): a socket or pipe only this
+   person can use, and the running ZDM must first prove itself with a secret. If ZDM is closed, it is started. No network port is opened.
 4. The browser's own download is cancelled only after ZDM says it has the file. Otherwise the browser goes on.
 
 ## 3. What the engine must do

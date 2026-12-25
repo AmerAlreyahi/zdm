@@ -1,0 +1,2 @@
+# The public half of the key that gives the extension its name. Every installed copy shows it.
+extension/manifest.chrome.json:generic-api-key:48
