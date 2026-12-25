@@ -1,0 +1,12 @@
+# What changed
+
+Newest first. Versions follow [semver](https://semver.org).
+
+## 0.1.0, not released yet
+
+- Downloads links in up to 16 parts that help each other. Goes on after a pause, a lost connection or a restart.
+- Checks the SHA-256, the free space and whether the file changed on the site. Never overwrites a file.
+- One speed limit for everything, and a number of downloads at once.
+- The window: Downloads page with search and filters, summary on the side or at the bottom, a page for each download, 18 themes.
+- Signed updates: ZDM only installs what was signed with our key.
+- The browser extension for Chrome, Edge and Firefox, waiting for its bridge to the app.

@@ -1,6 +1,6 @@
 # Architecture
 
-How ZDM will be built. No code exists yet. What comes when: [docs/roadmap.json](docs/roadmap.json). Decisions: [AGENTS.md](AGENTS.md).
+How ZDM is built, and what is still to come. What comes when: [docs/roadmap.json](docs/roadmap.json). Decisions: [AGENTS.md](AGENTS.md).
 
 ## The parts, in plain words
 

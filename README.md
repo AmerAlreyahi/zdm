@@ -1,17 +1,102 @@
-# Zero Download Manager (ZDM)
+<div align="center">
 
-A download manager for Windows, macOS and Linux, with a home server of its own. **In planning: there is no program yet.**
+<img src="assets/logo.svg" width="88" alt="">
 
-| Part | What it does |
+# Zero Download Manager
+
+**Big files, fast and whole. Even when the connection breaks.**
+
+A free, open source download manager for Windows, macOS and Linux, written in Rust.
+
+[![Checks](https://github.com/AmerAlreyahi/zdm/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/AmerAlreyahi/zdm/actions/workflows/check.yml)
+[![Licence: MIT](https://img.shields.io/badge/licence-MIT-6470E8)](LICENSE)
+![Windows, macOS, Linux](https://img.shields.io/badge/Windows%20·%20macOS%20·%20Linux-15171c)
+
+<img src="docs/images/downloads.png" alt="The Downloads page: a list with progress, speed and time left, and a summary of the chosen download beside it" width="100%">
+
+<sub>The real window, with example downloads.</sub>
+
+</div>
+
+> [!NOTE]
+> **ZDM is young.** The app and its engine work and can be built from this repository. There are no installers yet; they come with 0.1.0.
+
+## Why ZDM
+
+- **Fast.** A file arrives in up to 16 parts at once. A connection that finishes early helps the slowest one.
+- **Hard to break.** Pause it, lose the connection, or restart the computer: it goes on where it stopped.
+- **Honest about your files.** It never overwrites one, never mixes two versions of a file, and can check the SHA-256 at the end.
+- **Light.** One program. Nothing is drawn and no processor time is used while nothing runs.
+- **Yours.** No account, no ads, no tracking. [What ZDM knows about you](docs/PRIVACY.md) fits on one page.
+
+## A closer look
+
+| Every part of a download | Pieces, connections and numbers |
 |---|---|
-| **ZDM** | Downloads over several connections, goes on after a break, queues for the night, and opens SFTP, FTP, WebDAV and S3 servers |
-| **ZDM Server** | One place for files on ZerOS or Linux: people, folders, sync, and downloads while the computer is off |
-| **ZDM extension** | Hands downloads from Firefox, Chrome and Edge to ZDM |
+| <img src="docs/images/one-download.png" alt="The page of one download: eight parts, 68 percent in a ring, and the whole file as small squares"> | <img src="docs/images/pieces.png" alt="The summary at the bottom of the window, showing which pieces of the file are here"> |
+| **Several at once, in a light theme** | **Paste a link, and ZDM finds the file** |
+| <img src="docs/images/light.png" alt="Three chosen downloads with a right-click menu, in the light theme Mist"> | <img src="docs/images/add-a-link.png" alt="The Add a link dialog with the found file, the folder and the number of connections"> |
 
-- What and why: [docs/PROJECT_BRIEF.md](docs/PROJECT_BRIEF.md)
-- How it is built: [ARCHITECTURE.md](ARCHITECTURE.md)
-- How it looks: [design/README.md](design/README.md)
-- Releases and updates: [docs/release.md](docs/release.md)
-- Safety: [docs/security/SECURITY.md](docs/security/SECURITY.md)
+18 themes come with it, dark and light, all checked for readable text.
 
-Open source under the [MIT licence](LICENSE). The fonts in `design/fonts` are under the SIL Open Font License; its texts are beside them.
+## What works, and what comes
+
+| | Part | State |
+|---|---|---|
+| ✅ | Downloads from links: parts, pause, resume, retry, speed limit, checksum, free space | Works |
+| ✅ | The window: list, search, summary, page of one download, themes | Works |
+| 🔨 | Installers, updates by itself, tray | In work for 0.1.0 |
+| 🔨 | Browser extension for Chrome, Edge and Firefox | Built, waits for its bridge to the app: 0.2.0 |
+| 🔜 | Queues, hours, rules, many links at once, command line | 0.2.0 |
+| 🔜 | Servers: SFTP, FTP, WebDAV, S3, sync and a terminal | 0.3.0 |
+| 🔜 | ZDM Server: one home for files, for ZerOS and Linux | 0.4.0 |
+| 🔜 | Arabic, signed installers, an outside security test | 1.0 |
+
+The whole plan: [docs/roadmap.json](docs/roadmap.json). What changed: [CHANGELOG.md](CHANGELOG.md).
+
+## Try it
+
+You need [Rust](https://rustup.rs) and a C compiler. On Ubuntu or Debian also:
+
+```bash
+sudo apt install libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev libx11-dev libfontconfig1-dev
+```
+
+Then:
+
+```bash
+git clone https://github.com/AmerAlreyahi/zdm && cd zdm && cargo run --release -p zdm-desktop
+```
+
+| Keys | |
+|---|---|
+| `Ctrl` `N` | Add a link |
+| `Ctrl` `V` | Add the link you copied |
+| `Ctrl` `F` | Search |
+| `Ctrl` `A`, `Shift` or `Ctrl` with a click | Choose several |
+| `Enter`, `Delete` | Open or remove what is chosen |
+
+More help: [docs/GUIDE.md](docs/GUIDE.md).
+
+## How it is built
+
+```
+protocol/   what the parts say to each other
+core/       the engine: downloads links, knows nothing about windows
+ui-kit/     colours, type and every control
+desktop/    the window, made with Iced
+update/     finds, checks and installs a newer version
+extension/  for the browser, in TypeScript
+```
+
+Read [ARCHITECTURE.md](ARCHITECTURE.md) for the why, [design/](design/README.md) for the screens, and [docs/security/SECURITY.md](docs/security/SECURITY.md) for how
+ZDM is kept safe.
+
+## Take part
+
+Ideas, faults and translations are welcome: [CONTRIBUTING.md](CONTRIBUTING.md). Found a security hole? Please [tell us privately](SECURITY.md).
+
+## Licence
+
+[MIT](LICENSE). The fonts in `design/fonts` are under the SIL Open Font License, and `vendor/` holds one library with a small fix; their
+licences are beside them. Names and logos of sites and files in the pictures belong to their owners.
