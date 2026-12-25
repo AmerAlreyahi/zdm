@@ -175,19 +175,22 @@ async fn z04_a_slow_part_gets_help() {
     let began = Instant::now();
     let id = engine.add(new(&temp, server.url(), 4)).await.unwrap();
     let d = ended(&engine, id).await;
+    // Everything a failure needs to be understood.
+    let seen = {
+        let site = server.site();
+        let parts: Vec<_> = d.parts.iter().map(|p| (p.start, p.end, p.done)).collect();
+        format!("took {:?}, sent {}, asked {:?}, parts {parts:?}", began.elapsed(), site.sent, site.asked)
+    };
     identical(&d, &server);
     covered(&d);
-    assert!(d.parts.len() > 4, "no part was split: {:?}", d.parts);
-    assert!(began.elapsed() < Duration::from_secs(2), "{:?}", began.elapsed());
-    {
-        let site = server.site();
-        // Every part was asked for from its own start, once.
-        let mut starts: Vec<u64> = site.asked.iter().map(|a| a.0).collect();
-        starts.sort_unstable();
-        assert_eq!(starts, d.parts.iter().map(|p| p.start).collect::<Vec<_>>());
-        // A cut connection leaves a little in its buffers; nothing near a part is sent twice.
-        assert!(site.sent < (16 * MIB + 4 * MIB) as u64, "sent {}", site.sent);
-    }
+    // Help shows in who fetched what, not in the time taken or in the bytes the server pushed into
+    // buffers before a cut: both depend on how busy the machine is.
+    let slow = d.parts.iter().find(|p| p.start == 4 << 20).unwrap_or_else(|| panic!("{seen}"));
+    assert!(slow.end < 8 << 20, "nobody took over the end of the slow part: {seen}");
+    // Every part was asked for from its own start, once, so nothing was fetched again.
+    let mut starts: Vec<u64> = server.site().asked.iter().map(|a| a.0).collect();
+    starts.sort_unstable();
+    assert_eq!(starts, d.parts.iter().map(|p| p.start).collect::<Vec<_>>(), "{seen}");
     engine.close().await;
 }
 
