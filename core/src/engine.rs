@@ -150,9 +150,12 @@ pub(crate) fn now() -> i64 {
 }
 
 /// Deletes what a removed download left.
-pub(crate) fn delete(runtime: &Handle, path: String, finished: bool, delete_file: bool) {
+pub(crate) fn delete(shared: &Arc<Shared>, path: String, finished: bool, delete_file: bool) {
     let part = part_path(&path);
-    runtime.spawn_blocking(move || {
+    let shared = shared.clone();
+    shared.runtime.clone().spawn_blocking(move || {
+        // A save may still hold the part file open, and Windows won't delete it then.
+        let _no_save = shared.saving.blocking_lock();
         let _ = fs::remove_file(part);
         // Only a file this download made.
         if finished && delete_file {
@@ -190,7 +193,8 @@ pub(crate) struct Shared {
     pub limit: Limiter,
     pub tuning: Tuning,
     dir: PathBuf,
-    saving: tokio::sync::Mutex<()>,
+    /// Held while saving, which keeps part files open.
+    pub saving: tokio::sync::Mutex<()>,
 }
 
 impl Shared {
@@ -436,7 +440,7 @@ impl Engine {
                 job.stop();
             } else {
                 let job = list.jobs.remove(at);
-                delete(&self.shared.runtime, job.rec.d.path, job.rec.d.state == State::Done, delete_file);
+                delete(&self.shared, job.rec.d.path, job.rec.d.state == State::Done, delete_file);
             }
         });
     }

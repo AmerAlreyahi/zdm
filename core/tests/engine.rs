@@ -653,3 +653,22 @@ async fn z04_a_slow_rename_doesnt_stop_the_list_and_remove_waits_for_it() {
         assert!(left.iter().all(|got| *got == *server.file()));
     }
 }
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn z04_a_part_file_that_is_a_hard_link_is_left_alone() {
+    let (temp, server) = (Temp::new(), Server::start(2 * MIB).await);
+    let engine = engine(&temp);
+    let later = New { start_at: Some(i64::MAX), ..new(&temp, server.url(), 2) };
+    let id = engine.add(later).await.unwrap();
+    let part = format!("{}.zdmpart", get(&engine, id).path);
+    let victim = temp.0.join("victim");
+    std::fs::write(&victim, b"mine").unwrap();
+    std::fs::remove_file(&part).unwrap();
+    std::fs::hard_link(&victim, &part).unwrap();
+    engine.resume(id);
+    let d = ended(&engine, id).await;
+    assert_eq!(std::fs::read(&victim).unwrap(), b"mine");
+    assert!(matches!(d.problem, Some(Problem::Other { .. })), "{:?}", d.problem);
+    engine.close().await;
+}

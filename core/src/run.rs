@@ -93,7 +93,7 @@ pub(crate) async fn run(shared: Arc<Shared>, id: Id, stopped: watch::Receiver<bo
         }
         if let Some(delete_file) = job.gone {
             let job = list.jobs.remove(at);
-            engine::delete(&shared.runtime, job.rec.d.path, job.rec.d.state == State::Done, delete_file);
+            engine::delete(&shared, job.rec.d.path, job.rec.d.state == State::Done, delete_file);
         }
         list.dirty = true;
     }
@@ -273,19 +273,30 @@ fn check_space(shared: &Shared, folder: &Path, remaining: Option<u64>) -> Result
     }
 }
 
+fn part_options() -> fs::OpenOptions {
+    let mut options = fs::OpenOptions::new();
+    options.read(true).write(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        // FILE_SHARE_READ | FILE_SHARE_WRITE, without FILE_SHARE_DELETE: while we hold the file nobody
+        // can rename it, swap it or delete it.
+        options.share_mode(0x1 | 0x2);
+        // FILE_FLAG_OPEN_REPARSE_POINT: a link is opened itself, not followed, and then refused.
+        options.custom_flags(0x0020_0000);
+    }
+    options
+}
+
 /// Opens the part file, never through a link someone else put in its place.
 fn open_part(path: &Path) -> io::Result<fs::File> {
     match path.symlink_metadata() {
         Ok(checked) if !checked.is_file() => Err(io::ErrorKind::InvalidInput.into()),
         Ok(checked) => {
-            let mut options = fs::OpenOptions::new();
-            options.read(true).write(true);
-            // FILE_FLAG_OPEN_REPARSE_POINT: a link swapped in just now is opened itself, not its target.
-            #[cfg(windows)]
-            std::os::windows::fs::OpenOptionsExt::custom_flags(&mut options, 0x0020_0000);
-            let file = options.open(path)?;
+            let file = part_options().open(path)?;
             // It may have been swapped between the look and the open.
-            if same_file(&checked, &file.metadata()?) {
+            let opened = file.metadata()?;
+            if ours_alone(&opened) && same_file(&checked, &opened) {
                 Ok(file)
             } else {
                 Err(io::ErrorKind::InvalidInput.into())
@@ -295,10 +306,26 @@ fn open_part(path: &Path) -> io::Result<fs::File> {
             if let Some(folder) = path.parent() {
                 fs::create_dir_all(folder)?;
             }
-            fs::OpenOptions::new().read(true).write(true).create_new(true).open(path)
+            part_options().create_new(true).open(path)
         }
         Err(e) => Err(e),
     }
+}
+
+/// A plain file with this one name: writing into a hard link would change the other file too.
+#[cfg(unix)]
+fn ours_alone(meta: &fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    meta.is_file() && meta.nlink() == 1
+}
+
+// ponytail: stable std can't count hard links on Windows (`number_of_links` is unstable), so a hard
+// link put in place of a part file isn't noticed there. Making one needs write access to the folder.
+#[cfg(windows)]
+fn ours_alone(meta: &fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    // FILE_ATTRIBUTE_REPARSE_POINT
+    meta.is_file() && meta.file_attributes() & 0x400 == 0
 }
 
 /// Whether the name `path` still means the open `file`, and not a link or another file.
@@ -312,11 +339,11 @@ fn same_file(a: &fs::Metadata, b: &fs::Metadata) -> bool {
     a.is_file() && b.is_file() && (a.dev(), a.ino()) == (b.dev(), b.ino())
 }
 
-/// Windows gives no file number here; the time of creation and the size tell files apart.
+/// Windows gives no file number in stable std. The share mode of the held handle is what keeps the name
+/// on this file.
 #[cfg(windows)]
 fn same_file(a: &fs::Metadata, b: &fs::Metadata) -> bool {
-    use std::os::windows::fs::MetadataExt;
-    a.is_file() && b.is_file() && (a.creation_time(), a.file_size()) == (b.creation_time(), b.file_size())
+    a.is_file() && b.is_file()
 }
 
 #[cfg(unix)]
@@ -344,14 +371,14 @@ async fn finish(shared: Arc<Shared>, id: Id, file: Arc<fs::File>, size: u64) -> 
     let (path, sha256) =
         with(&shared, id, |job| (job.rec.d.path.clone(), job.rec.d.sha256.clone())).ok_or(Stop::Cancelled)?;
     let part = part_path(&path);
-    let written = file.clone();
+    let held = file.clone();
     let checked = tokio::task::spawn_blocking(move || {
         // A restart may have left a longer file.
-        file.set_len(size)?;
-        file.sync_all()?;
+        held.set_len(size)?;
+        held.sync_all()?;
         let Some(want) = sha256 else { return Ok(true) };
         let mut hash = Sha256::new();
-        let mut reader = &*file;
+        let mut reader = &*held;
         reader.rewind()?;
         let mut buffer = vec![0; BUFFER];
         loop {
@@ -371,7 +398,7 @@ async fn finish(shared: Arc<Shared>, id: Id, file: Arc<fs::File>, size: u64) -> 
         Err(_) => return Err(Stop::Cancelled),
     }
 
-    let renamed = tokio::task::spawn_blocking(move || rename(&shared, id, &part, &written)).await;
+    let renamed = tokio::task::spawn_blocking(move || rename(&shared, id, &part, file)).await;
     match renamed {
         Ok(Ok(true)) => Ok(()),
         // Our own words, not the system's.
@@ -383,22 +410,17 @@ async fn finish(shared: Arc<Shared>, id: Id, file: Arc<fs::File>, size: u64) -> 
 
 /// Gives the part file its real name. The list isn't held while the disk works; removing the download
 /// meanwhile only marks it, and the run deletes what was made as it ends. False if already removed.
-fn rename(shared: &Shared, id: Id, part: &Path, written: &fs::File) -> io::Result<bool> {
+fn rename(shared: &Shared, id: Id, part: &Path, written: Arc<fs::File>) -> io::Result<bool> {
     let Some((path, name)) = with(shared, id, |job| (job.rec.d.path.clone(), job.rec.d.name.clone())) else {
         return Ok(false);
     };
-    if !still_named(part, written) {
-        // What is here now isn't what was downloaded; a next try starts over.
-        with(shared, id, Job::restart);
-        return Err(io::Error::other("The unfinished file was moved or replaced, so ZDM didn't use it."));
-    }
     let mut target = PathBuf::from(path);
     (shared.tuning.before_create)(&target);
     let mut held = Vec::new();
     let made = loop {
         // create_new takes the name only if nobody has it: nothing is ever overwritten.
         match fs::File::create_new(&target) {
-            Ok(_) => break fs::rename(part, &target).inspect_err(|_| drop(fs::remove_file(&target))),
+            Ok(_) => break Ok(()),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
                 let folder = target.parent().unwrap_or(Path::new(".")).to_owned();
                 let name = names::unique(&folder, &names::safe(&name), |p| !shared.reserve(p));
@@ -408,6 +430,9 @@ fn rename(shared: &Shared, id: Id, part: &Path, written: &fs::File) -> io::Resul
             Err(e) => break Err(e),
         }
     };
+    let made = made.and_then(|()| {
+        move_over(shared, id, part, written, &target).inspect_err(|_| drop(fs::remove_file(&target)))
+    });
     let mut list = shared.list();
     for key in held {
         list.reserved.remove(&key);
@@ -419,6 +444,25 @@ fn rename(shared: &Shared, id: Id, part: &Path, written: &fs::File) -> io::Resul
         job.rec.d.path = target.to_string_lossy().into_owned();
     }
     Ok(true)
+}
+
+/// Renames the part file over the name just taken for it.
+fn move_over(shared: &Shared, id: Id, part: &Path, written: Arc<fs::File>, target: &Path) -> io::Result<()> {
+    // A save syncs the file through this handle; none may still be holding it when it is closed.
+    let _no_save = shared.saving.blocking_lock();
+    if !still_named(part, &written) {
+        // What is here now isn't what was downloaded; a next try starts over.
+        with(shared, id, Job::restart);
+        return Err(io::Error::other("The unfinished file was moved or replaced, so ZDM didn't use it."));
+    }
+    with(shared, id, |job| {
+        job.count_time();
+        job.run.as_mut().map(|run| run.file = None)
+    });
+    // Windows refuses to rename a file held without delete sharing, so it is closed here and no
+    // earlier: only the rename itself happens while its name is free to be swapped.
+    drop(written);
+    fs::rename(part, target)
 }
 
 /// One connection.
