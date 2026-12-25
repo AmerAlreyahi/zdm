@@ -1,0 +1,120 @@
+//! What the window remembers between two starts. The engine keeps its own settings.
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use zdm_ui_kit::Theme;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Mode {
+    /// Like the computer.
+    #[default]
+    Automatic,
+    Dark,
+    Light,
+}
+
+/// Where the summary stands.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Dock {
+    #[default]
+    Side,
+    Bottom,
+    Off,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Prefs {
+    pub mode: Mode,
+    /// Keys of the two themes.
+    pub night: String,
+    pub day: String,
+    pub dock: Dock,
+    /// Numbers of the downloads whose folder opens when they are done.
+    pub open_folder: BTreeSet<u64>,
+}
+
+const NIGHT: &str = "iris";
+const DAY: &str = "mist";
+
+impl Default for Prefs {
+    fn default() -> Self {
+        Self {
+            mode: Mode::default(),
+            night: NIGHT.into(),
+            day: DAY.into(),
+            dock: Dock::default(),
+            open_folder: BTreeSet::new(),
+        }
+    }
+}
+
+impl Prefs {
+    pub fn theme(&self, computer_is_dark: bool) -> &'static Theme {
+        let dark = match self.mode {
+            Mode::Automatic => computer_is_dark,
+            Mode::Dark => true,
+            Mode::Light => false,
+        };
+        let (key, own) = if dark { (&self.night, NIGHT) } else { (&self.day, DAY) };
+        Theme::find(key).or_else(|| Theme::find(own)).unwrap_or(&zdm_ui_kit::THEMES[0])
+    }
+
+    /// A missing or broken file gives the normal look. It holds nothing that can't be chosen again.
+    pub fn load(file: &Path) -> Self {
+        std::fs::read(file).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default()
+    }
+
+    /// Written beside the old file first, so that a crash never leaves half of one.
+    pub fn save(&self, file: &Path) -> std::io::Result<()> {
+        if let Some(folder) = file.parent() {
+            std::fs::create_dir_all(folder)?;
+        }
+        let new = file.with_extension("new");
+        std::fs::write(&new, serde_json::to_vec_pretty(self)?)?;
+        std::fs::rename(new, file)
+    }
+}
+
+/// The folder for ZDM's own files, by the custom of each system.
+pub fn folder() -> Option<PathBuf> {
+    let set = |name| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
+    let base = if cfg!(windows) {
+        set("LOCALAPPDATA")?
+    } else if cfg!(target_os = "macos") {
+        set("HOME")?.join("Library/Application Support")
+    } else {
+        set("XDG_CONFIG_HOME").filter(|p| p.is_absolute()).or_else(|| Some(set("HOME")?.join(".config")))?
+    };
+    Some(base.join("zdm"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn remembers_and_survives_a_broken_file() {
+        let dir = std::env::temp_dir().join(format!("zdm-prefs-{}", std::process::id()));
+        let file = dir.join("deep/window.json");
+        assert_eq!(Prefs::load(&file), Prefs::default());
+        let prefs = Prefs { night: "rose".into(), dock: Dock::Bottom, ..Prefs::default() };
+        prefs.save(&file).unwrap();
+        assert_eq!(Prefs::load(&file), prefs);
+        std::fs::write(&file, "{ half").unwrap();
+        assert_eq!(Prefs::load(&file), Prefs::default());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_theme_follows_the_computer() {
+        let mut prefs = Prefs { night: "gone".into(), ..Prefs::default() };
+        assert_eq!(prefs.theme(true).key, "iris", "a theme that no longer exists");
+        assert_eq!(prefs.theme(false).key, "mist");
+        prefs.mode = Mode::Light;
+        assert_eq!(prefs.theme(true).key, "mist");
+    }
+}

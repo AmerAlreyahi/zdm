@@ -1,0 +1,344 @@
+//! Every word the window says, in one place, so that other languages can follow.
+use zdm_protocol::Problem;
+
+use crate::format;
+
+pub const APP: &str = "ZDM";
+pub const FULL_NAME: &str = "Zero Download Manager";
+
+pub const KB: &str = "KB";
+pub const MB: &str = "MB";
+pub const GB: &str = "GB";
+pub const TB: &str = "TB";
+pub const KB_S: &str = "KB/s";
+pub const MB_S: &str = "MB/s";
+pub const GB_S: &str = "GB/s";
+pub const SECONDS: &str = "s";
+pub const MINUTES: &str = "min";
+pub const HOURS: &str = "h";
+pub const DAYS: &str = "days";
+pub const TODAY: &str = "Today";
+pub const YESTERDAY: &str = "Yesterday";
+pub const MONTHS: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
+
+// The window
+pub const SEARCH: &str = "Search downloads";
+pub const MINIMISE: &str = "Minimise";
+pub const MAXIMISE: &str = "Maximise";
+pub const CLOSE: &str = "Close";
+pub const DOWNLOADS: &str = "Downloads";
+pub const SETTINGS: &str = "Settings";
+pub const NO_LIMIT: &str = "No speed limit";
+pub const NOTHING_RUNS: &str = "Nothing is running";
+
+// Kinds of file
+pub const PROGRAMS: &str = "Programs";
+pub const ARCHIVES: &str = "Archives";
+pub const VIDEO: &str = "Video";
+pub const MUSIC: &str = "Music";
+pub const DOCUMENTS: &str = "Documents";
+pub const PROGRAM: &str = "Program";
+pub const ARCHIVE: &str = "Archive";
+pub const DOCUMENT: &str = "Document";
+pub const DISK_IMAGE: &str = "Disk image";
+pub const FOLDER: &str = "Folder";
+
+// Buttons
+pub const ADD_LINK: &str = "Add a link";
+pub const PAUSE: &str = "Pause";
+pub const RESUME: &str = "Resume";
+pub const PAUSE_ALL: &str = "Pause all";
+pub const RESUME_ALL: &str = "Resume all";
+pub const TRY_AGAIN: &str = "Try again";
+pub const REMOVE: &str = "Remove";
+pub const CANCEL: &str = "Cancel";
+pub const DOWNLOAD: &str = "Download";
+pub const OPEN: &str = "Open";
+pub const SHOW_FOLDER: &str = "Show folder";
+pub const OPEN_FOLDER: &str = "Open the folder";
+pub const COPY: &str = "Copy";
+pub const COPY_LINK: &str = "Copy link";
+pub const MORE: &str = "More";
+pub const PASTE_LINK: &str = "Paste a new link";
+
+// The list
+pub const ALL: &str = "All";
+pub const RUNNING: &str = "Running";
+pub const WAITING: &str = "Waiting";
+pub const NEEDS_YOU: &str = "Needs you";
+pub const FINISHED: &str = "Finished";
+pub const FIND: &str = "Find";
+pub const NAME: &str = "Name";
+pub const PROGRESS: &str = "Progress";
+pub const SPEED: &str = "Speed";
+pub const LEFT: &str = "Left";
+pub const SIZE: &str = "Size";
+pub const STATE: &str = "State";
+pub const ADDED: &str = "Added";
+pub const PAUSED: &str = "Paused";
+pub const HERE: &str = "Here";
+pub const CHECKED: &str = "Checked";
+pub const UNKNOWN_SIZE: &str = "Unknown size";
+pub const EMPTY_TITLE: &str = "No downloads yet";
+pub const EMPTY: &str = "Copy a link and press Ctrl V here, or press the button. ZDM takes it from there.";
+pub const NONE_FOUND: &str = "Nothing here";
+pub const NONE_FOUND_SUB: &str = "No download fits what you chose or wrote.";
+
+// The summary
+pub const SUMMARY: &str = "Summary";
+pub const SHOW_SUMMARY: &str = "Show the summary";
+pub const DOCK_SIDE: &str = "Show the summary on the side";
+pub const DOCK_BOTTOM: &str = "Show the summary at the bottom";
+pub const DOCK_OFF: &str = "Hide the summary";
+pub const GENERAL: &str = "General";
+pub const PIECES: &str = "Pieces";
+pub const CONNECTIONS: &str = "Connections";
+pub const TIME_LEFT: &str = "Time left";
+pub const AVERAGE: &str = "Average";
+pub const FILE_LINK: &str = "File link";
+pub const CAN_RESUME: &str = "Can resume";
+pub const CHECKSUM: &str = "Checksum";
+pub const YES: &str = "Yes";
+pub const NO: &str = "No, it starts again";
+pub const CHECK_LATER: &str = "SHA-256, checked at the end";
+pub const CHECK_GOOD: &str = "SHA-256, it matches";
+pub const CHECK_NONE: &str = "None given";
+pub const ARRIVING: &str = "Arriving now";
+pub const TO_COME: &str = "To come";
+pub const NO_PIECES: &str = "The site didn’t say how large the file is, so there are no pieces to show.";
+
+// One download
+pub const WHOLE_FILE: &str = "The whole file";
+pub const DETAILS: &str = "Details";
+pub const WHEN_IT_ARRIVES: &str = "When it arrives";
+pub const CHECK_FILE: &str = "Check the file";
+pub const CHECK_ON: &str = "With the SHA-256 you gave";
+pub const CHECK_OFF: &str = "No checksum was given";
+pub const ON: &str = "On";
+pub const OFF: &str = "Off";
+pub const TWO_MINUTES_AGO: &str = "2 min ago";
+pub const NOW: &str = "Now";
+
+// Dialogs
+pub const LINK: &str = "Link";
+pub const LINK_HINT: &str = "https://";
+pub const LOOKING: &str = "Asking the site…";
+pub const FOUND: &str = "Found";
+pub const RESUMABLE: &str = "can be paused and resumed";
+pub const NOT_RESUMABLE: &str = "can’t be resumed after a pause";
+pub const CATEGORY: &str = "Category";
+pub const SAVE_TO: &str = "Save to";
+pub const CHOOSE_FOLDER: &str = "Choose a folder";
+pub const START: &str = "Start";
+pub const TONIGHT: &str = "Tonight";
+pub const CHECKSUM_HINT: &str = "SHA-256, optional";
+pub const CHECKSUM_BAD: &str = "A SHA-256 has 64 letters and digits, 0 to 9 and a to f.";
+pub const ONE_CONNECTION: &str = "One connection. Slow but gentle.";
+pub const NOT_SPLIT: &str = "This site sends the file in one piece.";
+pub const REMOVE_UNFINISHED: &str = "It isn’t finished. You would start from the beginning next time.";
+pub const REMOVE_FINISHED: &str = "It leaves the list. The file stays where it is unless you delete it too.";
+pub const REMOVE_ONE: &str = "Remove the download";
+pub const NEW_LINK_TITLE: &str = "The link has expired";
+pub const NEW_LINK_SUB: &str = "Sites often give links that work for a few hours only.";
+pub const NEW_LINK: &str = "New link";
+pub const GO_ON: &str = "Go on";
+
+// Settings
+pub const MODE: &str = "Mode";
+pub const LIGHT_OR_DARK: &str = "Light or dark";
+pub const LIGHT_OR_DARK_SUB: &str = "Follows the computer unless you choose.";
+pub const AUTOMATIC: &str = "Automatic";
+pub const DARK: &str = "Dark";
+pub const LIGHT: &str = "Light";
+pub const AT_NIGHT: &str = "At night";
+pub const BY_DAY: &str = "By day";
+
+pub fn of(part: &str, all: &str) -> String {
+    format!("{part} of {all}")
+}
+
+pub fn from(size: &str, site: &str) -> String {
+    format!("{size} from {site}")
+}
+
+pub fn counted(label: &str, count: usize) -> String {
+    format!("{label}, {count}")
+}
+
+fn s(count: usize) -> &'static str {
+    if count == 1 { "" } else { "s" }
+}
+
+/// "4 running, all done in about 6 minutes. 1 needs you."
+pub fn overview(running: usize, seconds: Option<u64>, needs_you: usize) -> String {
+    let running = match (running, seconds) {
+        (0, _) => format!("{NOTHING_RUNS}."),
+        (n, Some(seconds)) => format!("{n} running, all done in about {}.", long_time(seconds)),
+        (n, None) => format!("{n} running."),
+    };
+    match needs_you {
+        0 => running,
+        1 => format!("{running} 1 needs you."),
+        n => format!("{running} {n} need you."),
+    }
+}
+
+/// "6 minutes"
+pub fn long_time(seconds: u64) -> String {
+    let (value, unit) = format::left(seconds);
+    let one = value == "1";
+    match unit {
+        SECONDS => format!("{value} second{}", if one { "" } else { "s" }),
+        MINUTES if !value.contains(' ') => format!("{value} minute{}", if one { "" } else { "s" }),
+        HOURS => format!("{value} hour{}", if one { "" } else { "s" }),
+        _ => format!("{value} {unit}"),
+    }
+}
+
+pub fn time_left(seconds: u64) -> String {
+    format!("{} left", long_time(seconds))
+}
+
+pub fn ready_at(clock: &str) -> String {
+    format!("Ready at {clock}")
+}
+
+pub fn files(count: usize, size: &str) -> String {
+    format!("{count} file{}, {size}.", s(count))
+}
+
+pub fn chosen(count: usize) -> String {
+    format!("{count} chosen")
+}
+
+pub fn together(size: &str) -> String {
+    format!("{size} together")
+}
+
+pub fn copy_links(count: usize) -> String {
+    if count == 1 { COPY_LINK.into() } else { format!("Copy {count} links") }
+}
+
+/// "Pause", or "Pause 3" when several are chosen.
+pub fn several(action: &str, count: usize) -> String {
+    if count == 1 { action.into() } else { format!("{action} {count}") }
+}
+
+pub fn limit(speed: &str) -> String {
+    format!("Limited to {speed}")
+}
+
+pub fn square_is(size: &str) -> String {
+    format!("One square is {size}")
+}
+
+pub fn why_parts(count: usize) -> String {
+    format!(
+        "ZDM cut this file in {count} part{} and fetches them at the same time, one connection each. A slow part gets help from one that is done.",
+        s(count)
+    )
+}
+
+pub fn parts(count: usize) -> String {
+    format!("{count} part{}", s(count))
+}
+
+pub fn each_over(parts: usize, site: &str) -> String {
+    if parts == 1 {
+        format!("Over one connection to {site}")
+    } else {
+        format!("Each over its own connection to {site}")
+    }
+}
+
+pub fn at_work(working: usize, done: usize) -> String {
+    format!("{working} at work, {done} done. Slow parts were split to go faster.")
+}
+
+pub fn fastest(fast: &str, slow: &str) -> String {
+    format!("Fastest {fast}, slowest {slow}")
+}
+
+pub fn squares(here: usize, all: usize, two_rows: bool) -> String {
+    let rows = if two_rows { " Two rows are one part." } else { "" };
+    format!("{here} of {all} squares are here.{rows}")
+}
+
+pub fn range(from: &str, to: &str) -> String {
+    format!("{from} to {to}")
+}
+
+pub fn on_average(speed: &str) -> String {
+    format!("{speed} on average")
+}
+
+pub fn arrive_together(parts: u8, each: Option<String>) -> String {
+    match (parts, each) {
+        (1, _) => ONE_CONNECTION.into(),
+        (n, Some(each)) => format!("{n} parts arrive together, about {each} each."),
+        (n, None) => format!("{n} parts arrive together."),
+    }
+}
+
+pub fn remove_title(name: &str) -> String {
+    format!("Remove {name}?")
+}
+
+pub fn remove_many(count: usize) -> String {
+    format!("{count} downloads")
+}
+
+pub fn remove_button(count: usize) -> String {
+    if count == 1 { REMOVE_ONE.into() } else { format!("Remove {count} downloads") }
+}
+
+pub fn also_delete(size: &str) -> String {
+    format!("Also delete the {size} that are here")
+}
+
+pub fn themes(count: usize) -> String {
+    format!("One look for the night, one for the day. {count} to choose from.")
+}
+
+pub fn problem_short(problem: Option<&Problem>) -> &'static str {
+    match problem {
+        Some(Problem::LinkExpired) => "Link expired",
+        Some(Problem::Changed) => "File changed",
+        Some(Problem::NoSpace { .. }) => "Disk full",
+        Some(Problem::WrongChecksum) => "Wrong file",
+        Some(Problem::Unreachable) => "No answer",
+        Some(Problem::Other { .. }) | None => "Stopped",
+    }
+}
+
+pub fn problem(problem: &Problem) -> String {
+    match problem {
+        Problem::LinkExpired => {
+            "The link no longer works. Paste a new one for the same file to go on.".into()
+        }
+        Problem::Changed => "The file on the site is another one than when this began.".into(),
+        Problem::NoSpace { needed, free } => {
+            format!(
+                "The disk is too full. It needs {}, and {} are free.",
+                format::size(*needed),
+                format::size(*free)
+            )
+        }
+        Problem::WrongChecksum => "This file isn’t what the site promised. Don’t open it.".into(),
+        Problem::Unreachable => "The site didn’t answer after several tries.".into(),
+        Problem::Other { message } => message.clone(),
+    }
+}

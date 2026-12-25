@@ -1,0 +1,200 @@
+//! Sizes, speeds, times and dates as people read them. Always steps of 1000.
+use chrono::{DateTime, Datelike, Local, TimeZone, Timelike};
+
+use crate::words;
+
+const SIZES: [&str; 5] = [words::KB, words::KB, words::MB, words::GB, words::TB];
+
+/// Which unit fits, and the number in it.
+fn scaled(bytes: u64) -> (f64, usize) {
+    let mut value = bytes as f64;
+    let mut unit = 0;
+    // 999.6 would be written as 1000, so it belongs to the next unit.
+    while (value >= 999.5 || unit == 0) && unit < SIZES.len() - 1 {
+        value /= 1000.0;
+        unit += 1;
+    }
+    (value, unit)
+}
+
+/// GB with one digit behind the point, smaller units only when the number is small.
+fn number(value: f64, unit: usize) -> String {
+    let fine = unit > 2 || (unit == 2 && value < 9.95);
+    if fine { format!("{value:.1}") } else { format!("{value:.0}") }
+}
+
+/// "5.9 GB"
+pub fn size(bytes: u64) -> String {
+    let (value, unit) = scaled(bytes);
+    // Something is never nothing.
+    let least = if bytes > 0 && unit == 1 { value.max(1.0) } else { value };
+    format!("{} {}", number(least, unit), SIZES[unit])
+}
+
+/// "4.0 of 5.9 GB"
+pub fn size_of(done: u64, all: u64) -> String {
+    let (_, unit) = scaled(all);
+    let part = done as f64 / 1000_f64.powi(unit as i32);
+    words::of(&number(part, unit), &size(all))
+}
+
+/// "2.2", in the unit that fits `all`
+pub fn in_unit_of(bytes: u64, all: u64) -> String {
+    let (_, unit) = scaled(all);
+    if bytes == 0 { "0".into() } else { number(bytes as f64 / 1000_f64.powi(unit as i32), unit) }
+}
+
+/// "3.0 GB", in the unit that fits `all`
+pub fn part_of(bytes: u64, all: u64) -> String {
+    format!("{} {}", in_unit_of(bytes, all), SIZES[scaled(all).1])
+}
+
+/// "31.4", "MB/s"
+pub fn speed(bytes: u64) -> (String, &'static str) {
+    if bytes == 0 {
+        return ("0".into(), words::MB_S);
+    }
+    let (value, unit) = scaled(bytes);
+    let unit_name = [words::KB_S, words::KB_S, words::MB_S, words::GB_S, words::GB_S][unit];
+    (if unit >= 2 { format!("{value:.1}") } else { format!("{value:.0}") }, unit_name)
+}
+
+pub fn speed_line(bytes: u64) -> String {
+    let (value, unit) = speed(bytes);
+    format!("{value} {unit}")
+}
+
+/// Whole per cent. 100 only when everything is here.
+pub fn percent(done: u64, all: Option<u64>) -> Option<u8> {
+    let all = all?;
+    Some(if done >= all { 100 } else { ((done as f64 / all as f64 * 100.0).round() as u8).min(99) })
+}
+
+/// "1", "min"
+pub fn left(seconds: u64) -> (String, &'static str) {
+    match seconds {
+        0..60 => (seconds.max(1).to_string(), words::SECONDS),
+        60..3570 => ((seconds + 30).div_euclid(60).to_string(), words::MINUTES),
+        3570..86_400 => {
+            let minutes = (seconds + 30) / 60;
+            match (minutes / 60, minutes % 60) {
+                (hours, 0) => (hours.to_string(), words::HOURS),
+                (hours, minutes) => (format!("{hours} {} {minutes}", words::HOURS), words::MINUTES),
+            }
+        }
+        _ => (((seconds + 43_200) / 86_400).to_string(), words::DAYS),
+    }
+}
+
+pub fn left_line(seconds: u64) -> String {
+    let (value, unit) = left(seconds);
+    format!("{value} {unit}")
+}
+
+fn local(at: i64) -> Option<DateTime<Local>> {
+    Local.timestamp_opt(at, 0).single()
+}
+
+/// "15:21"
+pub fn clock(at: i64) -> String {
+    local(at).map_or(String::new(), |t| format!("{:02}:{:02}", t.hour(), t.minute()))
+}
+
+/// "25 December 2026, 15:17"
+pub fn date_and_time(at: i64) -> String {
+    local(at).map_or(String::new(), |t| {
+        format!("{} {} {}, {}", t.day(), words::MONTHS[t.month0() as usize], t.year(), clock(at))
+    })
+}
+
+/// "Today, 14:02", or "18 December"
+pub fn day(at: i64, now: i64) -> String {
+    let (Some(t), Some(today)) = (local(at), local(now)) else { return String::new() };
+    match (today.date_naive() - t.date_naive()).num_days() {
+        0 => format!("{}, {}", words::TODAY, clock(at)),
+        1 => words::YESTERDAY.into(),
+        _ if t.year() == today.year() => format!("{} {}", t.day(), words::MONTHS[t.month0() as usize]),
+        _ => format!("{} {} {}", t.day(), words::MONTHS[t.month0() as usize], t.year()),
+    }
+}
+
+/// The next time the clock shows this hour.
+pub fn next_hour(hour: u32, now: i64) -> Option<i64> {
+    let now = local(now)?;
+    (0..=2)
+        .filter_map(|days| {
+            let day = now.date_naive().checked_add_days(chrono::Days::new(days))?;
+            // An hour that a change of the clock leaves out counts for the next day.
+            day.and_hms_opt(hour, 0, 0)?.and_local_timezone(Local).earliest()
+        })
+        .find(|t| *t > now)
+        .map(|t| t.timestamp())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sizes() {
+        let wanted = [
+            (0, "0 KB"),
+            (12, "1 KB"),
+            (4_000, "4 KB"),
+            (999_400, "999 KB"),
+            (999_600, "1.0 MB"),
+            (6_700_000, "6.7 MB"),
+            (18_000_000, "18 MB"),
+            (412_000_000, "412 MB"),
+            (999_700_000, "1.0 GB"),
+            (5_900_000_000, "5.9 GB"),
+            (61_400_000_000, "61.4 GB"),
+            (2_000_000_000_000, "2.0 TB"),
+        ];
+        for (bytes, words) in wanted {
+            assert_eq!(size(bytes), words);
+        }
+        assert_eq!(size_of(4_012_000_000, 5_900_000_000), "4.0 of 5.9 GB");
+        assert_eq!(size_of(6_660_000, 18_000_000), "6.7 of 18 MB");
+    }
+
+    #[test]
+    fn speeds_and_per_cent() {
+        assert_eq!(speed(31_400_000), ("31.4".into(), "MB/s"));
+        assert_eq!(speed_line(640_000), "640 KB/s");
+        assert_eq!(speed(0), ("0".into(), "MB/s"));
+        assert_eq!(percent(68, Some(100)), Some(68));
+        assert_eq!(percent(9_999, Some(10_000)), Some(99), "not done yet");
+        assert_eq!(percent(0, Some(0)), Some(100), "an empty file is complete");
+        assert_eq!(percent(5, None), None);
+    }
+
+    #[test]
+    fn times() {
+        let wanted = [
+            (0, "1 s"),
+            (20, "20 s"),
+            (60, "1 min"),
+            (93, "2 min"),
+            (3_569, "59 min"),
+            (3_570, "1 h"),
+            (7_500, "2 h 5 min"),
+            (200_000, "2 days"),
+        ];
+        for (seconds, words) in wanted {
+            assert_eq!(left_line(seconds), words, "{seconds}");
+        }
+    }
+
+    #[test]
+    fn dates() {
+        let at = |d, h, m| Local.with_ymd_and_hms(2026, 12, d, h, m, 0).unwrap().timestamp();
+        let now = at(25, 15, 20);
+        assert_eq!(date_and_time(at(25, 15, 17)), "25 December 2026, 15:17");
+        assert_eq!(day(at(25, 14, 2), now), "Today, 14:02");
+        assert_eq!(day(at(24, 23, 59), now), "Yesterday");
+        assert_eq!(day(at(18, 9, 0), now), "18 December");
+        assert_eq!(next_hour(2, now), Some(at(26, 2, 0)));
+        assert_eq!(next_hour(2, at(25, 1, 0)), Some(at(25, 2, 0)));
+    }
+}

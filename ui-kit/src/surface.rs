@@ -1,0 +1,244 @@
+//! What things stand on: cards, dialogs, menus, and the grid of numbers.
+use iced::widget::{Column, Row, Space, button, column, container, mouse_area, opaque, pin, row, stack};
+use iced::{Alignment, Border, Color, Element, Length, Padding, Point, Shadow, Size, Vector};
+
+use crate::buttons::Button;
+use crate::icons::{Icon, icon};
+use crate::press::{Press, Row as Line};
+use crate::tokens::{RADIUS, Tokens, dim, gap};
+use crate::ui::{Kind, PAGE_SIDE, Tone, Ui, quad};
+
+/// One line of a menu.
+pub struct MenuEntry<M> {
+    pub icon: Icon,
+    pub words: String,
+    pub press: M,
+    /// It takes something away.
+    pub danger: bool,
+    /// A thin line above.
+    pub apart: bool,
+}
+
+/// The first lines of a dialog.
+pub struct Head<'a> {
+    pub icon: Option<(Icon, Tone)>,
+    pub title: String,
+    pub sub: Option<&'a str>,
+    /// What the button that closes it is called.
+    pub close: &'a str,
+}
+
+/// The shadow of what lies above the page. White needs less of it.
+fn float(t: Tokens) -> Shadow {
+    let color = Color::BLACK.scale_alpha(if t.light { 0.16 } else { 0.45 });
+    Shadow { color, offset: Vector::new(0.0, 14.0), blur_radius: 40.0 }
+}
+
+impl Ui {
+    pub fn card<'a, M: 'a>(self, content: impl Into<Element<'a, M>>) -> container::Container<'a, M> {
+        let t = self.t;
+        container(content).padding([19, 21]).width(Length::Fill).style(move |_| quad(t.card, t.line, RADIUS))
+    }
+
+    /// A card as high as its place: something above, something that scrolls, something below.
+    /// The bar of the middle part stands in the space at the right of the card.
+    pub fn tall_card<'a, M: 'a>(
+        self,
+        above: impl Into<Element<'a, M>>,
+        middle: impl Into<Element<'a, M>>,
+        below: impl Into<Element<'a, M>>,
+    ) -> container::Container<'a, M> {
+        const SIDE: f32 = 21.0;
+        let inside = |content: Element<'a, M>| container(content).padding(Padding::ZERO.right(SIDE));
+        let middle = self.scroll(inside(middle.into())).height(Length::Fill);
+        let all = column![inside(above.into()), middle, inside(below.into())].spacing(gap::XL);
+        self.card(all).padding(Padding::from(19).left(SIDE).right(0)).height(Length::Fill)
+    }
+
+    /// A frame around something that was found or belongs together.
+    pub fn found<'a, M: 'a>(self, content: impl Into<Element<'a, M>>) -> Element<'a, M> {
+        let t = self.t;
+        container(content)
+            .padding([13, 15])
+            .width(Length::Fill)
+            .style(move |_| quad(t.raised, t.edge, RADIUS))
+            .into()
+    }
+
+    /// Icon and words in a frame of their colour.
+    pub fn notice<'a, M: 'a>(self, words: String, tone: Tone) -> Element<'a, M> {
+        let ink = self.tone(tone);
+        container(
+            row![icon(Icon::Warn, 16.0, ink), self.note(words, Kind::Small, self.t.fg_2)].spacing(gap::M),
+        )
+        .padding([11, 13])
+        .width(Length::Fill)
+        .style(move |_| quad(Color::TRANSPARENT, ink.scale_alpha(0.38), RADIUS))
+        .into()
+    }
+
+    /// Label and value, side by side in equal boxes with thin lines between them.
+    pub fn numbers<'a, M: 'a>(self, columns: usize, cells: Vec<(&'a str, Element<'a, M>)>) -> Element<'a, M> {
+        let t = self.t;
+        let mut rows = Column::new();
+        let mut cells = cells.into_iter().peekable();
+        while cells.peek().is_some() {
+            let mut line = Row::new().height(55);
+            for (i, (label, value)) in cells.by_ref().take(columns).enumerate() {
+                line = line.push((i > 0).then(|| self.upright()));
+                let cell = column![self.text(label, Kind::Micro, t.fg_3), value];
+                line = line.push(container(cell).padding([9, 12]).width(Length::Fill));
+            }
+            rows = rows.push(line).push(cells.peek().map(|_| self.rule()));
+        }
+        container(rows).padding(1).style(move |_| quad(Color::TRANSPARENT, t.edge, RADIUS)).into()
+    }
+
+    pub(crate) fn upright<'a, M: 'a>(self) -> Element<'a, M> {
+        let line = self.t.line;
+        container(Space::new())
+            .width(1)
+            .height(Length::Fill)
+            .style(move |_| container::background(line))
+            .into()
+    }
+
+    /// A line of the list that can be chosen.
+    pub fn choosable<'a, M: 'a>(
+        self,
+        content: impl Into<Element<'a, M>>,
+        chosen: bool,
+        line: bool,
+        on_press: impl Fn(Press) -> M + 'a,
+        on_menu: impl Fn(Point) -> M + 'a,
+    ) -> Element<'a, M> {
+        let content = container(content).height(dim::ROW).width(Length::Fill).into();
+        Line { content, chosen, line, t: self.t, on_press: Box::new(on_press), on_menu: Box::new(on_menu) }
+            .into()
+    }
+
+    /// A dialog over a page that is out of reach until it closes.
+    pub fn dialog<'a, M: Clone + 'a>(
+        self,
+        head: Head<'a>,
+        width: f32,
+        close: M,
+        content: Vec<Element<'a, M>>,
+    ) -> Element<'a, M> {
+        let t = self.t;
+        let Head { icon, title, sub, close: close_label } = head;
+        let words = Column::new()
+            .push(self.words(title, Kind::DialogTitle, t.fg).width(Length::Fill))
+            .push(sub.map(|sub| self.note(sub, Kind::Body, t.fg_2)))
+            .spacing(gap::S);
+        let glyph = icon.map(|(g, tone)| container(self.icon(g, 20.0, tone)).padding(Padding::ZERO.top(4)));
+        let shut = self.icon_button(
+            Button::Quiet,
+            Icon::Close,
+            close_label,
+            dim::SMALL_CONTROL,
+            Some(close.clone()),
+        );
+        let head = Row::new().push(glyph).push(words).push(shut).spacing(gap::XL);
+        let body = Column::with_children(content).spacing(gap::PAGE);
+        let sheet = container(column![head, body].spacing(gap::PAGE))
+            .padding(25)
+            .max_width(width)
+            .style(move |_| container::Style { shadow: float(t), ..quad(t.panel, t.edge, RADIUS) });
+        let veil = t.sunk.scale_alpha(0.72);
+        opaque(
+            container(opaque(sheet))
+                .padding(gap::WIDE)
+                .center(Length::Fill)
+                .style(move |_| container::background(veil)),
+        )
+    }
+
+    /// The last line of a dialog.
+    pub fn answers<'a, M: 'a>(self, buttons: Vec<Element<'a, M>>) -> Element<'a, M> {
+        let buttons = Row::with_children(buttons).spacing(gap::M);
+        container(buttons).padding(Padding::ZERO.top(4)).align_right(Length::Fill).into()
+    }
+
+    /// A menu at the pointer, or above the last button of the page. It is moved so that all of it is
+    /// inside the window.
+    pub fn menu<'a, M: Clone + 'a>(
+        self,
+        at: Option<Point>,
+        window: Size,
+        close: M,
+        entries: Vec<MenuEntry<M>>,
+    ) -> Element<'a, M> {
+        const WIDTH: f32 = 236.0;
+        let t = self.t;
+        let apart = entries.iter().filter(|e| e.apart).count() as f32;
+        let height = entries.len() as f32 * dim::CONTROL + apart * 13.0 + 14.0;
+        let mut lines = Column::new();
+        for entry in entries {
+            if entry.apart {
+                lines = lines.push(container(self.rule()).padding([6, 0]));
+            }
+            let (ink, glyph) = if entry.danger { (t.bad, t.bad) } else { (t.fg, t.fg_3) };
+            let words = row![icon(entry.icon, dim::ICON, glyph), self.text(entry.words, Kind::Plain, ink)];
+            let face = button(container(words.spacing(11).align_y(Alignment::Center)).center_y(Length::Fill))
+                .padding([0, 10])
+                .width(Length::Fill)
+                .height(dim::CONTROL)
+                .on_press(entry.press.clone())
+                .style(move |_, status| button::Style {
+                    background: matches!(status, button::Status::Hovered | button::Status::Pressed)
+                        .then_some(t.hover.into()),
+                    border: Border::default().rounded(6),
+                    ..button::Style::default()
+                });
+            lines = lines.push(self.pressable(face, Some(entry.press)));
+        }
+        let sheet = container(lines)
+            .padding(7)
+            .width(WIDTH)
+            .style(move |_| container::Style { shadow: float(t), ..quad(t.raised, t.edge, RADIUS) });
+        let at = at.unwrap_or(Point::new(window.width - WIDTH - 62.0, window.height - height - 104.0));
+        let inside = |at: f32, size: f32, room: f32| at.min(room - size - 8.0).max(8.0);
+        let place = Point::new(inside(at.x, WIDTH, window.width), inside(at.y, height, window.height));
+        let away = mouse_area(Space::new().width(Length::Fill).height(Length::Fill))
+            .on_press(close.clone())
+            .on_right_press(close);
+        stack![opaque(away), pin(opaque(sheet)).position(place)].into()
+    }
+
+    /// Something short at the bottom of the window.
+    pub fn toast<'a, M: Clone + 'a>(self, words: String, close_label: &'a str, close: M) -> Element<'a, M> {
+        let t = self.t;
+        let shut = self.icon_button(Button::Quiet, Icon::Close, close_label, dim::SMALL_CONTROL, Some(close));
+        let line = row![self.icon(Icon::Warn, 16.0, Tone::Warn), self.words(words, Kind::Plain, t.fg), shut];
+        let sheet = container(line.spacing(gap::L).align_y(Alignment::Center))
+            .padding([8, 14])
+            .max_width(560)
+            .style(move |_| container::Style { shadow: float(t), ..quad(t.raised, t.edge, RADIUS) });
+        container(opaque(sheet)).padding(gap::WIDE).center_x(Length::Fill).align_bottom(Length::Fill).into()
+    }
+
+    /// A page that stays inside of the sheet, with its own lists that scroll.
+    pub fn still_page<'a, M: 'a>(self, content: impl Into<Element<'a, M>>) -> Element<'a, M> {
+        container(content).padding(Padding::ZERO.right(PAGE_SIDE)).height(Length::Fill).into()
+    }
+
+    /// Nothing here yet.
+    pub fn empty<'a, M: 'a>(
+        self,
+        glyph: Icon,
+        title: &'a str,
+        words: &'a str,
+        buttons: Vec<Element<'a, M>>,
+    ) -> Element<'a, M> {
+        let t = self.t;
+        let words = self.words(words, Kind::Body, t.fg_3).align_x(Alignment::Center);
+        let inside = column![
+            self.tile(glyph, true, false),
+            self.text(title, Kind::DialogTitle, t.fg),
+            container(words).max_width(440),
+            container(Row::with_children(buttons).spacing(gap::M)).padding(Padding::ZERO.top(6)),
+        ];
+        container(inside.spacing(gap::XL).align_x(Alignment::Center)).center(Length::Fill).into()
+    }
+}

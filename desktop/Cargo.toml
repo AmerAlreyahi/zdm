@@ -12,6 +12,10 @@ zdm-core.workspace = true
 zdm-ui-kit.workspace = true
 iced.workspace = true
 tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+rfd.workspace = true
 
 [dev-dependencies]
 iced_test.workspace = true

@@ -1,0 +1,118 @@
+//! Draws the pages without a window. The pictures go to `target/screens`, to be laid beside the design.
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use iced::{Point, Size};
+use zdm_protocol::{Id, Probe};
+use zdm_ui_kit::{FONTS, Press, SANS};
+
+use crate::app::{App, Filter, Message, Page, Tab};
+use crate::dialogs::Message as Ask;
+use crate::engine::Engine;
+use crate::kinds::Category;
+use crate::prefs::{Dock, Mode};
+use crate::sample::{self, Sample};
+
+pub fn app(sample: Sample, size: Size, light: bool) -> App {
+    let mut app = App::new(Engine::Sample(Arc::new(sample)), None);
+    app.fixed_now = Some(sample::now());
+    let mega = |v: &[f32]| v.iter().map(|x| x * 1_000_000.0).collect();
+    app.history.all = mega(&sample::ALL_SPEED);
+    app.history.each.insert(Id(1), mega(&sample::ONE_SPEED));
+    tell(&mut app, Message::Resized(size));
+    tell(&mut app, Message::Mode(if light { Mode::Light } else { Mode::Dark }));
+    app
+}
+
+pub fn tell(app: &mut App, message: Message) {
+    // The task is for a real window.
+    drop(app.update(message));
+}
+
+/// The window with nobody in front of it.
+pub fn open(app: &App) -> iced_test::Simulator<'_, Message> {
+    let mut settings = iced::Settings { default_font: SANS, ..iced::Settings::default() };
+    settings.fonts.extend(FONTS.map(Into::into));
+    iced_test::Simulator::with_size(settings, app.size, crate::view::view(app))
+}
+
+fn draw(app: &App, name: &str) {
+    let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/screens");
+    std::fs::create_dir_all(&folder).unwrap();
+    for drawn_by in ["-wgpu", "-tiny-skia", ""] {
+        // An older picture would only be compared with the new one.
+        let _ = std::fs::remove_file(folder.join(format!("{name}{drawn_by}.png")));
+    }
+    open(app).snapshot(&crate::base(app)).unwrap().matches_image(folder.join(name)).unwrap();
+}
+
+#[test]
+#[ignore = "draws pictures"]
+fn pictures() {
+    for (light, look) in [(false, "Iris"), (true, "Mist")] {
+        let at = |height| Size::new(1440.0, height);
+        let name = |page: &str| format!("{page}-{look}");
+
+        let mut main = app(Sample::new(), at(956.0), light);
+        draw(&main, &name("Main"));
+        tell(&mut main, Message::Tab(Tab::Pieces));
+        draw(&main, &name("SidePieces"));
+        tell(&mut main, Message::Tab(Tab::Connections));
+        draw(&main, &name("SideConnections"));
+
+        let mut several = app(Sample::new(), at(849.0), light);
+        tell(&mut several, Message::Press(Id(3), Press::Shift));
+        tell(&mut several, Message::Menu(Id(3), Point::new(559.0, 404.0)));
+        draw(&several, &name("Several"));
+
+        let mut bottom = app(Sample::new(), at(1144.0), light);
+        tell(&mut bottom, Message::Dock(Dock::Bottom));
+        draw(&bottom, &name("Bottom"));
+        tell(&mut bottom, Message::Tab(Tab::Pieces));
+        draw(&bottom, &name("BottomPieces"));
+        tell(&mut bottom, Message::Tab(Tab::Connections));
+        draw(&bottom, &name("BottomConnections"));
+        tell(&mut bottom, Message::Press(Id(3), Press::Shift));
+        draw(&bottom, &name("BottomSeveral"));
+
+        let mut one = app(Sample::new(), at(870.0), light);
+        tell(&mut one, Message::Press(Id(1), Press::Double));
+        draw(&one, &name("One"));
+        tell(&mut one, Message::Go(Page::One(Id(6))));
+        draw(&one, &name("OneExpired"));
+
+        let mut split = app(Sample::split(), at(870.0), light);
+        tell(&mut split, Message::Press(Id(1), Press::Double));
+        draw(&split, &name("OneSplit"));
+
+        let mut add = app(Sample::new(), at(900.0), light);
+        tell(&mut add, Message::AskAdd);
+        draw(&add, &name("AddEmpty"));
+        let link = "https://releases.ubuntu.com/26.04/ubuntu-26.04-desktop-amd64.iso";
+        tell(&mut add, Message::Dialog(Ask::Link(link.into())));
+        let found = Probe {
+            name: "ubuntu-26.04-desktop-amd64.iso".into(),
+            size: Some(5_900_000_000),
+            resumable: true,
+        };
+        tell(&mut add, Message::Dialog(Ask::Answered(1, Ok(found))));
+        draw(&add, &name("Add"));
+        tell(&mut add, Message::CloseDialog);
+        tell(&mut add, Message::AskRemove(vec![Id(5)]));
+        draw(&add, &name("Remove"));
+        tell(&mut add, Message::AskNewLink(Id(6)));
+        draw(&add, &name("NewLink"));
+
+        draw(&app(Sample::empty(), at(760.0), light), &name("Empty"));
+
+        let mut other = app(Sample::new(), at(1500.0), light);
+        tell(&mut other, Message::Go(Page::Settings));
+        draw(&other, &name("Settings"));
+        tell(&mut other, Message::Go(Page::List(Some(Category::Video))));
+        draw(&other, &name("Category"));
+        tell(&mut other, Message::Go(Page::List(None)));
+        tell(&mut other, Message::Filter(Filter::Finished));
+        draw(&other, &name("Finished"));
+        draw(&app(Sample::new(), Size::new(980.0, 640.0), light), &name("Small"));
+    }
+}
