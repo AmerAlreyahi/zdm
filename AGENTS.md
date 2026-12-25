@@ -23,7 +23,7 @@ See `ARCHITECTURE.md`. Parts: `core`, `protocol`, `service`, `ui-kit`, `desktop`
 - **Name:** Zero Download Manager. ZDM is the short form. In stores, installers and on the web always the full name: another download manager
   is called ZDM.
 - **Product:** three parts: ZDM, ZDM Server, ZDM extension. ZDM works without the others. A ZDM Server is one of the servers in the list.
-- **Open source**, all of it, and free until 1.0. Until the licence is picked, LICENSE stays as it is.
+- **Open source**, all of it, under the MIT licence, and free until 1.0. Only parts whose licence allows MIT come in: no GPL code.
 - **Browsers:** Chrome, Edge and Firefox. Never Safari.
 - **Search:** "Find" stays beside the filters and also finds finished downloads.
 - **Look:** 18 themes, simple motion, no glass.

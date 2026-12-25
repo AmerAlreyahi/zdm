@@ -14,4 +14,4 @@ A download manager for Windows, macOS and Linux, with a home server of its own. 
 - Releases and updates: [docs/release.md](docs/release.md)
 - Safety: [docs/security/SECURITY.md](docs/security/SECURITY.md)
 
-The source can be read here, but not copied or reused. See [LICENSE](LICENSE).
+Open source under the [MIT licence](LICENSE). The fonts in `design/fonts` are under the SIL Open Font License; its texts are beside them.

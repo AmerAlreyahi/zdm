@@ -8,7 +8,7 @@ look old, and none also handles servers and one's own home server well.
 **Outcome:** a 5 GB download survives a closed window, a lost connection and a restart, and arrives checked, without the user doing anything.
 **Not doing:** accounts or tracking; protected streaming films; our own torrent engine before 1.0; phones; running commands on other people's
 computers.
-**Constraints:** Rust and Iced; Windows, macOS and Linux; the source can be read but not reused (see LICENSE); works without a server; English and Arabic; updates
+**Constraints:** Rust and Iced; Windows, macOS and Linux; open source under the MIT licence; works without a server; English and Arabic; updates
 itself from the first version.
 **Riskiest parts:** 1. sharing folders safely in ZDM Server ([SECURITY.md](security/SECURITY.md)). 2. Firefox has no event to take a download over before it starts: tried in 0.2.0 before anything else there.
 3. The terminal in Iced: tried in 0.3.0 before anything else there.

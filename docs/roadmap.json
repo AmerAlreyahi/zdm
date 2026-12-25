@@ -67,12 +67,6 @@
    "question": "Pay for signing on Windows and macOS?",
    "recommended": "Yes before 1.0, not needed for 0.x",
    "blocks": "Z-52 in 1.0.0"
-  },
-  {
-   "id": "Q-09",
-   "question": "Which open licence?",
-   "recommended": "MIT or Apache-2.0, at the choice of whoever uses it",
-   "blocks": "Z-53 in 1.0.0"
   }
  ],
  "releases": [
@@ -607,6 +601,12 @@
    "date": "2026-12-25",
    "decision": "The command line belongs to 0.2.0",
    "why": "It shares much with the bridge to the browser"
+  },
+  {
+   "id": "D-10",
+   "date": "2026-12-25",
+   "decision": "The licence is MIT",
+   "why": "The owner's choice: as many people as possible may use it"
   }
  ],
  "parked": [
@@ -623,6 +623,10 @@
  ],
  "archive": [],
  "changelog": [
+  {
+   "date": "2026-12-25",
+   "change": "Licence: MIT."
+  },
   {
    "date": "2026-12-25",
    "change": "Open source and free until 1.0; no Safari; missing extension in the sidebar; command line in 0.2.0."
