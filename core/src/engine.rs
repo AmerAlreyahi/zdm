@@ -2,9 +2,10 @@
 use crate::limit::Limiter;
 use crate::names::{self, PART_SUFFIX};
 use crate::parts::UNKNOWN;
+use crate::queue::{self, Moment};
 use crate::store::{self, DOWNLOADS, Record, SETTINGS};
 use crate::{Download, Error, Id, New, Probe, Problem, Settings, State, Visit, link, run};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -33,6 +34,8 @@ pub struct Tuning {
     /// Called just before a file is made in a download's folder; the tests stall here, as a slow
     /// network folder would.
     pub before_create: Arc<dyn Fn(&Path) + Send + Sync>,
+    /// What the clock on the wall says.
+    pub clock: Arc<dyn Fn() -> Moment + Send + Sync>,
 }
 
 impl Default for Tuning {
@@ -43,6 +46,7 @@ impl Default for Tuning {
             read_timeout: Duration::from_secs(30),
             free_space: Arc::new(|folder| fs4::available_space(folder)),
             before_create: Arc::new(|_| {}),
+            clock: Arc::new(queue::here_and_now),
         }
     }
 }
@@ -130,7 +134,8 @@ impl Job {
 
     /// Ready to start, now or at its time.
     fn queue(&mut self) {
-        let later = self.rec.d.start_at.is_some_and(|at| at > now());
+        // The clock lets it in when its queue is open.
+        let later = self.rec.d.queue.is_some() || self.rec.d.start_at.is_some_and(|at| at > now());
         self.rec.d.state = if later { State::Scheduled } else { State::Waiting };
         self.rec.d.problem = None;
     }
@@ -168,6 +173,8 @@ pub(crate) struct List {
     pub jobs: Vec<Job>,
     /// Paths (lower case) a file is being made at, so the disk can be waited for without the lock.
     pub reserved: HashSet<String>,
+    /// Queues somebody started before their time, until they are empty.
+    pushed: HashSet<u32>,
     settings: Settings,
     next_id: u64,
     pub dirty: bool,
@@ -278,6 +285,7 @@ impl Engine {
             list: Mutex::new(List {
                 jobs,
                 reserved: HashSet::new(),
+                pushed: HashSet::new(),
                 settings,
                 next_id,
                 dirty: false,
@@ -371,6 +379,7 @@ impl Engine {
                 problem: None,
                 added: now(),
                 start_at: new.start_at,
+                queue: new.queue,
                 finished: None,
                 sha256,
             };
@@ -391,6 +400,11 @@ impl Engine {
     pub fn list(&self) -> Vec<Download> {
         let list = self.shared.list();
         let shown = list.jobs.iter().filter(|j| j.gone.is_none());
+        let (moment, time) = ((self.shared.tuning.clock)(), now());
+        let opens = |id: u32| {
+            let queue = list.settings.queues.iter().find(|q| q.id == id)?;
+            Some(time - time % 60 + i64::from(queue::opens_in(queue, moment)?) * 60)
+        };
         shown
             .map(|job| {
                 let mut d = job.rec.d.clone();
@@ -400,6 +414,11 @@ impl Engine {
                     }
                 }
                 d.parts.sort_by_key(|p| p.start);
+                if d.state == State::Scheduled
+                    && let Some(id) = d.queue
+                {
+                    d.start_at = opens(id);
+                }
                 d
             })
             .collect()
@@ -426,10 +445,30 @@ impl Engine {
         self.change(|list| {
             if let Some(job) = list.job(id) {
                 if job.rec.d.state == State::Scheduled {
-                    job.rec.d.start_at = None;
+                    (job.rec.d.start_at, job.rec.d.queue) = (None, None);
                 }
                 resume(job);
             }
+        });
+    }
+
+    /// Puts a download in a queue, or takes it out of all.
+    pub fn put_in(&self, id: Id, queue: Option<u32>) {
+        self.change(|list| {
+            let there = queue.is_none_or(|id| list.settings.queues.iter().any(|q| q.id == id));
+            if let Some(job) = list.job(id).filter(|_| there) {
+                (job.rec.d.queue, job.rec.d.start_at) = (queue, None);
+                if job.rec.d.state == State::Scheduled {
+                    job.queue();
+                }
+            }
+        });
+    }
+
+    /// Lets a queue run before its time, until nothing in it waits any more.
+    pub fn start_queue(&self, id: u32) {
+        self.change(|list| {
+            list.pushed.insert(id);
         });
     }
 
@@ -591,20 +630,56 @@ async fn clock(shared: Arc<Shared>) {
     }
 }
 
+/// Lets the downloads of open queues in, and stops those whose hours are over.
+fn mind_the_hours(list: &mut List, now: Moment) {
+    let List { jobs, settings, pushed, .. } = list;
+    pushed.retain(|id| {
+        let of_it = |j: &&Job| j.rec.d.queue == Some(*id);
+        jobs.iter()
+            .filter(of_it)
+            .any(|j| matches!(j.rec.d.state, State::Scheduled | State::Waiting | State::Running))
+    });
+    for job in jobs {
+        let Some(id) = job.rec.d.queue else { continue };
+        let Some(queue) = settings.queues.iter().find(|q| q.id == id) else {
+            // Its queue was taken away.
+            job.rec.d.queue = None;
+            continue;
+        };
+        if !queue::is_open(queue, now) && !pushed.contains(&id) {
+            if matches!(job.rec.d.state, State::Running | State::Waiting) {
+                job.rec.d.state = State::Scheduled;
+                job.still();
+                job.stop();
+            }
+        } else if job.rec.d.state == State::Scheduled {
+            job.rec.d.state = State::Waiting;
+        }
+    }
+}
+
 fn start(shared: &Arc<Shared>, list: &mut List) {
+    mind_the_hours(list, (shared.tuning.clock)());
     let mut room = usize::from(list.settings.at_once.max(1));
+    let mut in_queue: HashMap<u32, usize> =
+        list.settings.queues.iter().map(|q| (q.id, usize::from(q.at_once.max(1)))).collect();
     let time = now();
     for job in &mut list.jobs {
         match job.rec.d.state {
-            State::Scheduled if job.rec.d.start_at.is_none_or(|at| at <= time) => {
+            State::Scheduled
+                if job.rec.d.queue.is_none() && job.rec.d.start_at.is_none_or(|at| at <= time) =>
+            {
                 job.rec.d.state = State::Waiting;
             }
             State::Running if job.run.is_some() => {
+                let own = job.rec.d.queue.and_then(|id| in_queue.get_mut(&id));
                 // Fewer may run at once than before.
-                if room == 0 {
+                if room == 0 || own.as_ref().is_some_and(|own| **own == 0) {
                     job.rec.d.state = State::Waiting;
                     job.still();
                     job.stop();
+                } else if let Some(own) = own {
+                    *own -= 1;
                 }
                 room = room.saturating_sub(1);
             }
@@ -617,11 +692,15 @@ fn start(shared: &Arc<Shared>, list: &mut List) {
             if job.rec.d.state != wanted || job.run.is_some() || job.gone.is_some() {
                 continue;
             }
-            if room == 0 {
+            let own = job.rec.d.queue.and_then(|id| in_queue.get_mut(&id));
+            if room == 0 || own.as_ref().is_some_and(|own| **own == 0) {
                 job.rec.d.state = State::Waiting;
                 continue;
             }
             room -= 1;
+            if let Some(own) = own {
+                *own -= 1;
+            }
             job.rec.d.state = State::Running;
             job.meter = Meter::new(job.rec.d.done);
             job.part_meters.clear();

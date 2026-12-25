@@ -18,6 +18,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         folder: folder.to_string_lossy().into_owned(),
         connections: 8,
         start_at: None,
+        queue: None,
         sha256: None,
         visit: Default::default(),
     };

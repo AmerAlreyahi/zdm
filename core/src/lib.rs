@@ -7,11 +7,14 @@ mod link;
 mod mark;
 mod names;
 mod parts;
+mod queue;
 mod run;
 mod store;
 
 pub use engine::{Engine, Tuning};
-pub use zdm_protocol::{Download, Id, New, Part, Probe, Problem, Settings, State, Visit};
+#[doc(hidden)]
+pub use queue::Moment;
+pub use zdm_protocol::{Download, Id, New, Part, Probe, Problem, Queue, Settings, State, Visit};
 
 /// Why something couldn't be done, in words for a person.
 #[derive(Clone, Debug, PartialEq, Eq)]

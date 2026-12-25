@@ -490,7 +490,16 @@ impl App {
         // With a name the engine doesn't ask the site first, and the browser gets its answer in time.
         let name = name.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| host(&url));
         let folder = dialogs::inside(&self.settings.folder, Category::of(&name));
-        New { url, name, folder, connections: self.settings.connections, start_at: None, sha256: None, visit }
+        New {
+            url,
+            name,
+            folder,
+            connections: self.settings.connections,
+            start_at: None,
+            queue: None,
+            sha256: None,
+            visit,
+        }
     }
 
     fn tell_tray(&self) {

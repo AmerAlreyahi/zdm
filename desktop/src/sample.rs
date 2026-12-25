@@ -71,6 +71,7 @@ fn download(id: u64, url: &str, folder: &str, size: u64, parts: &[(u64, u64)], s
         problem: None,
         added: at(12, 25, 15, 17),
         start_at: None,
+        queue: None,
         finished: None,
         sha256: None,
     }

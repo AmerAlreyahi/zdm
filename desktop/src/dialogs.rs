@@ -106,6 +106,7 @@ impl Add {
             folder: folder.into(),
             connections: if splits { self.connections } else { 1 },
             start_at: if self.tonight { format::next_hour(TONIGHT_HOUR, now) } else { None },
+            queue: None,
             sha256: (!sum.is_empty()).then_some(sum),
             visit: Default::default(),
         })
