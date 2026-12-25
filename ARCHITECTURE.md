@@ -17,7 +17,7 @@ bridge the browser talks to, and the command line.
 page either: a ZDM Server is one of your servers, beside SFTP, FTP, WebDAV and S3.
 
 **When the extension is missing.** ZDM can't look into a browser. It knows only whether the extension has ever spoken to it.
-So: find the installed browsers, and if one has never called, show a small question above the speed in the sidebar (or a small window, to be chosen), with the link.
+So: find the installed browsers, and if one has never called, show a small question above the speed in the sidebar, with the link.
 "Not now" waits 30 days, "Don't ask again" is kept for each browser. The link is one constant (`EXT_LINK`); until the stores
 it is this repository.
 

@@ -63,20 +63,15 @@
  },
  "waiting": [
   {
-   "id": "Q-04",
-   "question": "How is a missing extension shown?",
-   "recommended": "A small box in the sidebar"
-  },
-  {
    "id": "Q-05",
    "question": "Pay for signing on Windows and macOS?",
    "recommended": "Yes before 1.0, not needed for 0.x",
    "blocks": "Z-52 in 1.0.0"
   },
   {
-   "id": "Q-07",
-   "question": "Free, paid or both?",
-   "recommended": "Free until 1.0, then decide",
+   "id": "Q-09",
+   "question": "Which open licence?",
+   "recommended": "MIT or Apache-2.0, at the choice of whoever uses it",
    "blocks": "Z-53 in 1.0.0"
   }
  ],
@@ -230,7 +225,7 @@
     {
      "id": "Z-11",
      "title": "Proof: taking a download over in Firefox",
-     "status": "todo"
+     "status": "in-progress"
     },
     {
      "id": "Z-12",
@@ -243,7 +238,7 @@
     {
      "id": "Z-13",
      "title": "Extension with its window, options and link list",
-     "status": "todo",
+     "status": "in-progress",
      "depends": [
       "Z-12"
      ]
@@ -282,6 +277,17 @@
      "status": "todo",
      "depends": [
       "Z-13"
+     ]
+    },
+    {
+     "id": "Z-20",
+     "title": "Command line: add, list, pause, resume",
+     "status": "todo",
+     "depends": [
+      "Z-03"
+     ],
+     "area": [
+      "cli"
      ]
     }
    ],
@@ -577,6 +583,30 @@
    "date": "2026-12-25",
    "decision": "The name is Zero Download Manager, short ZDM",
    "why": "The owner's choice, after three rounds of other names"
+  },
+  {
+   "id": "D-06",
+   "date": "2026-12-25",
+   "decision": "ZDM will be fully open source, and free until 1.0",
+   "why": "The owner's choice. The licence itself is still to be picked"
+  },
+  {
+   "id": "D-07",
+   "date": "2026-12-25",
+   "decision": "No Safari extension",
+   "why": "The owner's choice: never"
+  },
+  {
+   "id": "D-08",
+   "date": "2026-12-25",
+   "decision": "A missing extension is shown as a small box in the sidebar",
+   "why": "Recommended to the owner, who had no objection"
+  },
+  {
+   "id": "D-09",
+   "date": "2026-12-25",
+   "decision": "The command line belongs to 0.2.0",
+   "why": "It shares much with the bridge to the browser"
   }
  ],
  "parked": [
@@ -593,6 +623,10 @@
  ],
  "archive": [],
  "changelog": [
+  {
+   "date": "2026-12-25",
+   "change": "Open source and free until 1.0; no Safari; missing extension in the sidebar; command line in 0.2.0."
+  },
   {
    "date": "2026-12-25",
    "change": "Design, brief and roadmap approved. Work on 0.1.0 begins with the link engine and the window."
