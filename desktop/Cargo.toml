@@ -11,6 +11,7 @@ zdm-protocol.workspace = true
 zdm-core.workspace = true
 zdm-ui-kit.workspace = true
 iced.workspace = true
+wgpu.workspace = true
 tokio.workspace = true
 serde.workspace = true
 serde_json.workspace = true

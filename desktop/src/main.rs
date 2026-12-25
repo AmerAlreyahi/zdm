@@ -48,7 +48,31 @@ fn boot() -> (App, Task<Message>) {
     (app, iced::system::theme().map(Message::System))
 }
 
+/// Read by iced: who draws the window.
+const DRAWING: &str = "ICED_BACKEND";
+
+/// Without a real graphics card the system may imitate one. That needs four times the memory and leaves old lines
+/// on the screen, so ZDM then draws by itself. The choice can only be passed to a new process.
+fn draws_better_alone() -> bool {
+    use wgpu::{Backends, DeviceType, Instance, InstanceDescriptor};
+    if cfg!(target_os = "macos") || std::env::var_os(DRAWING).is_some() {
+        return false;
+    }
+    let found = Instance::new(&InstanceDescriptor::default()).enumerate_adapters(Backends::all());
+    found.iter().all(|a| a.get_info().device_type == DeviceType::Cpu)
+}
+
 fn main() -> iced::Result {
+    if draws_better_alone()
+        && let Ok(program) = std::env::current_exe()
+        && std::process::Command::new(program)
+            .args(std::env::args_os().skip(1))
+            .env(DRAWING, "tiny-skia")
+            .spawn()
+            .is_ok()
+    {
+        return Ok(());
+    }
     let mut settings = iced::Settings { default_font: SANS, ..iced::Settings::default() };
     settings.fonts.extend(FONTS.map(Into::into));
     let window = window::Settings {

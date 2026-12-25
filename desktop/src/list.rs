@@ -147,6 +147,11 @@ fn table(app: &App, files: bool) -> Element<'_, Message> {
     let ui = app.ui;
     let shown = app.shown();
     if shown.is_empty() {
+        if app.all_here() {
+            let show =
+                ui.button(Button::Plain, None, words::SHOW_FINISHED, Some(Message::Filter(Filter::Finished)));
+            return ui.empty(Icon::Check, words::ALL_HERE, words::ALL_HERE_SUB, vec![show]);
+        }
         return ui.empty(Icon::Search, words::NONE_FOUND, words::NONE_FOUND_SUB, Vec::new());
     }
     let label = |words: &'static str| ui.text(words, Kind::Column, ui.t.fg_3);

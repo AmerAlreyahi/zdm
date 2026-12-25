@@ -20,6 +20,7 @@ iced = { version = "0.14", default-features = false, features = [
   "wgpu", "tiny-skia", "x11", "wayland", "tokio", "canvas", "svg", "image-without-codecs", "advanced", "web-colors", "linux-theme-detection",
 ] }
 iced_test = "0.14"
+wgpu = { version = "27", default-features = false }
 # The download engine. HTTP/1.1 only; TLS with rustls and the system's trusted roots.
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "system-proxy"] }
 fs4 = "1"
@@ -35,6 +36,7 @@ ed25519-dalek = "2.1"
 # See vendor/README.md.
 [patch.crates-io]
 iced_tiny_skia = { path = "vendor/iced_tiny_skia" }
+winit = { path = "vendor/winit" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

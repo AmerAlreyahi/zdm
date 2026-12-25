@@ -94,6 +94,9 @@ pub const CHECKED: &str = "Checked";
 pub const UNKNOWN_SIZE: &str = "Unknown size";
 pub const EMPTY_TITLE: &str = "No downloads yet";
 pub const EMPTY: &str = "Copy a link and press Ctrl V here, or press the button. ZDM takes it from there.";
+pub const ALL_HERE: &str = "Everything is here";
+pub const ALL_HERE_SUB: &str = "All your downloads have finished.";
+pub const SHOW_FINISHED: &str = "Show finished";
 pub const NONE_FOUND: &str = "Nothing here";
 pub const NONE_FOUND_SUB: &str = "No download fits what you chose or wrote.";
 

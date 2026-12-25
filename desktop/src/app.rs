@@ -282,6 +282,15 @@ impl App {
         self.list.iter().filter(fits).collect()
     }
 
+    /// The list is empty only because everything has finished.
+    pub fn all_here(&self) -> bool {
+        let looking = !(self.search.trim().is_empty() && self.find.trim().is_empty());
+        matches!(self.page, Page::List(None))
+            && self.filter == Filter::All
+            && !looking
+            && self.shown().is_empty()
+    }
+
     fn shown_ids(&self) -> Vec<Id> {
         self.shown().iter().map(|d| d.id).collect()
     }

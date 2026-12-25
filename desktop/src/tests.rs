@@ -485,3 +485,13 @@ fn it_starts_without_an_engine() {
     s.app = app;
     assert!(s.find(words::NO_ENGINE).is_some());
 }
+
+#[test]
+fn when_everything_has_finished_it_says_so() {
+    let mut s = stage();
+    let open: Vec<u64> = s.app.list.iter().filter(|d| d.state != State::Done).map(|d| d.id.0).collect();
+    open.into_iter().for_each(|id| finish(&mut s, id));
+    assert!(s.find(words::ALL_HERE).is_some());
+    s.click(words::SHOW_FINISHED);
+    assert!(s.find(words::ALL_HERE).is_none() && !s.app.shown().is_empty());
+}
