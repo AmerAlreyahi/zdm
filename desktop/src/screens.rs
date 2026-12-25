@@ -13,6 +13,7 @@ use crate::app::{App, Filter, Message, Page, Tab};
 use crate::dialogs::Message as Ask;
 use crate::engine::Engine;
 use crate::kinds::Category;
+use crate::many;
 use crate::prefs::{Dock, Mode};
 use crate::sample::{self, Sample};
 use crate::updates::State;
@@ -41,6 +42,10 @@ fn open(app: &App) -> iced_test::Simulator<'_, Message> {
 }
 
 fn draw(app: &App, name: &str) {
+    // PICTURE=Main draws only the pages whose name begins so.
+    if std::env::var("PICTURE").is_ok_and(|only| !name.starts_with(&only)) {
+        return;
+    }
     let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/screens");
     std::fs::create_dir_all(&folder).unwrap();
     for drawn_by in ["-wgpu", "-tiny-skia", ""] {
@@ -122,6 +127,26 @@ fn pictures() {
         draw(&add, &name("NewLink"));
         tell(&mut add, Message::AskQueue(Some(1)));
         draw(&add, &name("Queue"));
+        let text =
+            "https://data.example.org/set/dataset-part-[01-04].zip\nhttps://data.example.org/set/README.txt";
+        tell(&mut add, Message::CloseDialog);
+        tell(&mut add, Message::Pasted(Some(text.into())));
+        let number = add.dialog_number;
+        for (name, size) in [
+            ("dataset-part-01.zip", 2_100),
+            ("dataset-part-02.zip", 2_100),
+            ("dataset-part-03.zip", 1_400),
+            ("README.txt", 0),
+        ] {
+            let size = if size == 0 { 4_000 } else { size * 1_000_000 };
+            let found = Ok(Probe { name: name.into(), size: Some(size), resumable: true });
+            let found = many::Change::Answered(format!("https://data.example.org/set/{name}"), found);
+            tell(&mut add, Message::Dialog(number, Ask::Many(found)));
+        }
+        let gone = Err("This link no longer works. Get a new one from the site.".into());
+        let gone = many::Change::Answered("https://data.example.org/set/dataset-part-04.zip".into(), gone);
+        tell(&mut add, Message::Dialog(number, Ask::Many(gone)));
+        draw(&add, &name("Many"));
 
         let mut broken = App::new(Err("ZDM can't use the folder where it keeps its list.".into()), None);
         tell(&mut broken, Message::Resized(at(760.0)));

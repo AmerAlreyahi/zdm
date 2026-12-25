@@ -17,6 +17,7 @@ use crate::door::Reply;
 use crate::engine::Engine;
 use crate::icons::{self, Icons};
 use crate::kinds::{Category, host, link, site};
+use crate::many::{self, Many};
 use crate::prefs::{Dock, Mode, Prefs};
 use crate::queues::Draft;
 use crate::updates::{self, Updates};
@@ -117,6 +118,11 @@ pub enum Message {
     OpenWhenDone(Id, bool),
     // Dialogs
     AskAdd,
+    AskMany,
+    ManyAdded {
+        failed: usize,
+        all: usize,
+    },
     AskRemove(Vec<Id>),
     AskNewLink(Id),
     /// None for a new one.
@@ -701,6 +707,10 @@ impl App {
             Message::Copy(words) => return iced::clipboard::write(words),
             Message::Pasted(words) => {
                 let words = words.unwrap_or_default();
+                // One link has a window of its own; several, or a series of numbers, belong in the other.
+                if self.dialog.is_none() && many::links(&words).is_none_or(|links| links.len() > 1) {
+                    return self.open_many(&words);
+                }
                 if self.dialog.is_none() && link(&words).is_some() {
                     return self.open_add(words.trim().to_string());
                 }
@@ -714,6 +724,13 @@ impl App {
                 self.save_prefs();
             }
             Message::AskAdd => return self.open_add(String::new()),
+            Message::AskMany => return self.open_many(""),
+            Message::ManyAdded { failed, all } => {
+                if failed > 0 {
+                    self.notice = Some(words::not_added(failed, all));
+                }
+                self.look_again();
+            }
             Message::AskRemove(ids) => {
                 if !ids.is_empty() {
                     let dialog = Dialog::remove(ids, &self.list);
@@ -773,6 +790,15 @@ impl App {
         self.dialog = None;
         // Nobody waits for the answer of the site any more.
         self.question = None;
+    }
+
+    fn open_many(&mut self, text: &str) -> Task<Message> {
+        if self.broken.is_some() {
+            return Task::none();
+        }
+        self.open_dialog(Dialog::Many(Box::new(Many::new(text))));
+        let ask = self.ask_many(self.dialog_number);
+        Task::batch([ask, iced::widget::operation::focus(zdm_ui_kit::EDITOR)])
     }
 
     fn open_add(&mut self, link: String) -> Task<Message> {

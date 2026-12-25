@@ -1,7 +1,7 @@
 # Zero Download Manager (ZDM): agent guide
 
 A download manager in Rust and Iced, with ZDM Server and a browser extension. Work on 0.1.0.
-Readme pictures: `cargo test -p zdm-desktop pictures -- --ignored`, then scale them to 1440 in `docs/images/`.
+Readme pictures: `cargo test -p zdm-desktop pictures -- --ignored` (`PICTURE=Main` in front draws one page), then scale them to 1440 in `docs/images/`.
 Roadmap: `docs/roadmap.json`. **This repository is public.**
 
 Start of every session: read `AGENTS.local.md` (gitignored), then `docs/internal/NEXT_SESSION.md` (gitignored).

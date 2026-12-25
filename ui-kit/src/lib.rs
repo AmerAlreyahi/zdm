@@ -24,7 +24,7 @@ mod window;
 pub use buttons::Button;
 pub use crisp::set_scale;
 pub use draw::Line;
-pub use field::{Field, SEARCH};
+pub use field::{EDITOR, Field, SEARCH};
 pub use focus::{Focus, Inert};
 pub use icons::{Icon, icon, logo};
 pub use level::Level;

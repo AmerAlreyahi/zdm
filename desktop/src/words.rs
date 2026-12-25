@@ -71,6 +71,30 @@ pub const OPEN: &str = "Open";
 pub const IS_CLOSING: &str = "ZDM is closing.";
 pub const NOT_UNDERSTOOD: &str = "ZDM didn’t understand that. Is it an older version?";
 pub const NOT_RUNNING: &str = "ZDM isn’t running.";
+// Many links
+pub const ADD_MANY_SHORT: &str = "Add many";
+pub const ADD_MANY: &str = "Add many links";
+pub const LINKS_LINES: &str = "Links, one on each line";
+pub const LINKS_SERIES: &str = "[01-04] stands for 01, 02, 03 and 04.";
+pub const MISSING: &str = "Missing";
+pub const BY_KIND: &str = "Each to its own kind";
+pub const QUEUE: &str = "Queue";
+pub const NO_QUEUE: &str = "None, start now";
+pub fn too_many(most: usize) -> String {
+    format!("That is more than {most} links. Add them in parts.")
+}
+pub fn queue_from(name: &str, from: &str) -> String {
+    format!("{name}, from {from}")
+}
+pub fn add_downloads(count: usize) -> String {
+    if count == 0 { "Add".into() } else { format!("Add {}", downloads(count)) }
+}
+pub fn found_together(count: usize, size: &str) -> String {
+    format!("{count} found, {size} together.")
+}
+pub fn not_added(failed: usize, all: usize) -> String {
+    format!("{failed} of {all} couldn’t be added.")
+}
 // Queues
 pub const WEEK: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 pub const WEEKDAYS: &str = "on weekdays";

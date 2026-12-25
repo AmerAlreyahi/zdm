@@ -1,7 +1,7 @@
 //! Fields to write in and lists to choose from.
 use iced::keyboard::{Key, key::Named};
 use iced::widget::text::LineHeight;
-use iced::widget::{Space, container, pick_list, row, stack, text_input};
+use iced::widget::{Space, container, pick_list, row, stack, text_editor, text_input};
 use iced::{Alignment, Border, Color, Element, Length, Padding, widget};
 
 use crate::SANS;
@@ -95,6 +95,41 @@ impl Ui {
         stack![Writing(input.into())].push(words).into()
     }
 
+    /// A field for several lines, in letters of one width.
+    pub fn editor<'a, M: Clone + 'a>(
+        self,
+        content: &'a text_editor::Content,
+        empty: &'a str,
+        height: f32,
+        on_action: impl Fn(text_editor::Action) -> M + 'a,
+    ) -> Element<'a, M> {
+        let t = self.t;
+        text_editor(content)
+            .placeholder(empty)
+            .on_action(on_action)
+            .id(widget::Id::new(EDITOR))
+            .font(iced::Font::with_name("IBM Plex Mono"))
+            .size(12)
+            .line_height(LineHeight::Absolute(20.0.into()))
+            .padding([10, 14])
+            .height(height)
+            .style(move |_, status| {
+                let on = matches!(status, text_editor::Status::Focused { .. });
+                text_editor::Style {
+                    background: t.sunk.into(),
+                    border: Border {
+                        color: if on { t.accent } else { t.edge },
+                        width: 1.0,
+                        radius: RADIUS.into(),
+                    },
+                    placeholder: t.fg_3,
+                    value: t.fg,
+                    selection: t.accent.scale_alpha(0.35),
+                }
+            })
+            .into()
+    }
+
     /// Words above a control, and quiet ones below it.
     pub fn labelled<'a, M: 'a>(
         self,
@@ -167,3 +202,5 @@ impl Ui {
 
 /// Name of the search, to put the cursor in it.
 pub const SEARCH: &str = "search";
+/// The name of a field for several lines.
+pub const EDITOR: &str = "editor";

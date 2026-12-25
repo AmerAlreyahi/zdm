@@ -275,6 +275,7 @@ pub fn view(app: &App, category: Option<Category>) -> Element<'_, Message> {
         return ui.still_page(ui.empty(Icon::Download, words::EMPTY_TITLE, words::EMPTY, vec![add]));
     }
     let mut buttons: Vec<_> = main_order(app).into_iter().collect();
+    buttons.push(ui.button(Button::Plain, Some(Icon::List), words::ADD_MANY_SHORT, Some(Message::AskMany)));
     buttons.push(add);
     let mut page = Column::new().spacing(gap::PAGE);
     if let Some(category) = category {
