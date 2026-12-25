@@ -1,8 +1,9 @@
 //! Finds a newer ZDM on its releases page, checks it and installs it.
 //!
 //! Nothing is believed without our signature: the list of a release (`latest.json`) is signed with a key whose
-//! public half is built in here, and the file must have the SHA-256 from that list. A stolen GitHub account
-//! alone can't make ZDM install anything.
+//! public half is built in here, and the file must have the SHA-256 from that list. Somebody who only changes the
+//! files or the page of a release can't make ZDM install anything. Somebody who takes over the whole GitHub account
+//! could have a version built and signed there; see docs/release.md.
 mod install;
 mod list;
 
@@ -15,7 +16,7 @@ use std::io::Write;
 use std::path::Path;
 use std::time::Duration;
 
-/// Public half of the release key. The private half stays with the owner.
+/// Public half of the release key. The owner has the private half, and GitHub for version tags.
 pub const PUBLIC_KEY: &str = "b1b039943afd5cc8b3025b85351e9f2a5636134d600d0b79b421679dfbe44e41";
 const RELEASES: &str = "https://github.com/AmerAlreyahi/zdm/releases/";
 /// Another place for the update test, chosen when the program is built. The signature still counts.

@@ -7,7 +7,9 @@
 1. A tag `v0.1.0` makes CI build Windows, macOS and Linux (`.github/workflows/release.yml`, scripts in `packaging/`).
 2. CI makes a **draft** release here with the finished files and `latest.json`.
 3. `latest.json` names each file with its SHA-256 and is signed with a key only the owner and CI have. ZDM has the public half
-   built in. Someone who breaks into the GitHub account still can't make ZDM install anything.
+   built in, so changing the files or the page of a release is not enough to make ZDM install something else.
+   **What this doesn't stop:** somebody who takes over the whole GitHub account could push a tag and have CI sign it. Only the environment
+   `release` holds the key, for tags `v*`. To close this too, take the key out of GitHub and sign each `latest.json` on the owner's computer.
 4. The owner tries the draft and presses Publish. Nothing goes out before that.
 5. ZDM looks once a day, tells the person, and installs when nothing is running or when asked. It never goes back to an older version.
 
