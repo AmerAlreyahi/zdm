@@ -1,0 +1,23 @@
+# How ZDM is kept safe
+
+These are conditions for release, not wishes. Reporting a problem: [SECURITY.md](../../SECURITY.md).
+
+## Shared folders (ZDM Server)
+
+1. Rights are checked on the server, for every request, for each person and folder. A new person gets nothing until the owner gives it.
+2. Nothing leads out of a shared folder: folders are opened step by step from an open handle, never by name after a check, and links are
+   never followed. A test that swaps folders for links while files are read must find no way out before any release.
+3. Whole drives, user folders and system folders can't be shared: a file put where programs start by themselves would run.
+4. Deleted files go to a bin for 30 days. The owner can forbid deleting and set an end date for a person.
+5. Only ordinary permissions can be set from outside, never run-as-owner.
+6. The log says who read, wrote and deleted what. Nobody can erase it from outside.
+7. Without ZerOS, the server's page asks for a second step at sign-in, and slows down wrong passwords.
+
+## Everywhere
+
+- Passwords and keys live in the system's own store, never in files, logs or this repository.
+- A browser hands over a site's sign-in for one file. It is deleted when the file is here. No network port is opened for this.
+- Updates are believed because of our signature, not because of where they come from.
+- Nothing about people is collected.
+- Every change: known holes in libraries, licences, secrets and the code itself are scanned. Paths, invitations and messages are fuzzed.
+- Before 1.0: a review of all code, then a penetration test by someone who didn't write it.

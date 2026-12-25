@@ -1,0 +1,604 @@
+{
+ "sample": false,
+ "project": "ZDM",
+ "tagline": "A download manager with a home server of its own",
+ "outcome": "A 5 GB download survives a closed window, a lost connection and a restart, and arrives checked, without the user doing anything.",
+ "status": "on-track",
+ "approval": {
+  "state": "draft",
+  "by": "Owner"
+ },
+ "updated": "2026-12-25",
+ "links": [
+  {
+   "label": "Repository",
+   "href": "https://github.com/AmerAlreyahi/zdm"
+  }
+ ],
+ "northStar": {
+  "users": [
+   "Anyone who downloads big files",
+   "People with web servers or a NAS",
+   "People and small companies with a central server"
+  ],
+  "problem": "Browsers lose big downloads, and the managers that do better look old and stop at the browser.",
+  "nonGoals": [
+   "No accounts or tracking",
+   "No protected streaming films",
+   "No own torrent engine before 1.0",
+   "No phones",
+   "No commands on other people's computers"
+  ],
+  "constraints": [
+   "Rust and Iced",
+   "Windows, macOS and Linux",
+   "Source can be read, not reused",
+   "Works without a server",
+   "English and Arabic",
+   "Updates itself from the first version"
+  ],
+  "measures": [
+   {
+    "name": "Downloads right after 10 network cuts",
+    "target": "100 of 100",
+    "now": "Not measured"
+   },
+   {
+    "name": "Updates itself on three systems",
+    "target": "3 of 3",
+    "now": "No code"
+   },
+   {
+    "name": "Processor use when idle",
+    "target": "Under 0.5%",
+    "now": "No code"
+   },
+   {
+    "name": "Ways out of a shared folder",
+    "target": "0",
+    "now": "No code"
+   }
+  ]
+ },
+ "waiting": [
+  {
+   "id": "Q-01",
+   "question": "What is the app called?",
+   "recommended": "A new one: another download manager is called ZDM already",
+   "blocks": "Z-10 in 0.1.0"
+  },
+  {
+   "id": "Q-04",
+   "question": "How is a missing extension shown?",
+   "recommended": "A small box in the sidebar"
+  },
+  {
+   "id": "Q-05",
+   "question": "Pay for signing on Windows and macOS?",
+   "recommended": "Yes before 1.0, not needed for 0.x",
+   "blocks": "Z-52 in 1.0.0"
+  },
+  {
+   "id": "Q-07",
+   "question": "Free, paid or both?",
+   "recommended": "Free until 1.0, then decide",
+   "blocks": "Z-53 in 1.0.0"
+  },
+  {
+   "id": "Q-08",
+   "question": "Do you approve this roadmap and the brief?",
+   "recommended": "Yes, or say what to move"
+  }
+ ],
+ "releases": [
+  {
+   "version": "0.1.0",
+   "name": "First download",
+   "status": "active",
+   "why": "The base everything else stands on, and the version that must already be able to update itself.",
+   "outcome": "Add a link, watch it, close the window, come back: the file is there and checked. The next version installs itself.",
+   "items": [
+    {
+     "id": "Z-01",
+     "title": "Repository, gate and checks in CI",
+     "status": "in-progress"
+    },
+    {
+     "id": "Z-02",
+     "title": "Brief, architecture, roadmap and design",
+     "status": "in-progress"
+    },
+    {
+     "id": "Z-03",
+     "title": "Engine and background service",
+     "status": "todo",
+     "depends": [
+      "Z-01"
+     ],
+     "area": [
+      "core",
+      "service",
+      "protocol"
+     ]
+    },
+    {
+     "id": "Z-04",
+     "title": "Link downloads: parts help each other, sign-ins, space check",
+     "status": "todo",
+     "depends": [
+      "Z-03"
+     ],
+     "area": [
+      "core/src/link"
+     ]
+    },
+    {
+     "id": "Z-05",
+     "title": "Kit, themes, window frame and tray",
+     "status": "todo",
+     "depends": [
+      "Z-01"
+     ],
+     "area": [
+      "ui-kit",
+      "desktop/src/frame"
+     ]
+    },
+    {
+     "id": "Z-06",
+     "title": "Signed updates on three systems",
+     "status": "todo",
+     "depends": [
+      "Z-05"
+     ],
+     "area": [
+      "desktop/src/update",
+      ".github"
+     ]
+    },
+    {
+     "id": "Z-07",
+     "title": "Downloads page with its summary, and Add a link",
+     "status": "todo",
+     "depends": [
+      "Z-04",
+      "Z-05"
+     ],
+     "area": [
+      "desktop/src/downloads"
+     ]
+    },
+    {
+     "id": "Z-08",
+     "title": "The page of one download",
+     "status": "todo",
+     "depends": [
+      "Z-07"
+     ],
+     "area": [
+      "desktop/src/download"
+     ]
+    },
+    {
+     "id": "Z-09",
+     "title": "Real file icons and thumbnails on each system",
+     "status": "todo",
+     "depends": [
+      "Z-05"
+     ],
+     "area": [
+      "desktop/src/icons"
+     ]
+    },
+    {
+     "id": "Z-10",
+     "title": "Installers for Windows, macOS and Linux",
+     "status": "todo",
+     "depends": [
+      "Z-05"
+     ],
+     "area": [
+      "packaging"
+     ]
+    }
+   ],
+   "gate": [
+    {
+     "check": "All tests green in CI on three systems",
+     "ok": false
+    },
+    {
+     "check": "A real 5 GB file survives 10 network cuts, a closed window and a restart",
+     "ok": false
+    },
+    {
+     "check": "0.1.0 updates itself to a test version on three systems",
+     "ok": false
+    },
+    {
+     "check": "Screens match the approved design, dark and light",
+     "ok": false
+    },
+    {
+     "check": "Security and dependency scan clean",
+     "ok": false
+    },
+    {
+     "check": "Owner approved this version",
+     "ok": false
+    }
+   ]
+  },
+  {
+   "version": "0.2.0",
+   "name": "Browser and queues",
+   "status": "next",
+   "why": "Most downloads start in the browser.",
+   "outcome": "Press download in Firefox, Chrome or Edge and ZDM has it. Big ones wait for the night.",
+   "items": [
+    {
+     "id": "Z-11",
+     "title": "Proof: taking a download over in Firefox",
+     "status": "todo"
+    },
+    {
+     "id": "Z-12",
+     "title": "Bridge between browser and ZDM",
+     "status": "todo",
+     "depends": [
+      "Z-11"
+     ]
+    },
+    {
+     "id": "Z-13",
+     "title": "Extension with its window, options and link list",
+     "status": "todo",
+     "depends": [
+      "Z-12"
+     ]
+    },
+    {
+     "id": "Z-14",
+     "title": "Question when the extension is missing",
+     "status": "todo",
+     "depends": [
+      "Z-13"
+     ]
+    },
+    {
+     "id": "Z-15",
+     "title": "Queues as groups, hours and speed limits",
+     "status": "todo"
+    },
+    {
+     "id": "Z-16",
+     "title": "Categories and rules for sites",
+     "status": "todo"
+    },
+    {
+     "id": "Z-17",
+     "title": "Settings with tabs, 18 themes",
+     "status": "todo"
+    },
+    {
+     "id": "Z-18",
+     "title": "Many links at once",
+     "status": "todo"
+    },
+    {
+     "id": "Z-19",
+     "title": "Extension in the three stores, with its privacy text",
+     "status": "todo",
+     "depends": [
+      "Z-13"
+     ]
+    }
+   ],
+   "gate": [
+    {
+     "check": "A file behind a sign-in arrives from each browser",
+     "ok": false
+    },
+    {
+     "check": "The night queue runs by itself",
+     "ok": false
+    },
+    {
+     "check": "No port is opened for the browser",
+     "ok": false
+    },
+    {
+     "check": "Owner approved this version",
+     "ok": false
+    }
+   ]
+  },
+  {
+   "version": "0.3.0",
+   "name": "Servers",
+   "status": "planned",
+   "why": "Many people download from their own servers too.",
+   "outcome": "Files, sync, terminal, status and Docker for SFTP, FTP, WebDAV and S3 servers.",
+   "items": [
+    {
+     "id": "Z-21",
+     "title": "Proof: a terminal in Iced",
+     "status": "todo"
+    },
+    {
+     "id": "Z-22",
+     "title": "Servers, sign-in and server keys",
+     "status": "todo"
+    },
+    {
+     "id": "Z-23",
+     "title": "One file list with drag in and right-click",
+     "status": "todo",
+     "depends": [
+      "Z-22"
+     ]
+    },
+    {
+     "id": "Z-24",
+     "title": "Sync with a look first",
+     "status": "todo",
+     "depends": [
+      "Z-22"
+     ]
+    },
+    {
+     "id": "Z-25",
+     "title": "Terminal, status, Docker and space used",
+     "status": "todo",
+     "depends": [
+      "Z-21",
+      "Z-22"
+     ]
+    },
+    {
+     "id": "Z-26",
+     "title": "FileZilla import",
+     "status": "todo"
+    }
+   ],
+   "gate": [
+    {
+     "check": "Every kind of server passes the same tests",
+     "ok": false
+    },
+    {
+     "check": "A folder of 100,000 files scrolls without a stutter",
+     "ok": false
+    },
+    {
+     "check": "Owner approved this version",
+     "ok": false
+    }
+   ]
+  },
+  {
+   "version": "0.4.0",
+   "name": "ZDM Server",
+   "status": "planned",
+   "why": "One central place, and downloads while the computer is off.",
+   "outcome": "A film sent from the browser plays in Jellyfin with the computer off, and a second person sees only their folders.",
+   "items": [
+    {
+     "id": "Z-31",
+     "title": "Shared folders with no way out",
+     "status": "todo"
+    },
+    {
+     "id": "Z-32",
+     "title": "People, folders and rights",
+     "status": "todo",
+     "depends": [
+      "Z-31"
+     ]
+    },
+    {
+     "id": "Z-33",
+     "title": "The server's page in the browser",
+     "status": "todo",
+     "depends": [
+      "Z-32"
+     ]
+    },
+    {
+     "id": "Z-34",
+     "title": "ZerOS app with Docker",
+     "status": "todo",
+     "depends": [
+      "Z-33"
+     ]
+    },
+    {
+     "id": "Z-35",
+     "title": "Linux package for a VM, with its own sign-in",
+     "status": "todo",
+     "depends": [
+      "Z-33"
+     ]
+    },
+    {
+     "id": "Z-36",
+     "title": "Jellyfin and Transmission",
+     "status": "todo",
+     "depends": [
+      "Z-34"
+     ]
+    },
+    {
+     "id": "Z-37",
+     "title": "SFTP for FileZilla",
+     "status": "todo",
+     "depends": [
+      "Z-32"
+     ]
+    }
+   ],
+   "gate": [
+    {
+     "check": "The folder swap test finds no way out",
+     "ok": false
+    },
+    {
+     "check": "Rights are checked on the server for every request",
+     "ok": false
+    },
+    {
+     "check": "Tried on a test ZerOS and a Debian VM",
+     "ok": false
+    },
+    {
+     "check": "Owner approved this version",
+     "ok": false
+    }
+   ]
+  },
+  {
+   "version": "1.0.0",
+   "name": "For everyone",
+   "status": "planned",
+   "why": "Strangers will trust it with their files and passwords.",
+   "outcome": "Signed, in English and Arabic, with help, a licence and a privacy text.",
+   "items": [
+    {
+     "id": "Z-51",
+     "title": "Arabic everywhere, read by a native speaker",
+     "status": "todo"
+    },
+    {
+     "id": "Z-52",
+     "title": "Signed installers for Windows and macOS",
+     "status": "todo"
+    },
+    {
+     "id": "Z-53",
+     "title": "Licence for users, privacy text, notices of others' work",
+     "status": "todo"
+    },
+    {
+     "id": "Z-54",
+     "title": "Name and trademark check, final logo",
+     "status": "todo"
+    },
+    {
+     "id": "Z-55",
+     "title": "First run, help pages and a website",
+     "status": "todo"
+    },
+    {
+     "id": "Z-56",
+     "title": "Full review of the code, then an outside penetration test",
+     "status": "todo"
+    },
+    {
+     "id": "Z-57",
+     "title": "Private way to report problems, and who answers",
+     "status": "todo"
+    },
+    {
+     "id": "Z-58",
+     "title": "Keyboard and screen reader pass",
+     "status": "todo"
+    }
+   ],
+   "gate": [
+    {
+     "check": "Nothing high or medium open from the outside test",
+     "ok": false
+    },
+    {
+     "check": "Installed fresh and updated on clean Windows, macOS and Linux",
+     "ok": false
+    },
+    {
+     "check": "Owner approved this version",
+     "ok": false
+    }
+   ]
+  }
+ ],
+ "criticalPath": [
+  "Z-03",
+  "Z-04",
+  "Z-07",
+  "Z-06"
+ ],
+ "risks": [
+  {
+   "risk": "Shared folders let people out",
+   "impact": "high",
+   "likelihood": "medium",
+   "mitigation": "The swap test before every release and an outside test before 1.0",
+   "status": "open"
+  },
+  {
+   "risk": "Another ZDM exists",
+   "impact": "medium",
+   "likelihood": "high",
+   "mitigation": "Pick a new name before the first release",
+   "status": "open"
+  },
+  {
+   "risk": "Firefox can't hand a download over cleanly",
+   "impact": "medium",
+   "likelihood": "medium",
+   "mitigation": "Proof first in 0.2.0; right-click menu as the way out",
+   "status": "open"
+  },
+  {
+   "risk": "Signing key lost or leaked",
+   "impact": "high",
+   "likelihood": "low",
+   "mitigation": "Copy in a password manager, secret only in CI",
+   "status": "open"
+  }
+ ],
+ "decisions": [
+  {
+   "id": "D-01",
+   "date": "2026-12-25",
+   "decision": "Three parts: ZDM, ZDM Server, extension. No separate client",
+   "why": "ZDM Server does the same job"
+  },
+  {
+   "id": "D-02",
+   "date": "2026-12-25",
+   "decision": "Every version updates itself, from the first",
+   "why": "A version without it can never be reached again"
+  },
+  {
+   "id": "D-03",
+   "date": "2026-12-25",
+   "decision": "Rust and Iced",
+   "why": "One native program"
+  },
+  {
+   "id": "D-04",
+   "date": "2026-12-25",
+   "decision": "This repository is public; the source can be read, not reused",
+   "why": "The owner's choice"
+  }
+ ],
+ "parked": [
+  {
+   "item": "Video lists from web pages (HLS, DASH)",
+   "why": "Needs its own engine work",
+   "revisit": "after 1.0"
+  },
+  {
+   "item": "Own torrent engine",
+   "why": "Transmission does it on ZerOS",
+   "revisit": "after 1.0"
+  }
+ ],
+ "archive": [],
+ "changelog": [
+  {
+   "date": "2026-12-25",
+   "change": "First roadmap."
+  }
+ ]
+}
