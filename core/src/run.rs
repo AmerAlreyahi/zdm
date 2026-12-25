@@ -129,7 +129,7 @@ async fn drive(shared: Arc<Shared>, id: Id, mut stop: watch::Receiver<bool>) -> 
             Err(fail) => fail,
         };
         tries += 1;
-        if fail.expired() || tries > shared.tuning.retries {
+        if fail.hopeless() || tries > shared.tuning.retries {
             return Err(Stop::Problem(fail.problem()));
         }
         let wait = backoff(&shared, tries, fail.wait());
@@ -431,7 +431,7 @@ impl Worker {
                 self.url = self.origin.clone();
                 continue;
             }
-            if fail.expired() {
+            if fail.hopeless() {
                 return Some(Leave::One(fail.problem()));
             }
             tries += 1;
@@ -470,7 +470,10 @@ impl Worker {
             }
         }
         let response = unless(&mut self.stop, request.send()).await.ok_or(Leave::Stopped)?;
-        let Ok(mut response) = response else { return Ok(Reply::Failed(Fail::Network)) };
+        let mut response = match response {
+            Ok(response) => response,
+            Err(e) => return Ok(Reply::Failed(Fail::unanswered(&e))),
+        };
 
         let changed = validator.as_deref().is_some_and(|v| !link::same_file(v, response.headers()));
         let status = response.status().as_u16();

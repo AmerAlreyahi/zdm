@@ -1,6 +1,7 @@
 //! Talking to a site: the client, what a link says about its file, and what can go wrong.
 use crate::{Problem, names};
 use reqwest::header::{self, HeaderMap, HeaderName};
+use reqwest::redirect::Policy;
 use reqwest::{Response, StatusCode, Url};
 use std::time::{Duration, SystemTime};
 
@@ -14,10 +15,39 @@ pub(crate) fn client(read_timeout: Duration) -> reqwest::Result<reqwest::Client>
         .user_agent(concat!("ZDM/", env!("CARGO_PKG_VERSION")))
         .connect_timeout(Duration::from_secs(20))
         .read_timeout(read_timeout)
+        .redirect(redirects(https))
         // A link can hold a token; don't hand it to the next site.
         .referer(false)
         .build()
 }
+
+fn https(url: &Url) -> bool {
+    url.scheme() == "https"
+}
+
+/// reqwest's own rules (ten hops), except that a protected link never goes on unprotected.
+/// The test of what counts as protected is passed in, as the tests have no TLS site.
+fn redirects(protected: fn(&Url) -> bool) -> Policy {
+    Policy::custom(move |attempt| {
+        let lost = attempt.previous().last().is_some_and(protected) && !protected(attempt.url());
+        if lost { attempt.error(Unprotected) } else { Policy::default().redirect(attempt) }
+    })
+}
+
+const UNPROTECTED: &str =
+    "This link moves from a protected address (https) to an unprotected one (http), so ZDM didn't follow it.";
+
+/// The redirect that was refused.
+#[derive(Debug)]
+struct Unprotected;
+
+impl std::fmt::Display for Unprotected {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(UNPROTECTED)
+    }
+}
+
+impl std::error::Error for Unprotected {}
 
 /// The link if it is one ZDM downloads.
 pub(crate) fn web(url: &str) -> Option<Url> {
@@ -40,11 +70,30 @@ pub(crate) enum Fail {
     /// The answer doesn't match the question.
     BadReply,
     Changed,
+    /// A redirect from https to http.
+    Unprotected,
 }
 
 impl Fail {
     pub fn of(response: &Response) -> Self {
         Self::Status(response.status(), retry_after(response.headers()))
+    }
+
+    /// Why a request got no answer.
+    pub fn unanswered(error: &reqwest::Error) -> Self {
+        let mut cause = std::error::Error::source(error);
+        while let Some(inner) = cause {
+            if inner.is::<Unprotected>() {
+                return Self::Unprotected;
+            }
+            cause = inner.source();
+        }
+        Self::Network
+    }
+
+    /// Trying again can't help.
+    pub fn hopeless(&self) -> bool {
+        self.expired() || matches!(self, Self::Unprotected)
     }
 
     pub fn expired(&self) -> bool {
@@ -63,6 +112,7 @@ impl Fail {
         match self {
             _ if self.expired() => Problem::LinkExpired,
             Self::Changed => Problem::Changed,
+            Self::Unprotected => Problem::Other { message: UNPROTECTED.into() },
             Self::Network => Problem::Unreachable,
             Self::Status(s, _) if s.is_server_error() || s.as_u16() == 429 => Problem::Unreachable,
             Self::Status(..) => Problem::Other { message: "The site refused the download.".into() },
@@ -76,6 +126,7 @@ impl Fail {
         match self {
             _ if self.expired() => "This link no longer works. Get a new one from the site.",
             Self::Network => "The site didn't answer. Check the link and your connection.",
+            Self::Unprotected => UNPROTECTED,
             Self::Status(s, _) if s.as_u16() == 429 || s.as_u16() == 503 => {
                 "The site is busy. Try again in a moment."
             }
@@ -146,7 +197,7 @@ pub(crate) struct Info {
 /// Asks for the first byte, which shows the size and whether the site sends pieces.
 pub(crate) async fn probe(client: &reqwest::Client, url: Url) -> Result<Info, Fail> {
     let request = get(client, url).header(header::RANGE, "bytes=0-0");
-    let response = request.send().await.map_err(|_| Fail::Network)?;
+    let response = request.send().await.map_err(|e| Fail::unanswered(&e))?;
     let headers = response.headers();
     let (size, ranges) = match response.status().as_u16() {
         206 => {
@@ -229,6 +280,50 @@ fn disposition(value: &[u8]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn z04_a_protected_link_is_never_followed_to_an_unprotected_one() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let site = format!("http://{}", listener.local_addr().unwrap());
+        let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen = asked.clone();
+        tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                let mut buffer = [0; 4096];
+                let n = stream.read(&mut buffer).await.unwrap();
+                let request = String::from_utf8_lossy(&buffer[..n]).into_owned();
+                let path = request.split(' ').nth(1).unwrap().to_owned();
+                // /a moves to /b, which moves to /c, and so on.
+                let next = char::from(path.as_bytes()[1] + 1);
+                seen.lock().unwrap().push(path);
+                let answer = format!(
+                    "HTTP/1.1 302 Found\r\nLocation: /{next}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                );
+                stream.write_all(answer.as_bytes()).await.unwrap();
+            }
+        });
+        let follow = async |protected: fn(&Url) -> bool| {
+            let client = reqwest::Client::builder().redirect(redirects(protected)).build().unwrap();
+            asked.lock().unwrap().clear();
+            let error = client.get(format!("{site}/a")).send().await.unwrap_err();
+            (Fail::unanswered(&error), asked.lock().unwrap().len())
+        };
+
+        // Here /a and /b stand for https: the step between them is taken, the one to /c is not.
+        let (fail, requests) = follow(|url| matches!(url.path(), "/a" | "/b")).await;
+        assert!(matches!(fail, Fail::Unprotected), "{fail:?}");
+        assert_eq!(requests, 2);
+        assert!(fail.hopeless(), "asking again can't help");
+        assert_eq!(fail.problem(), Problem::Other { message: UNPROTECTED.into() });
+        // Towards protection is fine, and ten hops are still the most.
+        let (fail, requests) = follow(|url| url.path() != "/a").await;
+        assert!(matches!(fail, Fail::Network), "{fail:?}");
+        assert_eq!(requests, 11);
+
+        assert!(https(&web("https://example.com").unwrap()));
+        assert!(!https(&web("http://example.com").unwrap()));
+    }
 
     #[test]
     fn z04_content_disposition_names() {
