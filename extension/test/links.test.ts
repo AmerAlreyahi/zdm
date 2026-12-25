@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { kindOf, matches, nameOf, tidy } from '../src/links.ts';
+import { kindOf, matches, nameOf, plainName, tidy } from '../src/links.ts';
 
 test('Z-13.7 only web links, once each, named from the address', () => {
   const l = tidy([
@@ -26,4 +26,12 @@ test('Z-13.7 filter takes text or a pattern', () => {
   assert.equal(matches('Press-Notes.pdf', 'notes'), true);
   assert.equal(matches('a+b(1).zip', '(1)'), true);
   assert.equal(matches('x', ''), true);
+});
+
+test('a name is never more than a file name', () => {
+  assert.equal(nameOf('https://a.example/x/..%2F..%2Fetc%2Fpasswd'), 'passwd');
+  assert.equal(nameOf('https://a.example/x/%2e%2e%5cboot.ini'), 'boot.ini');
+  for (const bad of ['%2F', '%00', '..%2F..', '%E2%80%AE']) assert.equal(nameOf(`https://a.example/${bad}`), 'a.example', bad);
+  assert.equal(plainName('C:\\Users\\me\\a.zip'), 'a.zip');
+  assert.equal(plainName('gpj\u202eexe.jpg'), 'gpjexe.jpg');
 });

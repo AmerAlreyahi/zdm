@@ -1,8 +1,6 @@
 import { api, ask, t } from './api.ts';
-import type { DownloadRef } from './protocol.ts';
+import type { Note } from './background.ts';
 import { $, sizeText, translate } from './ui.ts';
-
-interface Note { ok: boolean; name: string; url: string; size?: number; download?: DownloadRef; message?: string }
 
 async function main(): Promise<void> {
   translate();
@@ -17,7 +15,11 @@ async function main(): Promise<void> {
   $('name').textContent = note.ok ? [note.name, size].filter(Boolean).join(', ') : note.message || note.name;
   $('open').hidden = !note.ok;
   // ZDM keeps its copy: the protocol has no way to take it back. Our own downloads are never caught.
-  $('browser').addEventListener('click', () => void api.downloads.download({ url: note.url }).then(() => window.close()));
+  // It must stay as private as it began. Firefox can be told so; Chrome can't, so the way back isn't offered there.
+  const firefox = !api.downloads.onDeterminingFilename;
+  $('browser').hidden = !!note.private && !firefox;
+  const kept = firefox ? { incognito: !!note.private, ...(note.storeId ? { cookieStoreId: note.storeId } : {}) } : {};
+  $('browser').addEventListener('click', () => void api.downloads.download({ url: note.url, ...kept }).then(() => window.close()));
   $('open').addEventListener('click', () => void ask({
     type: 'open', what: 'download', ...(note.download === undefined ? {} : { download: note.download }),
   }).then(() => window.close()));

@@ -12,6 +12,14 @@ export interface Ctx {
 export function isWeb(url: string): boolean {
   try { return /^https?:$/.test(new URL(url).protocol); } catch { return false; }
 }
+/** What a browser would tell `target` about `page`: never the whole address to another site, nothing without https. */
+export function referrerFor(page: string, target: string): string {
+  if (!isWeb(page) || !isWeb(target)) return '';
+  const from = new URL(page);
+  const to = new URL(target);
+  if (from.protocol === 'https:' && to.protocol === 'http:') return '';
+  return from.origin === to.origin ? from.origin + from.pathname + from.search : `${from.origin}/`;
+}
 export const hostOf = (url: string): string => (isWeb(url) ? new URL(url).hostname : '');
 export const isOff = (host: string, off: string[]): boolean => off.some((s) => host === s || host.endsWith(`.${s}`));
 

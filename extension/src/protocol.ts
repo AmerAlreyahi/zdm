@@ -2,6 +2,7 @@
 export const HOST = 'io.github.ameralreyahi.zdm';
 export const WAIT_MS = 5000;
 
+// `name` comes from a site: ZDM makes it safe again before it becomes a path. `page` is for showing only, never sent to a site.
 export type Ask =
   | { type: 'hello'; browser: string; version: string } // version: the extension's
   | { type: 'add'; url: string; name?: string; size?: number; referrer?: string; cookies?: string; userAgent?: string; page?: string }

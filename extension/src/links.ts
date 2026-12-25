@@ -7,8 +7,16 @@ export const MAX_LINKS = 2000;
 
 export function nameOf(url: string): string {
   const u = new URL(url);
-  const last = u.pathname.split('/').filter(Boolean).pop() ?? u.hostname;
-  try { return decodeURIComponent(last); } catch { return last; }
+  let last = u.pathname.split('/').filter(Boolean).pop() ?? '';
+  try { last = decodeURIComponent(last); } catch { /* as it stands */ }
+  return plainName(last) || u.hostname;
+}
+
+/** Only a file name: decoding can bring back slashes, and direction marks can hide the real ending. */
+export function plainName(name: string): string {
+  const last = name.split(/[\\/]/).pop() ?? '';
+  const clean = last.replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').trim();
+  return /^\.*$/.test(clean) ? '' : clean.slice(0, 255);
 }
 
 export function tidy(raw: { url: string }[]): Link[] {

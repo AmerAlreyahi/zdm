@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isOff, isWeb, normalizeSite, PostSeen, shouldCatch, type Item, type Ctx } from '../src/rules.ts';
+import { isOff, isWeb, normalizeSite, PostSeen, shouldCatch, type Item, type Ctx, referrerFor } from '../src/rules.ts';
 
 const now = Date.parse('2026-01-01T12:00:00Z');
 const item = (o: Partial<Item> = {}): Item => ({
@@ -71,4 +71,12 @@ test('Z-13.6 a typed site becomes a host name', () => {
   assert.equal(normalizeSite(' https://Mail.Example.com/inbox?x=1 '), 'mail.example.com');
   assert.equal(normalizeSite('example.com'), 'example.com');
   for (const bad of ['', '  ', 'two words', 'http://', 'file:///etc']) assert.equal(normalizeSite(bad), null, bad);
+});
+
+test('another site only learns where the person came from, not the whole address', () => {
+  const page = 'https://u:p@mail.example/inbox?token=1#x';
+  assert.equal(referrerFor(page, 'https://files.example/a.zip'), 'https://mail.example/');
+  assert.equal(referrerFor(page, 'https://mail.example/a.zip'), 'https://mail.example/inbox?token=1');
+  assert.equal(referrerFor(page, 'http://mail.example/a.zip'), '');
+  assert.equal(referrerFor('about:blank', 'https://a.example/'), '');
 });

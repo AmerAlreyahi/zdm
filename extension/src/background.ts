@@ -1,8 +1,8 @@
 import { api, ask, cookiesFor, loadSettings, t } from './api.ts';
 import { type Deps, finish, takeOver } from './catch.ts';
-import { nameOf } from './links.ts';
+import { nameOf, plainName } from './links.ts';
 import type { Reply } from './protocol.ts';
-import { isWeb, type Item, PostSeen, shouldCatch } from './rules.ts';
+import { isWeb, type Item, PostSeen, referrerFor, shouldCatch } from './rules.ts';
 
 // Firefox's download items also say which cookie jar they used, and have no finalUrl.
 type Download = chrome.downloads.DownloadItem & { cookieStoreId?: string };
@@ -43,7 +43,11 @@ async function canSee(url: string): Promise<boolean> {
   return api.permissions.contains({ origins: [`${protocol}//${hostname}/*`] });
 }
 
-interface Note { ok: boolean; name: string; url: string; size?: number; download?: number | string; message?: string }
+export interface Note {
+  ok: boolean; name: string; url: string; size?: number; download?: number | string; message?: string;
+  /** Where it began, so that "Use the browser" stays there. */
+  private?: boolean; storeId?: string;
+}
 /** The small window that says what happened, with the way back to the browser. */
 async function tell(note: Note): Promise<void> {
   const k = `note:${crypto.randomUUID()}`;
@@ -51,9 +55,9 @@ async function tell(note: Note): Promise<void> {
   await api.windows.create({ url: `caught.html?k=${k}`, type: 'popup', width: 540, height: 180 });
 }
 
-function noteFor(reply: Reply, url: string, name: string, size?: number): Note {
+function noteFor(reply: Reply, url: string, name: string, from: { private: boolean; storeId?: string }, size?: number): Note {
   return {
-    ok: reply.ok, url, name,
+    ok: reply.ok, url, name, ...from,
     ...(size ? { size } : {}),
     ...(reply.ok ? (reply.download === undefined ? {} : { download: reply.download }) : { message: reply.message }),
   };
@@ -84,17 +88,17 @@ async function consider(item: Download): Promise<void> {
   const url = item.finalUrl || item.url;
   if (!(await canSee(item.url)) || !(await canSee(url))) return;
 
-  const name = item.filename.split(/[\\/]/).pop() || nameOf(url);
+  const name = plainName(item.filename) || nameOf(url);
+  const from = { private: item.incognito, ...(item.cookieStoreId ? { storeId: item.cookieStoreId } : {}) };
   const size = item.totalBytes > 0 ? item.totalBytes : undefined;
   const reply = await takeOver(item.id, {
     ...journal,
     ask: () => add(url, {
-      name, private: item.incognito, referrer: item.referrer,
+      name, ...from, referrer: item.referrer,
       ...(size ? { size } : {}),
-      ...(item.cookieStoreId ? { storeId: item.cookieStoreId } : {}),
     }),
   });
-  if (reply?.ok) await tell(noteFor(reply, url, name, size));
+  if (reply?.ok) await tell(noteFor(reply, url, name, from, size));
 }
 
 if (api.downloads.onDeterminingFilename) {
@@ -129,9 +133,8 @@ api.contextMenus.onClicked.addListener((info, tab) => {
   const url = info.linkUrl ?? info.srcUrl ?? '';
   if (!isWeb(url)) return;
   const storeId = (tab as { cookieStoreId?: string } | undefined)?.cookieStoreId;
-  void add(url, {
-    private: tab?.incognito ?? false,
-    ...(info.pageUrl ? { referrer: info.pageUrl, page: info.pageUrl } : {}),
-    ...(storeId ? { storeId } : {}),
-  }).then((reply) => tell(noteFor(reply, url, nameOf(url))));
+  const from = { private: tab?.incognito ?? false, ...(storeId ? { storeId } : {}) };
+  const page = info.pageUrl ?? '';
+  void add(url, { ...from, referrer: referrerFor(page, url), page })
+    .then((reply) => tell(noteFor(reply, url, nameOf(url), from)));
 });
