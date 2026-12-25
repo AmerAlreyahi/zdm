@@ -51,25 +51,27 @@ impl Default for Tuning {
     }
 }
 
-/// Smoothed bytes per second of a counter that grows.
+/// Bytes per second of a counter that grows, over the last few seconds.
 #[derive(Default)]
 pub(crate) struct Meter {
     last: u64,
-    speed: f64,
+    /// Bytes and seconds, of which the older ones count less and less. Both begin at nothing, so the first readings
+    /// are neither too low nor, when the first bytes come in one lump, much too high for long.
+    bytes: f64,
+    seconds: f64,
 }
 
 impl Meter {
     pub fn new(done: u64) -> Self {
-        Self { last: done, speed: 0.0 }
+        Self { last: done, ..Self::default() }
     }
 
     fn tick(&mut self, done: u64, seconds: f64) -> u64 {
-        let now = done.saturating_sub(self.last) as f64 / seconds;
+        let keep = (-seconds / SMOOTH).exp();
+        self.bytes = self.bytes * keep + done.saturating_sub(self.last) as f64;
+        self.seconds = self.seconds * keep + seconds;
         self.last = done;
-        // The first reading is taken as it is, so the figure doesn't creep up from nothing.
-        let weight = if self.speed == 0.0 { 1.0 } else { (seconds / SMOOTH).min(1.0) };
-        self.speed += (now - self.speed) * weight;
-        self.speed as u64
+        (self.bytes / self.seconds) as u64
     }
 }
 
@@ -729,5 +731,29 @@ fn measure(list: &mut List, passed: Duration) {
             }
             part.speed = job.part_meters[i].tick(part.done, seconds);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Meter;
+
+    #[test]
+    fn z04_the_speed_is_right_soon_and_calm() {
+        // 1 MB a second, that comes in lumps of half a MB, and the first one at once.
+        let mut meter = Meter::new(0);
+        let mut done = 0;
+        for tick in 0..50 {
+            if tick % 5 < 1 || tick % 5 == 2 {
+                done += 500_000;
+            }
+            let speed = meter.tick(done, 0.2);
+            if tick >= 14 {
+                assert!((880_000..=1_150_000).contains(&speed), "{speed} at {tick}");
+            }
+        }
+        // Nothing comes any more: it falls, and is almost gone after ten seconds.
+        let after = (0..50).map(|_| meter.tick(done, 0.2)).last().unwrap();
+        assert!(after < 50_000, "{after}");
     }
 }

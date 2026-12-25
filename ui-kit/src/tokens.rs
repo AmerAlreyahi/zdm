@@ -140,6 +140,10 @@ pub mod dim {
     pub const ITEM: f32 = 52.0;
     /// The names on the left of the settings.
     pub const SECTION: f32 = 226.0;
+    /// A slider in the settings, the number beside it, and a field for a number.
+    pub const SETTING: f32 = 210.0;
+    pub const NUMBER: f32 = 22.0;
+    pub const SHORT_FIELD: f32 = 100.0;
     /// Name of a line in the details.
     pub const LABEL: f32 = 92.0;
     /// Icons: in a control, beside words, in a row, of the summary, of a page.

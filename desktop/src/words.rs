@@ -122,6 +122,22 @@ pub fn move_to(queue: &str) -> String {
 pub fn downloads(count: usize) -> String {
     if count == 1 { "1 download".into() } else { format!("{count} downloads") }
 }
+// Settings
+pub const APPEARANCE: &str = "Appearance";
+pub const DOWNLOADS_SUB: &str = "What a new download starts with.";
+pub const SPEED_TITLE: &str = "Speed";
+pub const SAVING: &str = "Saving";
+pub const CONNECTIONS_EACH: &str = "Connections for each link";
+pub const CONNECTIONS_SUB: &str = "ZDM uses fewer when a site allows fewer.";
+pub const AT_ONCE_ALL: &str = "Downloads at the same time";
+pub const AT_ONCE_SUB: &str = "The others wait for their turn.";
+pub const SPEED_LIMIT: &str = "Speed limit";
+pub const LIMIT_SUB: &str = "For everything together. Empty for none.";
+pub const LIMIT_BAD: &str = "Write a number, such as 2.5.";
+pub const NO_LIMIT_HINT: &str = "None";
+pub const CHOOSE: &str = "Choose";
+pub const SORT: &str = "Sort into categories";
+pub const SORT_SUB: &str = "Programs, Archives, Video and so on, each in a folder of its own.";
 // Updates
 pub const UPDATES: &str = "Updates";
 pub const RESTART_NOW: &str = "Restart now";
