@@ -136,12 +136,17 @@ async fn drive(shared: Arc<Shared>, id: Id, mut stop: watch::Receiver<bool>) -> 
     };
 
     let part = part_path(&path);
-    let file = open_part(&part).map_err(|e| Stop::Problem(disk(&e, 0)))?;
-    let length = file.metadata().map_err(|e| Stop::Problem(disk(&e, 0)))?.len();
+    let opening = part.clone();
+    let (file, length) = on_disk(move || {
+        let file = open_part(&opening)?;
+        let length = file.metadata()?.len();
+        Ok((file, length))
+    })
+    .await?;
     let file = Arc::new(file);
 
     // Decide what of the earlier work still counts.
-    let (connections, remaining) = {
+    let (connections, remaining, fresh) = {
         let mut list = shared.list();
         let job = list.job(id).ok_or(Stop::Cancelled)?;
         if job.rec.d.state != State::Running {
@@ -164,7 +169,6 @@ async fn drive(shared: Arc<Shared>, id: Id, mut stop: watch::Receiver<bool>) -> 
             job.restart();
             let connections = if info.ranges { job.rec.connections } else { 1 };
             job.rec.d.parts = parts::plan(info.size, connections);
-            file.set_len(0).map_err(|e| Stop::Problem(disk(&e, 0)))?;
         }
         job.meter = Meter::new(job.rec.d.done);
         job.rec.d.size = info.size;
@@ -177,8 +181,12 @@ async fn drive(shared: Arc<Shared>, id: Id, mut stop: watch::Receiver<bool>) -> 
             run.counted = Instant::now();
         }
         list.dirty = true;
-        (connections, remaining)
+        (connections, remaining, !usable)
     };
+    if fresh {
+        let emptied = file.clone();
+        on_disk(move || emptied.set_len(0)).await?;
+    }
     let folder = Path::new(&path).parent().unwrap_or(Path::new("."));
     check_space(&shared, folder, remaining)?;
 
@@ -245,6 +253,14 @@ async fn drive(shared: Arc<Shared>, id: Id, mut stop: watch::Receiver<bool>) -> 
         });
     }
     finish(shared, id, file, size).await
+}
+
+/// Disk work, away from the async threads.
+async fn on_disk<T: Send + 'static>(
+    work: impl FnOnce() -> io::Result<T> + Send + 'static,
+) -> Result<T, Stop> {
+    let done = tokio::task::spawn_blocking(work).await.map_err(|_| Stop::Cancelled)?;
+    done.map_err(|e| Stop::Problem(disk(&e, 0)))
 }
 
 fn check_space(shared: &Shared, folder: &Path, remaining: Option<u64>) -> Result<(), Stop> {
@@ -355,43 +371,7 @@ async fn finish(shared: Arc<Shared>, id: Id, file: Arc<fs::File>, size: u64) -> 
         Err(_) => return Err(Stop::Cancelled),
     }
 
-    // Under the lock, so that removing or renaming can't happen halfway.
-    let renamed = tokio::task::spawn_blocking(move || {
-        let mut list = shared.list();
-        let taken: Vec<String> =
-            list.jobs.iter().filter(|j| j.rec.d.id != id).map(|j| j.rec.d.path.to_lowercase()).collect();
-        // Removed meanwhile: the name was never taken, so it must not count as finished.
-        let Some(job) = list.job(id) else { return Ok(false) };
-        if !still_named(&part, &written) {
-            // What is here now isn't what was downloaded; a next try starts over.
-            job.restart();
-            let message = "The unfinished file was moved or replaced, so ZDM didn't use it.";
-            return Err(io::Error::other(message));
-        }
-        let mut target = PathBuf::from(&job.rec.d.path);
-        loop {
-            // create_new takes the name only if nobody has it: nothing is ever overwritten.
-            match fs::File::create_new(&target) {
-                Ok(_) => break,
-                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-                    let folder = target.parent().unwrap_or(Path::new(".")).to_owned();
-                    let name = names::unique(&folder, &names::safe(&job.rec.d.name), |p| {
-                        taken.contains(&p.to_string_lossy().to_lowercase())
-                    });
-                    target = folder.join(name);
-                }
-                Err(e) => return Err(e),
-            }
-        }
-        if let Err(e) = fs::rename(&part, &target) {
-            let _ = fs::remove_file(&target);
-            return Err(e);
-        }
-        job.rec.d.name = target.file_name().unwrap_or_default().to_string_lossy().into_owned();
-        job.rec.d.path = target.to_string_lossy().into_owned();
-        Ok(true)
-    })
-    .await;
+    let renamed = tokio::task::spawn_blocking(move || rename(&shared, id, &part, &written)).await;
     match renamed {
         Ok(Ok(true)) => Ok(()),
         // Our own words, not the system's.
@@ -399,6 +379,46 @@ async fn finish(shared: Arc<Shared>, id: Id, file: Arc<fs::File>, size: u64) -> 
         Ok(Err(e)) => Err(Stop::Problem(disk(&e, 0))),
         Ok(Ok(false)) | Err(_) => Err(Stop::Cancelled),
     }
+}
+
+/// Gives the part file its real name. The list isn't held while the disk works; removing the download
+/// meanwhile only marks it, and the run deletes what was made as it ends. False if already removed.
+fn rename(shared: &Shared, id: Id, part: &Path, written: &fs::File) -> io::Result<bool> {
+    let Some((path, name)) = with(shared, id, |job| (job.rec.d.path.clone(), job.rec.d.name.clone())) else {
+        return Ok(false);
+    };
+    if !still_named(part, written) {
+        // What is here now isn't what was downloaded; a next try starts over.
+        with(shared, id, Job::restart);
+        return Err(io::Error::other("The unfinished file was moved or replaced, so ZDM didn't use it."));
+    }
+    let mut target = PathBuf::from(path);
+    (shared.tuning.before_create)(&target);
+    let mut held = Vec::new();
+    let made = loop {
+        // create_new takes the name only if nobody has it: nothing is ever overwritten.
+        match fs::File::create_new(&target) {
+            Ok(_) => break fs::rename(part, &target).inspect_err(|_| drop(fs::remove_file(&target))),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                let folder = target.parent().unwrap_or(Path::new(".")).to_owned();
+                let name = names::unique(&folder, &names::safe(&name), |p| !shared.reserve(p));
+                target = folder.join(name);
+                held.push(engine::key(&target));
+            }
+            Err(e) => break Err(e),
+        }
+    };
+    let mut list = shared.list();
+    for key in held {
+        list.reserved.remove(&key);
+    }
+    made?;
+    // Removed or not: the run's end needs to know where the file went.
+    if let Some(job) = list.jobs.iter_mut().find(|j| j.rec.d.id == id) {
+        job.rec.d.name = target.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        job.rec.d.path = target.to_string_lossy().into_owned();
+    }
+    Ok(true)
 }
 
 /// One connection.

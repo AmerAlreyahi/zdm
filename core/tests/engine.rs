@@ -4,8 +4,9 @@ mod server;
 use server::Server;
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use zdm_core::{Download, Engine, Id, New, Problem, Settings, State, Tuning};
 
@@ -570,5 +571,85 @@ async fn z04_a_swapped_part_file_is_neither_written_nor_taken() {
         assert!(matches!(d.problem, Some(Problem::Other { .. })), "link: {link}, {:?}", d.problem);
         assert!(Path::new(&path).symlink_metadata().is_err(), "took the other file's place");
         engine.close().await;
+    }
+}
+
+/// Stalls the engine's file making until released, and says when it got there.
+fn stalling(when: impl Fn(&Path) -> bool + Send + Sync + 'static) -> (Tuning, Receiver<()>, Sender<()>) {
+    let (arrived, arrivals) = channel();
+    let (release, released) = channel::<()>();
+    let released = Mutex::new(released);
+    let before_create = Arc::new(move |path: &Path| {
+        if when(path) {
+            arrived.send(()).unwrap();
+            // Ends when told to, or when the test drops the sender.
+            let _ = released.lock().unwrap().recv_timeout(Duration::from_secs(20));
+        }
+    });
+    (Tuning { before_create, ..quick() }, arrivals, release)
+}
+
+/// `list()` as the window calls it, from its own thread: it must not wait for the disk.
+#[track_caller]
+fn list_at_once(engine: &Arc<Engine>) -> Vec<Download> {
+    let (engine, (send, got)) = (engine.clone(), channel());
+    std::thread::spawn(move || send.send(engine.list()));
+    got.recv_timeout(Duration::from_secs(5)).expect("list() waited for a slow folder")
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn z04_a_slow_folder_doesnt_stop_the_list_and_names_stay_apart() {
+    let (temp, server) = (Temp::new(), Server::start(1000).await);
+    let (tuning, arrivals, release) = stalling(|_| true);
+    let engine = Engine::open_with(&temp.0, tuning).unwrap();
+    let later = Some(i64::MAX);
+    let add = || {
+        let (engine, new) = (engine.clone(), New { start_at: later, ..new(&temp, server.url(), 1) });
+        tokio::spawn(async move { engine.add(new).await })
+    };
+    let (one, two) = (add(), add());
+    // Both are now between choosing a name and making the file.
+    for _ in 0..2 {
+        arrivals.recv_timeout(Duration::from_secs(5)).expect("the other add waited for this one");
+    }
+    assert!(list_at_once(&engine).is_empty());
+    release.send(()).unwrap();
+    release.send(()).unwrap();
+    one.await.unwrap().unwrap();
+    two.await.unwrap().unwrap();
+    let mut names: Vec<String> = engine.list().into_iter().map(|d| d.name).collect();
+    names.sort();
+    assert_eq!(names, ["big file (2).bin", "big file.bin"]);
+    engine.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn z04_a_slow_rename_doesnt_stop_the_list_and_remove_waits_for_it() {
+    for delete_file in [false, true] {
+        let (temp, server) = (Temp::new(), Server::start(MIB).await);
+        // Only the finished file's name, not the part file made by `add`.
+        let made = Arc::new(AtomicU64::new(0));
+        let (tuning, arrivals, release) = stalling(move |_| made.fetch_add(1, Ordering::Relaxed) == 1);
+        let engine = Engine::open_with(&temp.0, tuning).unwrap();
+        let id = engine.add(new(&temp, server.url(), 1)).await.unwrap();
+        arrivals.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(list_at_once(&engine).len(), 1);
+        // A second download of the same name can't take it meanwhile.
+        let paused = New { start_at: Some(i64::MAX), ..new(&temp, server.url(), 1) };
+        let other = engine.add(paused).await.unwrap();
+        assert_eq!(get(&engine, other).name, "big file (2).bin");
+        engine.remove(id, delete_file);
+        engine.remove(other, false);
+        assert!(list_at_once(&engine).is_empty());
+        release.send(()).unwrap();
+        engine.close().await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        // It was as good as finished: whole or gone, never half.
+        let left: Vec<Vec<u8>> = std::fs::read_dir(temp.files())
+            .unwrap()
+            .map(|e| std::fs::read(e.unwrap().path()).unwrap())
+            .collect();
+        assert_eq!(left.len(), usize::from(!delete_file));
+        assert!(left.iter().all(|got| *got == *server.file()));
     }
 }

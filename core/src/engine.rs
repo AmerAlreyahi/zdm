@@ -30,6 +30,9 @@ pub struct Tuning {
     pub retries: u32,
     pub read_timeout: Duration,
     pub free_space: FreeSpace,
+    /// Called just before a file is made in a download's folder; the tests stall here, as a slow
+    /// network folder would.
+    pub before_create: Arc<dyn Fn(&Path) + Send + Sync>,
 }
 
 impl Default for Tuning {
@@ -39,6 +42,7 @@ impl Default for Tuning {
             retries: 8,
             read_timeout: Duration::from_secs(30),
             free_space: Arc::new(|folder| fs4::available_space(folder)),
+            before_create: Arc::new(|_| {}),
         }
     }
 }
@@ -132,6 +136,11 @@ impl Job {
     }
 }
 
+/// A path as `reserved` keeps it.
+pub(crate) fn key(path: &Path) -> String {
+    path.to_string_lossy().to_lowercase()
+}
+
 pub(crate) fn part_path(path: &str) -> PathBuf {
     PathBuf::from(format!("{path}{PART_SUFFIX}"))
 }
@@ -154,6 +163,8 @@ pub(crate) fn delete(runtime: &Handle, path: String, finished: bool, delete_file
 
 pub(crate) struct List {
     pub jobs: Vec<Job>,
+    /// Paths (lower case) a file is being made at, so the disk can be waited for without the lock.
+    pub reserved: HashSet<String>,
     settings: Settings,
     next_id: u64,
     pub dirty: bool,
@@ -186,6 +197,14 @@ impl Shared {
     pub fn list(&self) -> MutexGuard<'_, List> {
         // A panic elsewhere must not take the whole list with it.
         self.list.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Holds `path` if no download has it or is making it. Freed by taking it from `reserved`.
+    pub fn reserve(&self, path: &Path) -> bool {
+        // Windows and macOS don't tell capitals apart.
+        let key = key(path);
+        let mut list = self.list();
+        !list.jobs.iter().any(|j| j.rec.d.path.to_lowercase() == key) && list.reserved.insert(key)
     }
 
     async fn save(self: &Arc<Self>) {
@@ -245,6 +264,7 @@ impl Engine {
             limit: Limiter::new(settings.down_limit),
             list: Mutex::new(List {
                 jobs,
+                reserved: HashSet::new(),
                 settings,
                 next_id,
                 dirty: false,
@@ -309,12 +329,17 @@ impl Engine {
             }
             let unusable = |_| Error::new("The file can't be saved in that folder.");
             fs::create_dir_all(&folder).map_err(unusable)?;
+            // The disk may be slow: only the name is held while waiting for it, never the list,
+            // which the window reads as it draws.
+            let name = names::unique(&folder, &name, |p| !shared.reserve(p));
+            let target = folder.join(&name);
+            (shared.tuning.before_create)(&target);
+            let path = target.to_string_lossy().into_owned();
+            // Holds the name on disk from now on.
+            let made = fs::File::create_new(part_path(&path));
             let mut list = shared.list();
-            let taken: HashSet<String> = list.jobs.iter().map(|j| j.rec.d.path.to_lowercase()).collect();
-            let name = names::unique(&folder, &name, |p| taken.contains(&p.to_string_lossy().to_lowercase()));
-            let path = folder.join(&name).to_string_lossy().into_owned();
-            // Holds the name from now on.
-            fs::File::create_new(part_path(&path)).map_err(unusable)?;
+            list.reserved.remove(&key(&target));
+            made.map_err(unusable)?;
             let id = Id(list.next_id);
             list.next_id += 1;
             let d = Download {
