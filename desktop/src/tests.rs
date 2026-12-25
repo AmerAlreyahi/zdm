@@ -312,7 +312,10 @@ fn writing_a_folder_goes_on_when_the_site_answers() {
     let mut s = stage();
     s.click("Add a link");
     s.tell(Message::Dialog(s.app.dialog_number, Ask::Link("https://example.com/a.iso".into())));
-    s.click("C:/Users/me/Downloads/Programs");
+    let Some(Dialog::Add(add)) = &s.app.dialog else { panic!() };
+    // Windows joins it with a backslash.
+    let folder = add.folder.clone();
+    s.click(&folder);
     s.write("X");
     let number = s.app.dialog_number;
     s.tell(Message::Dialog(number, Ask::Answered(1, Err("No answer.".into()))));

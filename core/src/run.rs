@@ -455,10 +455,13 @@ fn move_over(shared: &Shared, id: Id, part: &Path, written: Arc<fs::File>, targe
         with(shared, id, Job::restart);
         return Err(io::Error::other("The unfinished file was moved or replaced, so ZDM didn't use it."));
     }
-    with(shared, id, |job| {
+    // Also when it was removed meanwhile, which `with` would skip: a handle left open stops the rename on Windows.
+    if let Some(job) = shared.list().jobs.iter_mut().find(|j| j.rec.d.id == id) {
         job.count_time();
-        job.run.as_mut().map(|run| run.file = None)
-    });
+        if let Some(run) = &mut job.run {
+            run.file = None;
+        }
+    }
     // Windows refuses to rename a file held without delete sharing, so it is closed here and no
     // earlier: only the rename itself happens while its name is free to be swapped.
     drop(written);
