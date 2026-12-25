@@ -3,6 +3,7 @@
 mod app;
 mod choose;
 mod dialogs;
+mod door;
 mod engine;
 mod format;
 mod kinds;
@@ -21,12 +22,13 @@ mod summary;
 mod system;
 #[cfg(test)]
 mod tests;
+mod tray;
 mod view;
 mod words;
 
 use app::{App, Message};
-use iced::{Size, Task, Theme, theme, window};
-use zdm_ui_kit::{FONTS, SANS, dim};
+use iced::{Subscription, Task, Theme, theme};
+use zdm_ui_kit::{FONTS, SANS};
 
 /// Iced's own colours are only seen where the kit has no say, such as the ground of the window.
 fn base(app: &App) -> Theme {
@@ -44,8 +46,25 @@ fn base(app: &App) -> Theme {
 
 fn boot() -> (App, Task<Message>) {
     // Runs inside of tokio, which the engine needs.
-    let app = App::new(engine::open(), prefs::folder().map(|f| f.join("window.json")));
-    (app, iced::system::theme().map(Message::System))
+    let mut app = App::new(engine::open(), prefs::folder().map(|f| f.join("window.json")));
+    let alone = app.broken.is_none();
+    let tasks = [
+        app.show(),
+        iced::system::theme().map(Message::System),
+        if alone { Task::done(Message::OpenTray) } else { Task::none() },
+    ];
+    (app, Task::batch(tasks))
+}
+
+fn view(app: &App, _: iced::window::Id) -> iced::Element<'_, Message> {
+    view::view(app)
+}
+
+fn subscription(app: &App) -> Subscription<Message> {
+    if app.broken.is_some() {
+        return app.subscription();
+    }
+    Subscription::batch([app.subscription(), tray::presses(), door::guests()])
 }
 
 /// Read by iced: who draws the window.
@@ -78,6 +97,9 @@ fn only_real_cards_count() {
 }
 
 fn main() -> iced::Result {
+    if door::show_the_open_one() {
+        return Ok(());
+    }
     if draws_better_alone()
         && let Ok(program) = std::env::current_exe()
         && std::process::Command::new(program)
@@ -90,18 +112,10 @@ fn main() -> iced::Result {
     }
     let mut settings = iced::Settings { default_font: SANS, ..iced::Settings::default() };
     settings.fonts.extend(FONTS.map(Into::into));
-    let window = window::Settings {
-        size: Size::new(dim::WINDOW.0, dim::WINDOW.1),
-        min_size: Some(Size::new(dim::LEAST_WINDOW.0, dim::LEAST_WINDOW.1)),
-        decorations: false,
-        exit_on_close_request: false,
-        ..window::Settings::default()
-    };
-    iced::application(boot, App::update, view::view)
-        .title(words::FULL_NAME)
-        .theme(base)
-        .subscription(App::subscription)
+    iced::daemon(boot, App::update, view)
+        .title(|_: &App, _| words::FULL_NAME.into())
+        .theme(|app: &App, _| base(app))
+        .subscription(subscription)
         .settings(settings)
-        .window(window)
         .run()
 }

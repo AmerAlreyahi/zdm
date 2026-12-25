@@ -26,5 +26,6 @@ If the site doesn't answer you can add the link anyway; ZDM tries again several 
 - While a file is on its way it is called `name.zdmpart`. It gets its real name only when it is whole.
 - A file with the same name is never overwritten: the new one becomes `name (2)`.
 - **Can resume: No** means the site only sends whole files. A pause then starts over.
-- Closing the window stops the downloads for now. They go on when you open ZDM again.
+- Closing the window leaves ZDM beside the clock, and downloads go on. **Quit ZDM** in the menu of that icon ends it; downloads go on at the
+  next start. On a desktop without such icons, closing the window ends ZDM.
 - Removing a finished download from the list keeps the file, unless you say otherwise. Removing an unfinished one deletes its data.

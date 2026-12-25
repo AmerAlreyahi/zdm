@@ -109,3 +109,22 @@ impl Default for Settings {
         Self { folder: String::new(), connections: 8, at_once: 3, down_limit: 0 }
     }
 }
+
+/// What other programs of ZDM may ask the one that is running.
+pub mod door {
+    use serde::{Deserialize, Serialize};
+
+    #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(rename_all = "kebab-case", tag = "type")]
+    pub enum Ask {
+        /// Show the window.
+        Open,
+    }
+
+    #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(rename_all = "kebab-case", tag = "type")]
+    pub enum Answer {
+        Ok,
+        No,
+    }
+}

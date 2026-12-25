@@ -15,7 +15,7 @@ use crate::dialogs::{self, Dialog};
 use crate::engine::Engine;
 use crate::kinds::{Category, link};
 use crate::prefs::{Dock, Mode, Prefs};
-use crate::{format, prefs, system, view, words};
+use crate::{format, prefs, system, tray, view, words};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
@@ -68,8 +68,16 @@ pub enum Message {
     Edge(Direction),
     Minimise,
     Maximise,
+    /// The window goes. ZDM stays beside the clock, if it can.
     Close,
+    Quit,
     Closed,
+    Show,
+    ShowPage(Page),
+    AddCopied,
+    /// Put the icon beside the clock, and whether that worked.
+    OpenTray,
+    Tray(bool),
     /// Which of Ctrl, Shift and the others are held.
     Held(Modifiers),
     Key(Stroke),
@@ -191,8 +199,21 @@ pub struct App {
     window: Option<window::Id>,
     held: Modifiers,
     closing: bool,
+    /// There is an icon beside the clock to come back from.
+    tray: bool,
     /// A fixed moment for pictures.
     pub fixed_now: Option<i64>,
+}
+
+fn window_settings() -> window::Settings {
+    window::Settings {
+        size: Size::new(dim::WINDOW.0, dim::WINDOW.1),
+        min_size: Some(Size::new(dim::LEAST_WINDOW.0, dim::LEAST_WINDOW.1)),
+        decorations: false,
+        exit_on_close_request: false,
+        icon: tray::window_icon(),
+        ..window::Settings::default()
+    }
 }
 
 fn ui_of(prefs: &Prefs, dark: bool) -> Ui {
@@ -238,6 +259,7 @@ impl App {
             window: None,
             held: Modifiers::empty(),
             closing: false,
+            tray: false,
             fixed_now: None,
         };
         app.chosen.step(true, &app.shown_ids());
@@ -373,6 +395,37 @@ impl App {
         self.ui = ui_of(&self.prefs, self.dark);
     }
 
+    /// Opens the window, or brings the open one to the front.
+    pub fn show(&mut self) -> Task<Message> {
+        if self.closing {
+            return Task::none();
+        }
+        if let Some(id) = self.window {
+            return Task::batch([window::minimize(id, false), window::gain_focus(id)]);
+        }
+        let (id, open) = window::open(window_settings());
+        self.window = Some(id);
+        open.discard()
+    }
+
+    #[cfg(test)]
+    pub fn has_window(&self) -> bool {
+        self.window.is_some()
+    }
+
+    fn tell_tray(&self) {
+        if self.tray {
+            let running = self.count(Filter::Running);
+            tray::say(match running {
+                0 => words::FULL_NAME.into(),
+                _ => words::tray(
+                    running,
+                    &format::speed_line(format::total(self.list.iter().map(|d| d.speed))),
+                ),
+            });
+        }
+    }
+
     fn on_window(&self, act: impl FnOnce(window::Id) -> Task<Message>) -> Task<Message> {
         self.window.map_or_else(Task::none, act)
     }
@@ -398,6 +451,7 @@ impl App {
                 if self.list.iter().any(Self::runs) {
                     self.history.note(&self.list);
                 }
+                self.tell_tray();
             }
             Message::Opened(id) => {
                 self.window = Some(id);
@@ -413,8 +467,23 @@ impl App {
             Message::Edge(to) => return self.on_window(|id| window::drag_resize(id, to)),
             Message::Minimise => return self.on_window(|id| window::minimize(id, true)),
             Message::Maximise => return self.on_window(window::toggle_maximize),
-            Message::Close if self.closing => {}
-            Message::Close => {
+            Message::Close if self.tray && !self.closing => {
+                self.dialog = None;
+                return self.window.take().map_or_else(Task::none, window::close);
+            }
+            Message::OpenTray => return tray::open(),
+            Message::Tray(there) => {
+                self.tray = there;
+                self.tell_tray();
+            }
+            Message::Show => return self.show(),
+            Message::ShowPage(page) => {
+                self.page = page;
+                return self.show();
+            }
+            Message::AddCopied => return self.show().chain(iced::clipboard::read().map(Message::Pasted)),
+            Message::Close | Message::Quit if self.closing => {}
+            Message::Close | Message::Quit => {
                 self.closing = true;
                 // Gone from the screen at once. The engine gets a moment to write down where it was.
                 let hide = self.on_window(|id| window::set_mode(id, window::Mode::Hidden));

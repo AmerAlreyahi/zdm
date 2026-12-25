@@ -67,6 +67,13 @@ pub const REMOVE: &str = "Remove";
 pub const CANCEL: &str = "Cancel";
 pub const DOWNLOAD: &str = "Download";
 pub const OPEN: &str = "Open";
+// Beside the clock
+pub const OPEN_ZDM: &str = "Open ZDM";
+pub const ADD_COPIED: &str = "Add the copied link";
+pub const QUIT: &str = "Quit ZDM";
+pub fn tray(running: usize, speed: &str) -> String {
+    format!("ZDM, {running} running, {speed}")
+}
 pub const SHOW_FOLDER: &str = "Show folder";
 pub const OPEN_FOLDER: &str = "Open the folder";
 pub const COPY: &str = "Copy";

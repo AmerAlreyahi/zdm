@@ -495,3 +495,18 @@ fn when_everything_has_finished_it_says_so() {
     s.click(words::SHOW_FINISHED);
     assert!(s.find(words::ALL_HERE).is_none() && !s.app.shown().is_empty());
 }
+
+#[test]
+fn closing_leaves_it_beside_the_clock() {
+    let mut s = stage();
+    s.tell(Message::Tray(true));
+    s.asked.clear();
+    s.tell(Message::Close);
+    assert!(!s.app.has_window() && !s.asked.join(" ").contains("Exit"), "{:?}", s.asked);
+    // Downloads are still looked after, and the window can come back.
+    s.tell(Message::Tick);
+    s.tell(Message::Show);
+    assert!(s.app.has_window());
+    s.tell(Message::Quit);
+    assert!(s.asked.join(" ").contains("Exit"), "{:?}", s.asked);
+}

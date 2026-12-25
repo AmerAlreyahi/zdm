@@ -8,5 +8,6 @@ Newest first. Versions follow [semver](https://semver.org).
 - Checks the SHA-256, the free space and whether the file changed on the site. Never overwrites a file.
 - One speed limit for everything, and a number of downloads at once.
 - The window: Downloads page with search and filters, summary on the side or at the bottom, a page for each download, 18 themes.
+- An icon beside the clock: downloads go on when the window is closed. A second start shows the open window.
 - Signed updates: ZDM only installs what was signed with our key.
 - The browser extension for Chrome, Edge and Firefox, waiting for its bridge to the app.
