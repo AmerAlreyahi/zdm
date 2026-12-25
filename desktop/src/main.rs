@@ -51,15 +51,30 @@ fn boot() -> (App, Task<Message>) {
 /// Read by iced: who draws the window.
 const DRAWING: &str = "ICED_BACKEND";
 
-/// Without a real graphics card the system may imitate one. That needs four times the memory and leaves old lines
-/// on the screen, so ZDM then draws by itself. The choice can only be passed to a new process.
+/// Without a real graphics card the system may imitate one. That needs four times the memory, and the driver of a
+/// virtual machine left old lines on the screen, so ZDM then draws by itself. The choice can only be passed to a new
+/// process.
 fn draws_better_alone() -> bool {
-    use wgpu::{Backends, DeviceType, Instance, InstanceDescriptor};
+    use wgpu::{Backends, Instance, InstanceDescriptor};
     if cfg!(target_os = "macos") || std::env::var_os(DRAWING).is_some() {
         return false;
     }
     let found = Instance::new(&InstanceDescriptor::default()).enumerate_adapters(Backends::all());
-    found.iter().all(|a| a.get_info().device_type == DeviceType::Cpu)
+    found.iter().map(|a| a.get_info()).all(|card| imitated(card.device_type, card.vendor))
+}
+
+fn imitated(kind: wgpu::DeviceType, maker: u32) -> bool {
+    // Virtual cards may call themselves real ones: Microsoft, VMware, VirtualBox, Red Hat (two numbers), Parallels.
+    const VIRTUAL: [u32; 6] = [0x1414, 0x15ad, 0x80ee, 0x1af4, 0x1b36, 0x1ab8];
+    matches!(kind, wgpu::DeviceType::Cpu | wgpu::DeviceType::VirtualGpu) || VIRTUAL.contains(&maker)
+}
+
+#[test]
+fn only_real_cards_count() {
+    use wgpu::DeviceType::{Cpu, DiscreteGpu, IntegratedGpu, Other};
+    let (nvidia, intel, vmware) = (0x10de, 0x8086, 0x15ad);
+    assert!(imitated(Cpu, intel) && imitated(DiscreteGpu, vmware));
+    assert!(!imitated(DiscreteGpu, nvidia) && !imitated(IntegratedGpu, intel) && !imitated(Other, nvidia));
 }
 
 fn main() -> iced::Result {
