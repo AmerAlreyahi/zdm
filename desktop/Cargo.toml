@@ -25,6 +25,7 @@ rfd.workspace = true
 ksni.workspace = true
 
 [target.'cfg(not(target_os = "linux"))'.dependencies]
+file_icon_provider.workspace = true
 tray-icon.workspace = true
 
 [target.'cfg(windows)'.build-dependencies]

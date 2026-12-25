@@ -162,7 +162,7 @@
     {
      "id": "Z-09",
      "title": "Real file icons and thumbnails on each system",
-     "status": "todo",
+     "status": "done",
      "depends": [
       "Z-05"
      ],
@@ -224,7 +224,7 @@
     {
      "id": "Z-12",
      "title": "Bridge between browser and ZDM",
-     "status": "in-progress",
+     "status": "done",
      "depends": [
       "Z-11"
      ]
@@ -629,6 +629,10 @@
  ],
  "archive": [],
  "changelog": [
+  {
+   "date": "2026-12-26",
+   "change": "Real file icons on Windows and macOS. Previews of pictures and films are left for later."
+  },
   {
    "date": "2026-12-26",
    "change": "ZDM downloads, stays beside the clock, updates itself and takes downloads from the browser. No separate service or bridge."

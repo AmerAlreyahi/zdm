@@ -15,6 +15,7 @@ use crate::choose::{Chosen, How};
 use crate::dialogs::{self, Dialog};
 use crate::door::Reply;
 use crate::engine::Engine;
+use crate::icons::{self, Icons};
 use crate::kinds::{Category, host, link, site};
 use crate::prefs::{Dock, Mode, Prefs};
 use crate::updates::{self, Updates};
@@ -82,6 +83,7 @@ pub enum Message {
     OpenTray,
     Tray(bool),
     Update(updates::Message),
+    Icons(icons::Found),
     /// Through the private door.
     Asked(Ask, Reply),
     Taken(Reply, Result<Id, String>),
@@ -203,6 +205,7 @@ pub struct App {
     pub question: Option<iced::task::Handle>,
     pub notice: Option<String>,
     pub updates: Updates,
+    pub icons: Icons,
     pub size: Size,
     window: Option<window::Id>,
     held: Modifiers,
@@ -264,6 +267,7 @@ impl App {
             question: None,
             notice: None,
             updates: Updates::new(),
+            icons: Icons::default(),
             size: Size::new(dim::WINDOW.0, dim::WINDOW.1),
             window: None,
             held: Modifiers::empty(),
@@ -524,6 +528,7 @@ impl App {
                 | Message::System(_)
                 | Message::Held(_)
                 | Message::Key(_)
+                | Message::Icons(_)
                 | Message::Dialog(..)
         );
         if !beside_the_menu {
@@ -536,7 +541,9 @@ impl App {
                     self.history.note(&self.list);
                 }
                 self.tell_tray();
+                return self.icons.look(&self.list);
             }
+            Message::Icons(found) => self.icons.found(found),
             Message::Opened(id) => {
                 self.window = Some(id);
                 return window::scale_factor(id).map(Message::Scaled);

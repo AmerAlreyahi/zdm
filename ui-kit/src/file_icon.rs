@@ -92,6 +92,11 @@ impl Ui {
         stack![picture].push(label).width(px).height(px).into()
     }
 
+    /// The icon the system gave.
+    pub fn real_icon<'a, M: 'a>(self, icon: &iced::widget::image::Handle, px: f32) -> Element<'a, M> {
+        iced::widget::image(icon.clone()).width(px).height(px).into()
+    }
+
     /// Several files, one half behind the other.
     pub fn files<'a, M: 'a>(self, names: impl Iterator<Item = &'a str>, px: f32) -> Element<'a, M> {
         let pile = names.map(|name| self.file(name, px));

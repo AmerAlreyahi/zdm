@@ -8,6 +8,7 @@ mod dialogs;
 mod door;
 mod engine;
 mod format;
+mod icons;
 mod kinds;
 mod list;
 mod look;
@@ -68,6 +69,8 @@ fn boot() -> (App, Task<Message>) {
         iced::system::theme().map(Message::System),
         if alone { Task::done(Message::OpenTray) } else { Task::none() },
         Task::done(hourly()),
+        // The files that were here before.
+        Task::done(Message::Tick),
     ];
     (app, Task::batch(tasks))
 }

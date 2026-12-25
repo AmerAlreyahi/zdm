@@ -6,7 +6,7 @@ use zdm_ui_kit::{Button, Icon, Kind, Level, Line, Piece, Tone, Ui, dim, gap};
 
 use crate::app::{App, Message, Page};
 use crate::kinds::{host, kind};
-use crate::list::{percent_of, picture_name, seconds_left, size_words};
+use crate::list::{percent_of, picture, picture_name, seconds_left, size_words};
 use crate::parts::{complete, legend, main_parts, pieces, share, working};
 use crate::summary::{facts, order};
 use crate::{format, words};
@@ -161,7 +161,7 @@ pub fn view<'a>(app: &'a App, d: &'a Download) -> Element<'a, Message> {
     }
     buttons = buttons.push(ui.button(Button::Main, Some(icon), says, Some(press)));
     let head = row![
-        ui.file(picture_name(d), dim::FILE_XL),
+        picture(app, d, dim::FILE_XL),
         container(names.spacing(gap::HAIR)).width(Length::Fill),
         buttons.spacing(gap::PAGE)
     ];
