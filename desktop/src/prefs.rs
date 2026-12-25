@@ -94,6 +94,10 @@ impl Prefs {
 
 /// The folder for ZDM's own files, by the custom of each system.
 pub fn folder() -> Option<PathBuf> {
+    // Tests leave the person's own files alone.
+    #[cfg(test)]
+    return Some(std::env::temp_dir().join(format!("zdm-own-{}", std::process::id())));
+    #[cfg(not(test))]
     Some(dirs::config_local_dir()?.join("zdm"))
 }
 
