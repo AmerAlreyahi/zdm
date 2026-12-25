@@ -44,6 +44,8 @@ fn draw(app: &App, name: &str) {
         // An older picture would only be compared with the new one.
         let _ = std::fs::remove_file(folder.join(format!("{name}{drawn_by}.png")));
     }
+    // Pictures are drawn at double size.
+    zdm_ui_kit::set_scale(2.0);
     open(app).snapshot(&crate::base(app)).unwrap().matches_image(folder.join(name)).unwrap();
 }
 

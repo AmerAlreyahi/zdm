@@ -3,6 +3,7 @@
 //! Everything is made by [`Ui`], which holds the theme. No colour and no size is written outside of this crate.
 mod buttons;
 mod controls;
+mod crisp;
 mod cut;
 mod draw;
 mod field;
@@ -21,6 +22,7 @@ mod ui;
 mod window;
 
 pub use buttons::Button;
+pub use crisp::set_scale;
 pub use draw::Line;
 pub use field::{Field, SEARCH};
 pub use focus::{Focus, Inert};

@@ -1,8 +1,9 @@
 //! Pictures of files by their type, for when the system has no icon of its own.
-use iced::widget::svg::{Handle, Svg};
+use iced::widget::svg::Handle;
 use iced::widget::{container, stack, text};
 use iced::{Color, Element, Padding, font::Weight};
 
+use crate::crisp::Crisp;
 use crate::sans;
 use crate::tokens::{hex, mix};
 use crate::ui::Ui;
@@ -79,7 +80,7 @@ impl Ui {
             }
         };
         let art = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 34 34">{art}</svg>"#);
-        let picture = Svg::new(Handle::from_memory(art.into_bytes())).width(px).height(px);
+        let picture = Element::from(Crisp::new(Handle::from_memory(art.into_bytes()), px));
         // The label is text of the window: a picture would look for fonts of the system.
         let unit = px / 34.0;
         let label = label.map(|word| {

@@ -1,8 +1,10 @@
 //! The icons of the design, drawn as vectors in one colour, and the logo.
 use std::sync::OnceLock;
 
-use iced::widget::svg::{self, Handle};
+use iced::widget::svg::Handle;
 use iced::{Color, Element};
+
+use crate::crisp::Crisp;
 
 macro_rules! icons {
     ($($name:ident $key:literal $path:literal,)*) => {
@@ -70,17 +72,13 @@ pub fn icon<'a, M: 'a>(icon: Icon, px: f32, color: Color) -> Element<'a, M> {
             })
             .collect()
     });
-    svg::Svg::new(handles[icon as usize].clone())
-        .width(px)
-        .height(px)
-        .style(move |_, _| svg::Style { color: Some(color) })
-        .into()
+    Crisp::new(handles[icon as usize].clone(), px).color(color).into()
 }
 
 pub fn logo<'a, M: 'a>(px: f32) -> Element<'a, M> {
     static HANDLE: OnceLock<Handle> = OnceLock::new();
     let handle = HANDLE.get_or_init(|| Handle::from_memory(LOGO.as_bytes()));
-    svg::Svg::new(handle.clone()).width(px).height(px).into()
+    Crisp::new(handle.clone(), px).into()
 }
 
 const LOGO: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"><rect x="1" y="1" width="22" height="22" rx="6" fill="#4A4FD0"/><path d="M7 7h10L8.5 14" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M7 18h10" stroke="#C3C9FF" stroke-width="2.6" stroke-linecap="round"/></svg>"##;

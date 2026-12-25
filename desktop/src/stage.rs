@@ -56,6 +56,7 @@ impl Stage {
         };
         stage.tell(Message::Opened(stage.window));
         stage.tell(Message::Resized(Size::new(1440.0, 956.0)));
+        stage.asked.clear();
         stage
     }
 

@@ -8,7 +8,7 @@ use iced::theme::Mode as SystemMode;
 use iced::window::{self, Direction};
 use iced::{Event, Point, Size, Subscription, Task, event};
 use zdm_protocol::{Download, Id, Settings, State};
-use zdm_ui_kit::{Press, SEARCH, Tokens, Ui, dim, reveal};
+use zdm_ui_kit::{Press, SEARCH, Tokens, Ui, dim, reveal, set_scale};
 
 use crate::choose::{Chosen, How};
 use crate::dialogs::{self, Dialog};
@@ -61,6 +61,8 @@ pub enum Message {
     // The window itself
     Opened(window::Id),
     Resized(Size),
+    /// How many pixels of the screen make one of ours.
+    Scaled(f32),
     System(SystemMode),
     Drag,
     Edge(Direction),
@@ -372,6 +374,7 @@ impl App {
             Message::Tick
                 | Message::Opened(_)
                 | Message::Resized(_)
+                | Message::Scaled(_)
                 | Message::System(_)
                 | Message::Held(_)
                 | Message::Key(_)
@@ -387,8 +390,12 @@ impl App {
                     self.history.note(&self.list);
                 }
             }
-            Message::Opened(id) => self.window = Some(id),
+            Message::Opened(id) => {
+                self.window = Some(id);
+                return window::scale_factor(id).map(Message::Scaled);
+            }
             Message::Resized(size) => self.size = size,
+            Message::Scaled(scale) => set_scale(scale),
             Message::System(mode) => {
                 self.dark = mode != SystemMode::Light;
                 self.ui = ui_of(&self.prefs, self.dark);
@@ -695,6 +702,7 @@ pub fn heard(event: Event, status: event::Status, id: window::Id) -> Option<Mess
     match event {
         Event::Window(window::Event::Opened { .. }) => Some(Message::Opened(id)),
         Event::Window(window::Event::Resized(size)) => Some(Message::Resized(size)),
+        Event::Window(window::Event::Rescaled(scale)) => Some(Message::Scaled(scale)),
         Event::Window(window::Event::CloseRequested) => Some(Message::Close),
         // Keys that are let go in another window are never heard here.
         Event::Window(window::Event::Unfocused) => Some(Message::Held(Modifiers::empty())),
