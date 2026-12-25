@@ -5,7 +5,7 @@
 //! only this person can read, so a program of somebody else on the computer can't pretend to be ZDM.
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, PoisonError, mpsc};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, mpsc};
 use std::time::Duration;
 
 use iced::futures::SinkExt as _;
@@ -134,21 +134,37 @@ pub fn show_the_open_one() -> bool {
     matches!(tell_the_open_one(Ask::Open { download: None }, PATIENCE), Some(Answer::Ok))
 }
 
+fn alive() -> Option<PathBuf> {
+    Some(crate::prefs::folder()?.join("alive"))
+}
+
+/// Says that this program runs, until the system has ended it. The lock of the list is free a little earlier, while
+/// Windows still holds the file of the program.
+pub fn live() {
+    static ALIVE: OnceLock<Option<std::fs::File>> = OnceLock::new();
+    ALIVE.get_or_init(|| {
+        let file = std::fs::File::create(alive()?).ok()?;
+        file.try_lock_shared().ok()?;
+        Some(file)
+    });
+}
+
 /// Asks the running ZDM to end, and waits until it has. True when none runs any more.
 pub fn end_the_open_one() -> bool {
     tell_the_open_one(Ask::Quit, PATIENCE);
-    let lock = crate::prefs::folder().map(|folder| folder.join("lock"));
-    // Only a running ZDM holds the lock of its list.
-    let free = || {
-        let file = lock.as_ref().and_then(|lock| std::fs::File::open(lock).ok());
+    let ended = || {
+        let file = alive().and_then(|file| std::fs::File::open(file).ok());
         file.is_none_or(|file| !matches!(file.try_lock(), Err(std::fs::TryLockError::WouldBlock)))
     };
-    (0..100).any(|_| {
-        free() || {
+    let gone = (0..100).any(|_| {
+        ended() || {
             std::thread::sleep(Duration::from_millis(100));
             false
         }
-    })
+    });
+    // Its files are closed first, the program itself a moment later.
+    std::thread::sleep(Duration::from_millis(500));
+    gone
 }
 
 /// The answer of the running ZDM, or nothing when there is none.

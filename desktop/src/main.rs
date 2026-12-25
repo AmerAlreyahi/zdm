@@ -58,6 +58,7 @@ fn boot() -> (App, Task<Message>) {
     let mut app = App::new(engine::open(), prefs::folder().map(|f| f.join("window.json")));
     let alone = app.broken.is_none();
     if alone {
+        door::live();
         let installed = app.updates.installed.clone();
         // Nobody has to wait for the browsers.
         std::thread::spawn(move || browsers::tell(&installed));
