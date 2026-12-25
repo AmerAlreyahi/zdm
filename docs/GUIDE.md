@@ -36,6 +36,11 @@ A queue is a group in the list whose downloads only run in its hours. **Night** 
 | **Checksum doesn't match** | The file isn't the one the site described. Resume fetches it again; if it stays wrong, don't open it |
 | **No answer** | ZDM tried several times. Check the connection, then press resume |
 
+## Settings
+
+Under **Downloads**: how many connections and downloads at once, a speed limit for everything together (in MB a second, empty for none), the
+folder, and whether each kind of file gets a folder of its own. A change counts from the next download on; the limit counts at once.
+
 ## New versions
 
 ZDM looks once a day and shows a small box above the speed. **Restart now** fetches the new version, checks our signature, and starts it;

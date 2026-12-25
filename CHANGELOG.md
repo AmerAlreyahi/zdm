@@ -9,6 +9,7 @@ Newest first. Versions follow [semver](https://semver.org).
 - Checks the SHA-256, the free space and whether the file changed on the site. Never overwrites a file.
 - One speed limit for everything, and a number of downloads at once.
 - Finished files show their real icon on Windows and macOS. Linux shows the type.
+- Settings: folder, categories, connections, how many at once and a speed limit; the look; updates.
 - Many links at once, also as a series such as `part-[01-20].zip`.
 - Queues: downloads that only run at some hours and days, with a night queue from the start.
 - The window: Downloads page with search and filters, summary on the side or at the bottom, a page for each download, 18 themes.

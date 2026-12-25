@@ -357,7 +357,7 @@ fn an_empty_folder_becomes_the_usual_one() {
     s.click("Add a link");
     s.write("https://example.com/a.iso");
     assert!(ready(&s.app).unwrap().folder.starts_with(&folder));
-    let mut nowhere = Dialog::add(&Settings::default());
+    let mut nowhere = Dialog::add(&Settings::default(), true);
     if let Dialog::Add(add) = &mut nowhere {
         add.answer = crate::dialogs::Answer::Found(found("a.iso").unwrap());
         assert_eq!(add.ready(), None, "never a folder without a beginning");
@@ -646,4 +646,31 @@ fn many_links_at_once() {
     assert!(s.find("That is more than 500 links. Add them in parts.").is_some());
     s.tell(Message::Dialog(s.app.dialog_number, Ask::Send));
     assert_eq!(s.app.list.len(), before + 2);
+}
+
+#[test]
+fn the_settings_reach_the_engine() {
+    use crate::look::Change;
+    let mut s = stage();
+    s.tell(Message::Go(Page::Settings));
+    let set = |s: &mut Stage, change| s.tell(Message::Set(change));
+    set(&mut s, Change::Connections(4));
+    set(&mut s, Change::AtOnce(5));
+    set(&mut s, Change::Limit("2.5".into()));
+    set(&mut s, Change::Limit("2.5x".into()));
+    assert!(s.find(words::LIMIT_BAD).is_some(), "the last good one stays");
+    set(&mut s, Change::Browsed(Some("D:/Files".into())));
+    set(&mut s, Change::Browsed(None));
+    let is = s.sample.settings();
+    assert_eq!(
+        (is.connections, is.at_once, is.down_limit, is.folder.as_str()),
+        (4, 5, 2_500_000, "D:/Files")
+    );
+    assert_eq!(is.queues.len(), 1, "the queues are still there");
+
+    // Without sorting every file goes straight into the folder.
+    set(&mut s, Change::Sort(false));
+    s.tell(Message::Go(Page::List(None)));
+    s.tell(Message::Pasted(Some("https://a.example/trip.mp4".into())));
+    assert_eq!(ready(&s.app).unwrap().folder, "D:/Files");
 }

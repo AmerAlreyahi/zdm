@@ -8,7 +8,7 @@ use iced::{Alignment, Background, Border, Color, Element, Length, Padding};
 use crate::focus::{Focus, is_press};
 use crate::icons::{Icon, icon};
 use crate::tokens::{RADIUS, dim, gap};
-use crate::ui::{Kind, Ui, quad};
+use crate::ui::{Kind, PAGE_SIDE, Ui, quad};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Button {
@@ -192,6 +192,28 @@ impl Ui {
             .padding(3)
             .style(move |_| quad(t.sunk, t.line, RADIUS))
             .into()
+    }
+
+    /// The parts of a page, with a line under the one that is shown.
+    pub fn page_tabs<'a, M: Clone + 'a>(self, parts: Vec<(&'a str, bool, M)>) -> Element<'a, M> {
+        let t = self.t;
+        let parts = parts.into_iter().map(|(words, on, press)| {
+            let ink = if on { t.fg } else { t.fg_2 };
+            let line = container(iced::widget::Space::new()).width(Length::Fill).height(2);
+            let line =
+                line.style(move |_| container::background(if on { t.accent } else { Color::TRANSPARENT }));
+            let words = container(self.text(words, Kind::SmallMedium, ink)).padding([0, 13]).center_y(34);
+            let face = button(iced::widget::column![words, line].width(Length::Shrink)).padding(0);
+            let face = face.on_press(press.clone()).style(move |_, status| button::Style {
+                background: matches!(status, button::Status::Hovered | button::Status::Pressed)
+                    .then_some(t.hover.into()),
+                ..button::Style::default()
+            });
+            self.pressable(face, Some(press))
+        });
+        let all = iced::widget::column![Row::with_children(parts).spacing(gap::HAIR), self.rule()];
+        // The space at the right of a page belongs to its bar.
+        container(all).padding(iced::Padding::ZERO.right(PAGE_SIDE)).into()
     }
 
     /// Small tabs inside a card.

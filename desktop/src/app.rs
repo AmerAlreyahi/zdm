@@ -21,7 +21,7 @@ use crate::many::{self, Many};
 use crate::prefs::{Dock, Mode, Prefs};
 use crate::queues::Draft;
 use crate::updates::{self, Updates};
-use crate::{format, prefs, system, tray, view, words};
+use crate::{format, look, prefs, system, tray, view, words};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
@@ -119,6 +119,7 @@ pub enum Message {
     // Dialogs
     AskAdd,
     AskMany,
+    Set(look::Change),
     ManyAdded {
         failed: usize,
         all: usize,
@@ -215,6 +216,9 @@ pub struct App {
     /// The question about a link that is on its way. Dropping it ends it.
     pub question: Option<iced::task::Handle>,
     pub notice: Option<String>,
+    pub settings_part: look::Part,
+    /// The speed limit as it is written.
+    pub limit: String,
     pub updates: Updates,
     pub icons: Icons,
     pub size: Size,
@@ -277,6 +281,8 @@ impl App {
             dialog_number: 0,
             question: None,
             notice: None,
+            settings_part: look::Part::default(),
+            limit: String::new(),
             updates: Updates::new(),
             icons: Icons::default(),
             size: Size::new(dim::WINDOW.0, dim::WINDOW.1),
@@ -287,6 +293,7 @@ impl App {
             fixed_now: None,
         };
         app.chosen.step(true, &app.shown_ids());
+        app.limit = look::limit_words(app.settings.down_limit);
         app
     }
 
@@ -513,7 +520,7 @@ impl App {
     fn as_the_browser_says(&self, url: String, name: Option<String>, visit: Visit) -> New {
         // With a name the engine doesn't ask the site first, and the browser gets its answer in time.
         let name = name.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| host(&url));
-        let folder = dialogs::inside(&self.settings.folder, Category::of(&name));
+        let folder = dialogs::inside(&self.settings.folder, self.prefs.sort.then(|| Category::of(&name)));
         New {
             url,
             name,
@@ -723,6 +730,7 @@ impl App {
                 }
                 self.save_prefs();
             }
+            Message::Set(change) => return look::update(self, change),
             Message::AskAdd => return self.open_add(String::new()),
             Message::AskMany => return self.open_many(""),
             Message::ManyAdded { failed, all } => {
@@ -805,7 +813,7 @@ impl App {
         if self.broken.is_some() {
             return Task::none();
         }
-        self.open_dialog(Dialog::add(&self.settings));
+        self.open_dialog(Dialog::add(&self.settings, self.prefs.sort));
         let ask = if link.is_empty() {
             Task::none()
         } else {

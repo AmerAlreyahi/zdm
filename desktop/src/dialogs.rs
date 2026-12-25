@@ -51,6 +51,8 @@ pub struct Add {
     /// Counts the questions, so that a late answer to an older one is dropped.
     asked: u64,
     home: String,
+    /// Each kind has a folder of its own.
+    sort: bool,
     pub folder: String,
     pub category: Category,
     pub connections: u8,
@@ -81,7 +83,9 @@ pub enum Message {
     Delete(bool),
 }
 
-pub fn inside(home: &str, category: Category) -> String {
+/// None leaves all kinds together.
+pub fn inside(home: &str, category: Option<Category>) -> String {
+    let Some(category) = category else { return home.into() };
     if home.is_empty() {
         return String::new();
     }
@@ -122,20 +126,21 @@ impl Add {
 impl Add {
     /// Put the file with others of its kind, unless somebody wrote a folder.
     fn sort_in(&mut self, name: &str) {
-        if self.folder == self.home || self.folder == inside(&self.home, self.category) {
+        if self.folder == self.home || self.folder == inside(&self.home, self.sort.then_some(self.category)) {
             self.category = Category::of(name);
-            self.folder = inside(&self.home, self.category);
+            self.folder = inside(&self.home, self.sort.then_some(self.category));
         }
     }
 }
 
 impl Dialog {
-    pub fn add(settings: &Settings) -> Self {
+    pub fn add(settings: &Settings, sort: bool) -> Self {
         Self::Add(Box::new(Add {
             link: String::new(),
             answer: Answer::Nothing,
             asked: 0,
             home: settings.folder.clone(),
+            sort,
             folder: settings.folder.clone(),
             category: Category::Documents,
             connections: settings.connections.clamp(1, MOST_CONNECTIONS),
@@ -222,7 +227,7 @@ impl App {
                 }
                 Message::Category(category) => {
                     add.category = category;
-                    add.folder = inside(&add.home, category);
+                    add.folder = inside(&add.home, Some(category));
                 }
                 Message::Folder(folder) => add.folder = folder,
                 Message::Browse => {

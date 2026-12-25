@@ -142,7 +142,7 @@ impl Many {
     }
 
     /// The downloads as they would begin now.
-    pub fn ready(&self, home: &str, connections: u8) -> Vec<New> {
+    pub fn ready(&self, home: &str, sort: bool, connections: u8) -> Vec<New> {
         let new = |item: &Item| {
             let (name, splits) = match &item.state {
                 State::Found(probe) => (probe.name.clone(), probe.resumable),
@@ -153,7 +153,7 @@ impl Many {
             New {
                 url: item.url.clone(),
                 name,
-                folder: inside(home, self.category.unwrap_or_else(|| Category::of(&kind))),
+                folder: inside(home, self.category.or_else(|| sort.then(|| Category::of(&kind)))),
                 connections: if splits { connections } else { 1 },
                 start_at: None,
                 queue: self.queue,
@@ -222,7 +222,7 @@ impl App {
 
     pub fn add_many(&mut self) -> Task<AppMessage> {
         let Some(crate::dialogs::Dialog::Many(many)) = &self.dialog else { return Task::none() };
-        let new = many.ready(&self.settings.folder, self.settings.connections);
+        let new = many.ready(&self.settings.folder, self.prefs.sort, self.settings.connections);
         if new.is_empty() {
             return Task::none();
         }

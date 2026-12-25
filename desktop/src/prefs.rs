@@ -37,6 +37,8 @@ pub struct Prefs {
     /// Numbers of the downloads whose folder opens when they are done.
     pub open_folder: BTreeSet<u64>,
     pub look_for_updates: bool,
+    /// Each kind of file has a folder of its own.
+    pub sort: bool,
     /// When it last asked, in seconds since 1970.
     pub looked: i64,
     /// Those whose extension has called at least once.
@@ -55,6 +57,7 @@ impl Default for Prefs {
             dock: Dock::default(),
             open_folder: BTreeSet::new(),
             look_for_updates: true,
+            sort: true,
             looked: 0,
             browsers: BTreeSet::new(),
         }
