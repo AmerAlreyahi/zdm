@@ -110,16 +110,6 @@ impl Ui {
         self.sized(look, glyph, words, press, (Length::Shrink, dim::CONTROL, 14.0))
     }
 
-    pub fn button_small<'a, M: Clone + 'a>(
-        self,
-        look: Button,
-        glyph: Option<Icon>,
-        words: impl IntoFragment<'a>,
-        press: Option<M>,
-    ) -> Element<'a, M> {
-        self.sized(look, glyph, words, press, (Length::Shrink, dim::SMALL_CONTROL, 11.0))
-    }
-
     /// Buttons that share the whole width. Longer words get more of it.
     pub fn button_grow<'a, M: Clone + 'a>(
         self,

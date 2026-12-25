@@ -1,4 +1,6 @@
 //! What a file is, by the end of its name.
+use url::Url;
+
 use crate::words;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,22 +63,25 @@ pub fn kind(name: &str) -> &'static str {
     }
 }
 
-/// The site a link belongs to, without a sign-in or a port.
-pub fn host(url: &str) -> &str {
-    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
-    let all = rest.split(['/', '?', '#']).next().unwrap_or(rest);
-    let place = all.rsplit_once('@').map_or(all, |(_, place)| place);
-    match place.rsplit_once(':') {
-        Some((name, port)) if port.bytes().all(|b| b.is_ascii_digit()) => name,
-        _ => place,
+/// A link ZDM can fetch: http or https, with a site in it. Read by the same rules as the engine and browsers.
+pub fn link(words: &str) -> Option<Url> {
+    let words = words.trim();
+    if words.contains(|c: char| c.is_control() || c.is_whitespace()) {
+        return None;
     }
+    let url = Url::parse(words).ok()?;
+    let web = matches!(url.scheme(), "http" | "https") && url.host_str().is_some_and(|h| !h.is_empty());
+    web.then_some(url)
 }
 
-/// A link ZDM can fetch: http or https, with a site in it.
-pub fn is_link(words: &str) -> bool {
-    let lower = words.to_lowercase();
-    let web = lower.starts_with("https://") || lower.starts_with("http://");
-    web && !host(words).is_empty() && !words.contains(char::is_whitespace)
+/// The site a link really goes to. Letters that only look like others are written out (xn--…).
+pub fn host(url: &str) -> String {
+    link(url).and_then(|url| url.host_str().map(str::to_string)).unwrap_or_default()
+}
+
+/// The last word of a link's path, to guess what it is.
+pub fn last_word(url: &str) -> String {
+    link(url).and_then(|url| url.path_segments()?.next_back().map(str::to_string)).unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -84,16 +89,39 @@ mod tests {
     use super::*;
 
     #[test]
-    fn kinds_and_links() {
+    fn kinds() {
         assert_eq!(Category::of("blender-5.0-linux-x64.tar.XZ"), Category::Archives);
         assert_eq!(Category::of("README"), Category::Documents);
         assert_eq!(kind("a.iso"), "Disk image");
-        assert_eq!(host("https://user:pw@files.example.com:8443/a@b?c"), "files.example.com");
-        assert_eq!(host("https://example.com?x=/y"), "example.com");
-        assert_eq!(host("http://[::1]:80/a"), "[::1]");
-        assert!(is_link("HTTPS://example.com/a.iso"));
-        for bad in ["", "https://", "file:///etc/passwd", "example.com", "https://a.b/c d"] {
-            assert!(!is_link(bad), "{bad}");
+    }
+
+    #[test]
+    fn the_site_is_the_one_the_engine_goes_to() {
+        let sites = [
+            ("https://user:pw@files.example.com:8443/a@b?c", "files.example.com"),
+            ("https://example.com?x=/y", "example.com"),
+            ("http://[::1]:80/a", "[::1]"),
+            (r"https://bad.example\@good.example/f", "bad.example"),
+            ("https://good.example@bad.example/f", "bad.example"),
+            ("HTTPS://EXAMPLE.com/a.iso", "example.com"),
+            ("https://ex\u{0430}mple.com/", "xn--exmple-4nf.com"),
+        ];
+        for (url, site) in sites {
+            assert_eq!(host(url), site, "{url}");
         }
+        let bad = [
+            "",
+            "https://",
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "example.com",
+            "https://a.b/c d",
+            "https://good.example\n.bad.example/",
+            "https://a.b/\u{0}",
+        ];
+        for bad in bad {
+            assert!(link(bad).is_none(), "{bad:?}");
+        }
+        assert_eq!(last_word("https://a.b/c/film.mp4?x=y.zip"), "film.mp4");
     }
 }

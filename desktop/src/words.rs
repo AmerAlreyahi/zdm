@@ -132,10 +132,23 @@ pub const OFF: &str = "Off";
 pub const TWO_MINUTES_AGO: &str = "2 min ago";
 pub const NOW: &str = "Now";
 
+pub const NOT_BEGUN: &str = "Not begun yet";
+pub const NOT_BEGUN_SUB: &str =
+    "When it begins, ZDM cuts the file in parts and fetches them at the same time.";
+
+// When something goes wrong
+pub const NO_FOLDER: &str = "The folder can’t be shown. It may have been moved or deleted.";
+pub const NO_PAGE: &str = "The page can’t be opened. Copy the link and paste it in your browser.";
+pub const NOT_SAVED: &str = "Your choice works now, but it can’t be saved for next time. Is the disk full?";
+pub const NO_ENGINE: &str = "Your downloads can’t be shown right now";
+pub const NO_ENGINE_SUB: &str =
+    "ZDM couldn’t read its list. Your files are where they were. Close ZDM and start it again. The reason:";
+
 // Dialogs
 pub const LINK: &str = "Link";
 pub const LINK_HINT: &str = "https://";
 pub const LOOKING: &str = "Asking the site…";
+pub const ANYWAY: &str = "You can add it all the same.";
 pub const FOUND: &str = "Found";
 pub const RESUMABLE: &str = "can be paused and resumed";
 pub const NOT_RESUMABLE: &str = "can’t be resumed after a pause";
@@ -148,8 +161,6 @@ pub const CHECKSUM_HINT: &str = "SHA-256, optional";
 pub const CHECKSUM_BAD: &str = "A SHA-256 has 64 letters and digits, 0 to 9 and a to f.";
 pub const ONE_CONNECTION: &str = "One connection. Slow but gentle.";
 pub const NOT_SPLIT: &str = "This site sends the file in one piece.";
-pub const REMOVE_UNFINISHED: &str = "It isn’t finished. You would start from the beginning next time.";
-pub const REMOVE_FINISHED: &str = "It leaves the list. The file stays where it is unless you delete it too.";
 pub const REMOVE_ONE: &str = "Remove the download";
 pub const NEW_LINK_TITLE: &str = "The link has expired";
 pub const NEW_LINK_SUB: &str = "Sites often give links that work for a few hours only.";
@@ -216,6 +227,14 @@ pub fn ready_at(clock: &str) -> String {
     format!("Ready at {clock}")
 }
 
+pub fn ready_tomorrow(clock: &str) -> String {
+    format!("Ready tomorrow, {clock}")
+}
+
+pub fn ready_on(day: &str, clock: &str) -> String {
+    format!("Ready {day}, {clock}")
+}
+
 pub fn files(count: usize, size: &str) -> String {
     format!("{count} file{}, {size}.", s(count))
 }
@@ -246,6 +265,9 @@ pub fn square_is(size: &str) -> String {
 }
 
 pub fn why_parts(count: usize) -> String {
+    if count == 0 {
+        return NOT_BEGUN_SUB.into();
+    }
     format!(
         "ZDM cut this file in {count} part{} and fetches them at the same time, one connection each. A slow part gets help from one that is done.",
         s(count)
@@ -253,11 +275,16 @@ pub fn why_parts(count: usize) -> String {
 }
 
 pub fn parts(count: usize) -> String {
+    if count == 0 {
+        return NOT_BEGUN.into();
+    }
     format!("{count} part{}", s(count))
 }
 
 pub fn each_over(parts: usize, site: &str) -> String {
-    if parts == 1 {
+    if parts == 0 {
+        NOT_BEGUN_SUB.into()
+    } else if parts == 1 {
         format!("Over one connection to {site}")
     } else {
         format!("Each over its own connection to {site}")
@@ -305,8 +332,35 @@ pub fn remove_button(count: usize) -> String {
     if count == 1 { REMOVE_ONE.into() } else { format!("Remove {count} downloads") }
 }
 
-pub fn also_delete(size: &str) -> String {
-    format!("Also delete the {size} that are here")
+/// What removing takes away: unfinished ones, what of them is here, and whether there are finished ones too.
+pub fn remove_sub(unfinished: usize, here: Option<&str>, finished: usize) -> String {
+    let lost = match (unfinished, here) {
+        (0, _) => String::new(),
+        (1, _) if finished == 0 => "It isn’t finished.".to_string(),
+        (1, _) => "One isn’t finished.".to_string(),
+        (n, _) => format!("{n} aren’t finished."),
+    };
+    let lost = match here {
+        Some(here) if unfinished > 0 => format!("{lost} The {here} that are here will be deleted."),
+        _ => lost,
+    };
+    match finished {
+        0 => lost,
+        _ if unfinished > 0 => format!("{lost} Finished files stay unless you delete them too."),
+        1 => "It leaves the list. The file stays where it is unless you delete it too.".into(),
+        _ => "They leave the list. The files stay where they are unless you delete them too.".into(),
+    }
+}
+
+pub const REMOVE_ARRIVED: &str = "It has just finished. It leaves the list, and the file stays where it is.";
+
+/// The switch for finished files.
+pub fn also_delete(files: usize, size: &str) -> String {
+    if files == 1 {
+        format!("Also delete the finished file, {size}")
+    } else {
+        format!("Also delete the {files} finished files, {size}")
+    }
 }
 
 pub fn themes(count: usize) -> String {

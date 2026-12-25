@@ -1,145 +1,484 @@
-//! Uses the window like a person: clicks on what can be read, then looks at what changed.
-use iced::keyboard::{self, Key, Modifiers, key::Named};
-use iced::{Event, Size, mouse};
-use zdm_protocol::{Id, Probe, State};
+//! Uses the window like a person. The numbers of the sample: 1 ubuntu, 2 blender, 3 site-backup, 4 release-build
+//! run, 5 nasa is paused, 6 stm32h7 needs a link, 7 gutenberg waits for the night, from 100 on they are done.
+use iced::keyboard::Key;
+use iced::keyboard::Modifiers;
+use iced::keyboard::key::{Code, Named};
+use iced::{Event, Point, Size, window};
+use zdm_protocol::{Id, Probe, Problem, Settings, State};
 
 use crate::app::{App, Filter, Message, Page};
 use crate::dialogs::{Dialog, Message as Ask};
+use crate::engine::Engine;
+use crate::prefs::Dock;
 use crate::sample::Sample;
-use crate::screens::{app, open, tell};
+use crate::stage::Stage;
+use crate::words;
 
-fn start() -> App {
-    app(Sample::new(), Size::new(1440.0, 956.0), false)
+const BLENDER: &str = "blender-5.0-linux-x64.tar.xz";
+const NASA: &str = "nasa-earth-2026-8k.mp4";
+const RELEASE: &str = "release-build.zip";
+
+fn stage() -> Stage {
+    Stage::new(Sample::new())
 }
 
-/// Do something in the window and let the app answer.
-fn act(app: &mut App, what: impl FnOnce(&mut iced_test::Simulator<'_, Message>)) {
-    let mut ui = open(app);
-    what(&mut ui);
-    let messages: Vec<Message> = ui.into_messages().collect();
-    messages.into_iter().for_each(|m| tell(app, m));
+fn pause_button_of(stage: &mut Stage, name: &str) -> Point {
+    // At the end of the row, under the last column.
+    let row = stage.find(name).unwrap().center();
+    Point::new(1022.0, row.y)
 }
 
-fn click(app: &mut App, words: &str) {
-    act(app, |ui| {
-        ui.click(words).unwrap();
+fn finish(stage: &mut Stage, id: u64) {
+    stage.sample.edit(Id(id), |d| {
+        d.state = State::Done;
+        d.speed = 0;
+        d.parts.iter_mut().for_each(|p| (p.done, p.speed) = (p.end - p.start, 0));
     });
-}
-
-fn chosen(app: &App) -> Vec<u64> {
-    app.chosen.ids().map(|id| id.0).collect()
-}
-
-fn key(app: &mut App, key: Key, modifiers: Modifiers) {
-    tell(app, Message::Key(key, modifiers));
+    stage.tell(Message::Tick);
 }
 
 #[test]
-fn rows_are_chosen_by_click_ctrl_and_shift() {
-    let mut app = start();
-    assert_eq!(chosen(&app), [1], "the first one when it opens");
-    click(&mut app, "blender-5.0-linux-x64.tar.xz");
-    assert_eq!(chosen(&app), [2]);
-    let held = |app: &mut App, keys: Modifiers, words: &str| {
-        act(app, |ui| {
-            ui.simulate([Event::Keyboard(keyboard::Event::ModifiersChanged(keys))]);
-            ui.click(words).unwrap();
-        });
-    };
-    held(&mut app, Modifiers::COMMAND, "nasa-earth-2026-8k.mp4");
-    assert_eq!(chosen(&app), [2, 5]);
-    held(&mut app, Modifiers::SHIFT, "release-build.zip");
-    assert_eq!(chosen(&app), [4, 5]);
-    key(&mut app, Key::Character("a".into()), Modifiers::COMMAND);
-    assert_eq!(chosen(&app).len(), 7);
-    key(&mut app, Key::Named(Named::Escape), Modifiers::empty());
-    assert!(chosen(&app).is_empty());
+fn a_finger_on_a_button_stays_on_its_row() {
+    let mut s = stage();
+    // Something stays chosen, or the summary would go and the buttons with it.
+    s.click("site-backup-2026-12-24");
+    let place = pause_button_of(&mut s, BLENDER);
+    s.point_at(place);
+    s.down();
+    // The row above leaves the list, and the third one moves under the pointer.
+    finish(&mut s, 1);
+    s.up();
+    assert_eq!(s.get(3).state, State::Running, "nobody pressed this one");
+    // The pressed one is no longer under the pointer, so nothing happens to it either.
+    assert_eq!(s.get(2).state, State::Running);
 }
 
 #[test]
-fn right_click_opens_the_menu_and_it_works() {
-    let mut app = start();
-    act(&mut app, |ui| {
-        let at = ui.find("release-build.zip").unwrap();
-        ui.point_at(at.bounds().center());
-        ui.simulate([Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right))]);
-    });
-    assert_eq!(chosen(&app), [4]);
-    assert!(app.menu.is_some());
-    click(&mut app, "Remove");
-    assert!(app.menu.is_none(), "it closes by itself");
-    assert!(matches!(&app.dialog, Some(Dialog::Remove { ids, delete: false }) if *ids == [Id(4)]));
-    click(&mut app, "Remove the download");
-    assert!(app.dialog.is_none() && app.get(Id(4)).is_none());
+fn enter_after_a_click_belongs_to_the_clicked_row() {
+    let mut s = stage();
+    let place = pause_button_of(&mut s, BLENDER);
+    s.point_at(place);
+    s.down();
+    s.up();
+    assert_eq!(s.get(2).state, State::Paused);
+    finish(&mut s, 1);
+    s.key(Named::Enter);
+    assert_eq!((s.get(2).state, s.get(3).state), (State::Running, State::Running), "the same button again");
+}
+
+#[test]
+fn ctrl_and_shift_are_known_to_the_window() {
+    let mut s = stage();
+    assert_eq!(s.chosen(), [1], "the first one when it opens");
+    s.click(BLENDER);
+    assert_eq!(s.chosen(), [2]);
+    s.hold(Modifiers::COMMAND);
+    s.click(BLENDER);
+    s.click(BLENDER);
+    s.click(NASA);
+    assert_eq!(s.chosen(), [2, 5], "held once for both rows");
+    s.hold(Modifiers::SHIFT);
+    s.click(RELEASE);
+    assert_eq!(s.chosen(), [4, 5]);
+    // Ctrl is let go while a dialog is open.
+    s.hold(Modifiers::COMMAND);
+    s.stroke(Key::Character("n".into()), Code::KeyN);
+    assert!(matches!(s.app.dialog, Some(Dialog::Add(_))));
+    s.hold(Modifiers::empty());
+    s.click("Cancel");
+    s.click("site-backup-2026-12-24");
+    assert_eq!(s.chosen(), [3]);
+    // Or in another window.
+    s.hold(Modifiers::COMMAND);
+    s.event(Event::Window(window::Event::Unfocused));
+    s.click(NASA);
+    assert_eq!(s.chosen(), [5]);
+}
+
+#[test]
+fn shortcuts_work_on_any_keyboard() {
+    let mut s = stage();
+    s.hold(Modifiers::COMMAND);
+    // Ctrl A on an Arabic layout, then with Caps Lock.
+    s.stroke(Key::Character("ش".into()), Code::KeyA);
+    assert_eq!(s.chosen().len(), 7);
+    s.hold(Modifiers::empty());
+    s.key(Named::Escape);
+    assert!(s.chosen().is_empty());
+    s.hold(Modifiers::COMMAND);
+    s.stroke(Key::Character("A".into()), Code::KeyA);
+    assert_eq!(s.chosen().len(), 7);
+    s.hold(Modifiers::COMMAND | Modifiers::ALT);
+    s.stroke(Key::Character("n".into()), Code::KeyN);
+    assert!(s.app.dialog.is_none(), "AltGr writes a letter");
+}
+
+#[test]
+fn keys_belong_to_the_field_somebody_writes_in() {
+    let mut s = stage();
+    s.click("Find");
+    s.write("n");
+    let chosen = s.chosen();
+    s.key(Named::ArrowDown);
+    s.key(Named::Enter);
+    assert_eq!((s.app.page, s.chosen()), (Page::List(None), chosen));
+    s.write("asa");
+    assert_eq!(s.app.find, "nasa", "the cursor is still there");
+    s.click(NASA);
+    s.key(Named::Enter);
+    assert_eq!(s.app.page, Page::One(Id(5)), "and now they belong to the list");
+}
+
+#[test]
+fn arrow_keys_bring_the_row_into_view() {
+    let mut s = stage();
+    s.tell(Message::Filter(Filter::Finished));
+    assert!(s.find("6-krita-6.0-x64.appimage").is_some());
+    let last = s.app.shown().last().unwrap().name.clone();
+    s.key(Named::ArrowUp);
+    assert_eq!(s.chosen(), [137]);
+    let end = s.find(&last).expect("the last row is in view");
+    assert!(end.y > 800.0, "at the lower end: {end:?}");
+    s.key(Named::ArrowUp);
+    assert_eq!(s.find(&last), Some(end), "one step inside the view moves nothing");
+}
+
+#[test]
+fn the_summary_comes_and_goes_without_moving_the_list() {
+    let mut s = stage();
+    s.tell(Message::Filter(Filter::Finished));
+    s.key(Named::ArrowUp);
+    let last = s.app.shown().last().unwrap().name.clone();
+    let place = |s: &mut Stage| s.find(&last).map(|r| r.y);
+    let before = place(&mut s);
+    assert!(before.is_some());
+    s.key(Named::Escape);
+    assert!(s.chosen().is_empty());
+    assert_eq!(place(&mut s), before);
+    s.click(&last);
+    assert_eq!(place(&mut s), before);
+    s.tell(Message::Dock(Dock::Off));
+    assert_eq!(place(&mut s), before);
+}
+
+#[test]
+fn a_right_click_opens_the_menu_and_it_works() {
+    let mut s = stage();
+    s.right_click(RELEASE);
+    assert_eq!(s.chosen(), [4]);
+    s.click("Remove");
+    assert!(s.app.menu.is_none(), "it closes by itself");
+    assert!(matches!(&s.app.dialog, Some(Dialog::Remove { ids, .. }) if *ids == [Id(4)]));
+    s.click("Remove the download");
+    assert!(s.app.dialog.is_none() && s.app.get(Id(4)).is_none());
+}
+
+#[test]
+fn a_menu_closes_when_its_downloads_change() {
+    let mut s = stage();
+    s.right_click(BLENDER);
+    s.tell(Message::Tick);
+    assert!(s.app.menu.is_some());
+    s.sample.edit(Id(3), |d| d.state = State::Paused);
+    s.tell(Message::Tick);
+    assert!(s.app.menu.is_some(), "another one");
+    s.sample.edit(Id(2), |d| d.state = State::Paused);
+    s.tell(Message::Tick);
+    assert!(s.app.menu.is_none(), "Pause would become Resume under the pointer");
+    s.right_click(BLENDER);
+    finish(&mut s, 2);
+    assert!(s.chosen().is_empty() && s.app.menu.is_none());
+    s.tell(Message::Copy(String::new()));
+    assert!(!s.asked.iter().any(|a| a.contains("Clipboard")), "{:?}", s.asked);
+}
+
+#[test]
+fn the_menu_works_with_the_keyboard() {
+    let mut s = stage();
+    s.click(BLENDER);
+    s.key(Named::ContextMenu);
+    let marked = |s: &Stage| s.app.menu.as_ref().and_then(|m| m.marked);
+    assert_eq!(marked(&s), Some(0));
+    s.key(Named::ArrowDown);
+    s.key(Named::Enter);
+    assert_eq!(s.get(2).state, State::Paused, "Open, then Pause");
+    s.key(Named::ContextMenu);
+    s.key(Named::ArrowUp);
+    s.key(Named::Escape);
+    assert!(s.app.menu.is_none());
+    assert_eq!(s.chosen(), [2], "Escape closed only the menu");
+    s.key(Named::Escape);
+    assert!(s.chosen().is_empty());
 }
 
 #[test]
 fn nothing_behind_a_dialog_can_be_pressed() {
-    let mut app = start();
-    let place = open(&app).find("Pause all").unwrap().bounds().center();
-    click(&mut app, "Add a link");
-    assert!(matches!(app.dialog, Some(Dialog::Add(_))));
-    act(&mut app, |ui| {
-        assert!(ui.find("Pause all").is_err(), "not with the keyboard");
-        ui.point_at(place);
-        ui.simulate(iced_test::simulator::click());
-    });
-    assert!(app.list.iter().any(|d| d.state == State::Running));
-    key(&mut app, Key::Named(Named::Delete), Modifiers::empty());
-    assert!(matches!(app.dialog, Some(Dialog::Add(_))));
-    key(&mut app, Key::Named(Named::Escape), Modifiers::empty());
-    assert!(app.dialog.is_none());
+    let mut s = stage();
+    let place = s.find("Pause all").unwrap().center();
+    s.click("Add a link");
+    s.point_at(place);
+    s.down();
+    s.up();
+    assert_eq!(s.get(1).state, State::Running);
+    s.key(Named::Delete);
+    assert!(matches!(s.app.dialog, Some(Dialog::Add(_))));
+    s.key(Named::Escape);
+    assert!(s.app.dialog.is_none(), "at once, also with the cursor in a field");
+}
+
+fn found(name: &str) -> Result<Probe, String> {
+    Ok(Probe { name: name.into(), size: Some(9), resumable: true })
+}
+
+fn ready(app: &App) -> Option<zdm_protocol::New> {
+    if let Some(Dialog::Add(add)) = &app.dialog { add.ready(app.now()) } else { None }
 }
 
 #[test]
 fn a_link_is_asked_about_and_added() {
-    let mut app = start();
-    let found = |name: &str| Ok(Probe { name: name.into(), size: Some(9), resumable: true });
-    tell(&mut app, Message::AskAdd);
-    let ready = |app: &App| match &app.dialog {
-        Some(Dialog::Add(add)) => add.ready(app.now()),
-        _ => None,
-    };
-    tell(&mut app, Message::Dialog(Ask::Link("https://example.com/old.zip".into())));
-    tell(&mut app, Message::Dialog(Ask::Link(" https://example.com/new.iso ".into())));
-    tell(&mut app, Message::Dialog(Ask::Answered(1, found("old.zip"))));
-    assert_eq!(ready(&app), None, "a late answer about another link");
-    tell(&mut app, Message::Dialog(Ask::Answered(2, found("new.iso"))));
-    let new = ready(&app).unwrap();
+    let mut s = stage();
+    s.click("Add a link");
+    s.write("https://example.com/new.iso");
+    let new = ready(&s.app).expect("the sample has answered");
     assert_eq!((new.url.as_str(), new.name.as_str()), ("https://example.com/new.iso", "new.iso"));
     assert!(new.folder.ends_with("Programs"), "{}", new.folder);
     assert_eq!((new.connections, new.start_at, new.sha256), (8, None, None));
 
-    tell(&mut app, Message::Dialog(Ask::Checksum("abc".into())));
-    assert_eq!(ready(&app), None, "half a checksum");
-    tell(&mut app, Message::Dialog(Ask::Checksum("AB".repeat(32))));
-    tell(&mut app, Message::Dialog(Ask::Tonight(true)));
-    let new = ready(&app).unwrap();
+    let number = s.app.dialog_number;
+    s.tell(Message::Dialog(number, Ask::Answered(1, found("old.zip"))));
+    assert_eq!(ready(&s.app).unwrap().name, "new.iso", "a late answer about an older link");
+    s.tell(Message::Dialog(number, Ask::Checksum("abc".into())));
+    assert_eq!(ready(&s.app), None, "half a checksum");
+    s.tell(Message::Dialog(number, Ask::Checksum("AB".repeat(32))));
+    s.click("Tonight");
+    let new = ready(&s.app).unwrap();
     assert_eq!(new.sha256, Some("ab".repeat(32)));
-    assert!(new.start_at.is_some_and(|at| at > app.now()));
+    assert!(new.start_at.is_some_and(|at| at > s.app.now()));
 
-    tell(&mut app, Message::Dialog(Ask::Added(Err("The disk is full".into()))));
-    assert!(matches!(&app.dialog, Some(Dialog::Add(add)) if add.error.is_some()), "it stays to try again");
-    tell(&mut app, Message::Dialog(Ask::Added(Ok(Id(7)))));
-    assert!(app.dialog.is_none());
-    assert_eq!(chosen(&app), [7]);
+    s.tell(Message::Dialog(number, Ask::Added(Err("The disk is full.".into()))));
+    assert!(s.find("The disk is full.").is_some(), "it stays, to try again");
+    s.click("Download");
+    assert!(s.app.dialog.is_none());
+    assert_eq!(s.chosen(), [138]);
 }
 
 #[test]
-fn search_filters_and_pages() {
-    let mut app = start();
-    let names = |app: &App| app.shown().iter().map(|d| d.id.0).collect::<Vec<_>>();
-    click(&mut app, "Finished, 38");
-    assert_eq!(app.filter, Filter::Finished);
-    assert!(chosen(&app).is_empty(), "what can't be seen isn't chosen");
-    tell(&mut app, Message::Search("UBUNTU iso".into()));
-    assert_eq!(names(&app), [1], "the search looks everywhere");
-    tell(&mut app, Message::Go(Page::Settings));
-    tell(&mut app, Message::Go(Page::List(None)));
-    tell(&mut app, Message::Filter(Filter::Waiting));
-    assert_eq!(names(&app), [5, 7]);
-    tell(&mut app, Message::Go(Page::One(Id(5))));
-    app.engine.remove(Id(5), false);
-    tell(&mut app, Message::Tick);
-    assert_eq!(app.page, Page::List(None), "its download is gone");
+fn a_late_answer_never_lands_in_another_dialog() {
+    let mut s = stage();
+    s.click("Add a link");
+    s.write("https://example.com/one.iso");
+    let old = s.app.dialog_number;
+    let adding = s.begin(Message::Dialog(old, Ask::Send));
+    s.key(Named::Escape);
+    s.tell(Message::AskNewLink(Id(6)));
+    s.run(adding);
+    assert!(matches!(s.app.dialog, Some(Dialog::NewLink { .. })), "the new dialog stays");
+    assert!(s.app.get(Id(138)).is_some(), "and the download is in the list");
+    s.tell(Message::Dialog(old, Ask::Added(Err("The disk is full.".into()))));
+    assert!(matches!(&s.app.dialog, Some(Dialog::NewLink { error: None, .. })));
+    assert_eq!(s.app.notice.as_deref(), Some("The disk is full."));
+
+    // The same kind of dialog, opened again.
+    s.tell(Message::AskAdd);
+    let old = s.app.dialog_number;
+    s.tell(Message::AskAdd);
+    s.tell(Message::Dialog(s.app.dialog_number, Ask::Link("https://example.com/two.iso".into())));
+    s.tell(Message::Dialog(old, Ask::Answered(1, found("wrong.zip"))));
+    assert_eq!(ready(&s.app).unwrap().name, "two.iso");
+    s.tell(Message::CloseDialog);
+    s.app.notice = None;
+    s.tell(Message::Dialog(old, Ask::Linked(Err("Gone.".into()))));
+    assert_eq!(s.app.notice.as_deref(), Some("Gone."));
+}
+
+#[test]
+fn a_site_that_does_not_answer_can_be_asked_again_or_ignored() {
+    let mut s = stage();
+    s.click("Add a link");
+    let number = s.app.dialog_number;
+    let asking = s.begin(Message::Dialog(number, Ask::Link("https://example.com/film.mp4?x=1".into())));
+    assert_eq!(ready(&s.app), None, "still asking");
+    s.tell(Message::Dialog(number, Ask::Answered(1, Err("No answer.".into()))));
+    let new = ready(&s.app).expect("it can be added all the same");
+    assert_eq!(new.name, "", "the engine finds a name");
+    assert!(new.folder.ends_with("Video"));
+    drop(asking);
+    s.click("Try again");
+    assert_eq!(ready(&s.app).unwrap().name, "film.mp4?x=1", "the sample's answer");
+}
+
+#[test]
+fn writing_a_folder_goes_on_when_the_site_answers() {
+    let mut s = stage();
+    s.click("Add a link");
+    s.tell(Message::Dialog(s.app.dialog_number, Ask::Link("https://example.com/a.iso".into())));
+    s.click("C:/Users/me/Downloads/Programs");
+    s.write("X");
+    let number = s.app.dialog_number;
+    s.tell(Message::Dialog(number, Ask::Answered(1, Err("No answer.".into()))));
+    s.write("Y");
+    let Some(Dialog::Add(add)) = &s.app.dialog else { panic!() };
+    assert!(add.folder.contains("XY"), "{}", add.folder);
+}
+
+#[test]
+fn only_finished_files_can_be_deleted_too() {
+    let mut s = stage();
+    s.tell(Message::AskRemove(vec![Id(5)]));
+    assert!(s.find("Also delete the finished file, 391 MB").is_none());
+    assert!(s.find("It isn’t finished. The 408 MB that are here will be deleted.").is_some());
+    s.click("Cancel");
+
+    s.tell(Message::AskRemove(vec![Id(2), Id(5), Id(100)]));
+    assert!(s.find("Also delete the finished file, 391 MB").is_some());
+    s.tell(Message::Dialog(s.app.dialog_number, Ask::Delete(true)));
+    // One arrives while the question is on the screen.
+    finish(&mut s, 2);
+    s.click("Remove 3 downloads");
+    let removed = s.sample.removed.lock().unwrap().clone();
+    assert_eq!(removed, [(Id(2), false), (Id(5), false), (Id(100), true)]);
+
+    s.tell(Message::AskRemove(vec![Id(1)]));
+    finish(&mut s, 1);
+    assert!(s.find(words::REMOVE_ARRIVED).is_some());
+}
+
+#[test]
+fn an_empty_folder_becomes_the_usual_one() {
+    let sample = Sample::new();
+    sample.set_settings(Settings::default());
+    let mut s = Stage::new(sample);
+    let folder = s.app.settings.folder.clone();
+    assert!(std::path::Path::new(&folder).is_absolute(), "{folder}");
+    assert_eq!(s.sample.settings().folder, folder, "the engine knows it too");
+    s.click("Add a link");
+    s.write("https://example.com/a.iso");
+    assert!(ready(&s.app).unwrap().folder.starts_with(&folder));
+    let mut nowhere = Dialog::add(&Settings::default());
+    if let Dialog::Add(add) = &mut nowhere {
+        add.answer = crate::dialogs::Answer::Found(found("a.iso").unwrap());
+        assert_eq!(add.ready(0), None, "never a folder without a beginning");
+    }
+}
+
+#[test]
+fn searches_and_tabs_work_together() {
+    let mut s = stage();
+    s.click("Finished, 38");
+    assert!(s.chosen().is_empty(), "what can't be seen isn't chosen");
+    s.click("Search downloads");
+    s.write("example");
+    assert_eq!(s.app.filter, Filter::All, "a new search looks everywhere");
+    assert_eq!(s.shown().len(), 41, "three that are open and 38 finished ones");
+    s.click("Needs you, 1");
+    assert_eq!(s.shown(), [6], "a tab narrows the results");
+    s.write("s");
+    s.tell(Message::Search(String::new()));
+    s.tell(Message::Filter(Filter::All));
+
+    s.tell(Message::Find("KRITA".into()));
+    assert!(s.shown().contains(&100), "Find sees finished ones in All");
+    s.tell(Message::Filter(Filter::Running));
+    assert!(s.shown().is_empty(), "and only the tab elsewhere");
+    assert!(s.find("All, 7").is_some() && s.find("Finished, 7").is_some(), "the tabs count what was found");
+}
+
+#[test]
+fn a_file_of_unknown_size_is_never_complete() {
+    let mut s = stage();
+    s.sample.edit(Id(2), |d| {
+        d.size = None;
+        d.parts.truncate(1);
+        // The engine ends such a part where it has come to.
+        d.parts[0].end = d.parts[0].start + d.parts[0].done;
+    });
+    s.tell(Message::Tick);
+    s.click(BLENDER);
+    assert_eq!(crate::parts::working(s.get(2)), 1);
+    s.click("Connections");
+    assert!(s.find("100%").is_none_or(|r| r.y < 500.0), "only on the scale");
+    s.tell(Message::Go(Page::One(Id(2))));
+    assert!(s.find("1 part").is_some() && s.find("100%").is_none());
+    s.sample.edit(Id(2), |d| d.state = State::Paused);
+    s.tell(Message::Tick);
+    assert_eq!(crate::parts::working(s.get(2)), 0, "nothing comes while it rests");
+}
+
+#[test]
+fn a_download_before_its_first_byte() {
+    let mut s = stage();
+    s.sample.edit(Id(7), |d| (d.parts, d.size) = (Vec::new(), None));
+    s.tell(Message::Go(Page::One(Id(7))));
+    s.tell(Message::Tick);
+    assert!(s.find("0 parts").is_none() && s.find(words::NOT_BEGUN).is_some());
+}
+
+#[test]
+fn wishes_end_with_their_download() {
+    let mut s = stage();
+    for id in [2, 5] {
+        s.tell(Message::OpenWhenDone(Id(id), true));
+    }
+    s.app.engine.remove(Id(2), false);
+    s.tell(Message::Tick);
+    assert_eq!(s.app.prefs.open_folder.iter().copied().collect::<Vec<_>>(), [5]);
+}
+
+#[test]
+fn trouble_is_said_in_calm_words() {
+    let mut s = stage();
+    s.sample.edit(Id(1), |d| d.path = "nowhere/at/all.iso".into());
+    s.tell(Message::Tick);
+    s.tell(Message::ShowFolder(Id(1)));
+    assert_eq!(s.app.notice.as_deref(), Some(words::NO_FOLDER));
+    s.tell(Message::OpenPage("file:///etc/passwd".into()));
+    assert_eq!(s.app.notice.as_deref(), Some(words::NO_PAGE));
+}
+
+#[test]
+fn numbers_from_a_site_can_be_nonsense() {
+    let mut s = stage();
+    for id in [1, 2] {
+        s.sample.edit(Id(id), |d| {
+            (d.size, d.speed) = (Some(u64::MAX), 1);
+            d.problem = Some(Problem::NoSpace { needed: u64::MAX, free: 0 });
+        });
+    }
+    s.tell(Message::Tick);
+    s.hold(Modifiers::COMMAND);
+    s.stroke(Key::Character("a".into()), Code::KeyA);
+    s.tell(Message::Go(Page::One(Id(1))));
+    assert!(s.find("Speed").is_some());
+}
+
+#[test]
+fn closing_hides_the_window_first_and_never_waits_for_ever() {
+    let mut s = stage();
+    let closing = s.begin(Message::Close);
+    s.tell(Message::Close);
+    assert!(s.asked.is_empty(), "once is enough");
+    s.run(closing);
+    let at = |s: &Stage, what: &str| s.asked.iter().position(|a| a.contains(what));
+    let (hidden, exit) = (at(&s, "SetMode").or(at(&s, "Window")), at(&s, "Exit"));
+    assert!(hidden.is_some() && hidden < exit, "{:?}", s.asked);
+
+    let mut s = stage();
+    s.sample.stuck();
+    s.tell(Message::Close);
+    assert!(at(&s, "Exit").is_some(), "after a few seconds");
+}
+
+#[test]
+fn it_starts_without_an_engine() {
+    let mut app = App::new(Err("The list can't be read.".into()), None);
+    assert!(matches!(app.engine, Engine::Off));
+    app.prefs.open_folder.insert(3);
+    drop(app.update(Message::Resized(Size::new(1440.0, 900.0))));
+    drop(app.update(Message::Tick));
+    drop(app.update(Message::AskAdd));
+    assert!(app.dialog.is_none());
+    assert!(app.prefs.open_folder.contains(&3), "a list that can't be read isn't an empty one");
+    let mut s = stage();
+    s.app = app;
+    assert!(s.find(words::NO_ENGINE).is_some());
 }

@@ -7,7 +7,7 @@ use zdm_ui_kit::{Button, Icon, Kind, Level, Line, Piece, Tone, Ui, dim, gap};
 use crate::app::{App, Message, Page};
 use crate::kinds::{host, kind};
 use crate::list::{percent_of, picture_name, seconds_left, size_words};
-use crate::parts::{legend, main_parts, pieces, share};
+use crate::parts::{complete, legend, main_parts, pieces, share, working};
 use crate::summary::{facts, order};
 use crate::{format, words};
 
@@ -42,7 +42,7 @@ fn parts<'a>(ui: Ui, d: &Download) -> Element<'a, Message> {
         let speed = container(speed.spacing(gap::XS).align_y(Alignment::Center));
         let line = row![
             container(ui.text(range, Kind::Micro, t.fg_3)).width(dim::RANGE),
-            ui.lane(share(part), d.state == State::Running),
+            ui.lane(share(d, part).unwrap_or(0.0), d.state == State::Running),
             speed.align_right(Length::Fixed(dim::LANE_SPEED)),
         ];
         lines = lines.push(line.spacing(gap::L).align_y(Alignment::Center));
@@ -56,10 +56,10 @@ fn parts<'a>(ui: Ui, d: &Download) -> Element<'a, Message> {
     };
     // Splitting makes more parts than there are lines.
     let above = if d.parts.len() > shown.len() {
-        let working = d.parts.iter().filter(|p| share(p) < 1.0).count();
-        words::at_work(working, d.parts.len() - working)
+        let done = d.parts.iter().filter(|p| complete(d, p)).count();
+        words::at_work(working(d), done)
     } else {
-        words::each_over(d.parts.len(), host(&d.url))
+        words::each_over(d.parts.len(), &host(&d.url))
     };
     column![
         caption(ui, words::parts(d.parts.len()), above),
@@ -149,7 +149,7 @@ fn arrival<'a>(app: &App, d: &Download) -> Element<'a, Message> {
 
 pub fn view<'a>(app: &'a App, d: &'a Download) -> Element<'a, Message> {
     let ui = app.ui;
-    let below = format!("{}, {}", kind(picture_name(d)), words::from(&size_words(d), host(&d.url)));
+    let below = format!("{}, {}", kind(picture_name(d)), words::from(&size_words(d), &host(&d.url)));
     let names =
         column![ui.cut(d.name.as_str(), Kind::PageTitle, ui.t.fg), ui.cut(below, Kind::Plain, ui.t.fg_2)];
     let show = Message::ShowFolder(d.id);

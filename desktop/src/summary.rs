@@ -9,7 +9,7 @@ use crate::kinds::kind;
 use crate::list::{
     can_go_on, link_expired, part_of, percent_of, picture_name, seconds_left, size_words, tone_of,
 };
-use crate::parts::{connections, pieces_tab, share};
+use crate::parts::{connections, pieces_tab, working};
 use crate::prefs::Dock;
 use crate::{format, words};
 
@@ -38,8 +38,10 @@ pub fn facts<'a>(ui: Ui, d: &Download) -> [Vec<Element<'a, Message>>; 2] {
     let plain = |words: String| ui.cut(words, Kind::Small, t.fg);
     let path = d.path.trim_end_matches(['/', '\\']);
     let folder = path.rfind(['/', '\\']).map_or(path, |at| &path[..at.max(1)]);
-    let short = d.url.split_once("://").map_or(d.url.as_str(), |(_, rest)| rest);
-    let link = ui.link(short.to_string(), Message::OpenPage(d.url.clone()));
+    // Written the way it is read, so that what stands there is where it goes.
+    let address = crate::kinds::link(&d.url).map_or_else(|| d.url.clone(), String::from);
+    let short = address.split_once("://").map_or(address.as_str(), |(_, rest)| rest);
+    let link = ui.link(short.to_string(), Message::OpenPage(address.clone()));
     let resume = if d.resumable {
         ui.status(Icon::Check, words::YES, Tone::Good)
     } else {
@@ -67,13 +69,11 @@ fn numbers<'a>(ui: Ui, all: &[&Download], columns: usize) -> Element<'a, Message
     let value = |(value, unit): (String, &'static str)| ui.value(value, unit);
     let none = || ("–".to_string(), "");
     let left = all.iter().filter_map(|d| seconds_left(d)).max().map_or_else(none, format::left);
-    let speed = format::speed(all.iter().map(|d| d.speed).sum());
+    let speed = format::speed(format::total(all.iter().map(|d| d.speed)));
     let mut cells = vec![(words::SPEED, value(speed)), (words::TIME_LEFT, value(left))];
     if let [one] = all {
-        // Connections that still bring something.
-        let working = one.parts.iter().filter(|p| share(p) < 1.0).count();
         cells.push((words::AVERAGE, value(format::speed(one.average))));
-        cells.push((words::CONNECTIONS, value((working.to_string(), ""))));
+        cells.push((words::CONNECTIONS, value((working(one).to_string(), ""))));
     }
     ui.numbers(columns, cells)
 }
@@ -87,9 +87,10 @@ fn title<'a>(ui: Ui, d: &Download, style: Kind) -> Element<'a, Message> {
 /// The large percentage, what is here, and when the rest comes.
 fn progress<'a>(app: &App, all: &[&Download], space: f32) -> Element<'a, Message> {
     let ui = app.ui;
-    let done =
-        all.iter().map(|d| if d.state == State::Done { d.size.unwrap_or(d.done) } else { d.done }).sum();
-    let size: Option<u64> = all.iter().map(|d| d.size).sum();
+    let done = format::total(
+        all.iter().map(|d| if d.state == State::Done { d.size.unwrap_or(d.done) } else { d.done }),
+    );
+    let size: Option<u64> = all.iter().try_fold(0_u64, |all, d| Some(all.saturating_add(d.size?)));
     let (percent, part, tone) = match all {
         [one] => (percent_of(one), part_of(one), tone_of(one)),
         _ => {
@@ -101,7 +102,7 @@ fn progress<'a>(app: &App, all: &[&Download], space: f32) -> Element<'a, Message
     let here = size.map_or_else(|| format::size(done), |size| format::size_of(done, size));
     let last = all.iter().filter_map(|d| seconds_left(d)).max();
     let below = match (all, last) {
-        (_, Some(seconds)) => words::ready_at(&format::clock(app.now() + seconds as i64)),
+        (_, Some(seconds)) => format::ready(seconds, app.now()),
         ([one], None) => match one.state {
             State::Done => one.finished.map_or(words::HERE.into(), |at| format::day(at, app.now())),
             State::Paused => words::PAUSED.into(),
@@ -230,7 +231,7 @@ pub fn bottom<'a>(app: &App, chosen: &[&'a Download]) -> Element<'a, Message> {
 /// Several at once: what they are together, and each of them in one line.
 fn several<'a>(app: &App, all: &[&'a Download], side: bool) -> Element<'a, Message> {
     let ui = app.ui;
-    let size = all.iter().filter_map(|d| d.size).sum();
+    let size = format::total(all.iter().filter_map(|d| d.size));
     let count = column![
         ui.text(words::chosen(all.len()), Kind::Title, ui.t.fg),
         ui.text(words::together(&format::size(size)), Kind::Micro, ui.t.fg_3)

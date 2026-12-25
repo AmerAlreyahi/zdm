@@ -1,5 +1,6 @@
 //! What the window remembers between two starts. The engine keeps its own settings.
 use std::collections::BTreeSet;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -74,22 +75,23 @@ impl Prefs {
             std::fs::create_dir_all(folder)?;
         }
         let new = file.with_extension("new");
-        std::fs::write(&new, serde_json::to_vec_pretty(self)?)?;
+        let mut file_now = std::fs::File::create(&new)?;
+        file_now.write_all(&serde_json::to_vec_pretty(self)?)?;
+        // On the disk before the name changes, or a power cut leaves an empty file.
+        file_now.sync_all()?;
+        drop(file_now);
         std::fs::rename(new, file)
     }
 }
 
 /// The folder for ZDM's own files, by the custom of each system.
 pub fn folder() -> Option<PathBuf> {
-    let set = |name| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
-    let base = if cfg!(windows) {
-        set("LOCALAPPDATA")?
-    } else if cfg!(target_os = "macos") {
-        set("HOME")?.join("Library/Application Support")
-    } else {
-        set("XDG_CONFIG_HOME").filter(|p| p.is_absolute()).or_else(|| Some(set("HOME")?.join(".config")))?
-    };
-    Some(base.join("zdm"))
+    Some(dirs::config_local_dir()?.join("zdm"))
+}
+
+/// The folder where people expect their downloads.
+pub fn downloads() -> Option<PathBuf> {
+    dirs::download_dir().or_else(|| Some(dirs::home_dir()?.join("Downloads")))
 }
 
 #[cfg(test)]

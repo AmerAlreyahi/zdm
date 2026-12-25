@@ -23,7 +23,7 @@ pub struct MenuEntry<M> {
 pub struct Head<'a> {
     pub icon: Option<(Icon, Tone)>,
     pub title: String,
-    pub sub: Option<&'a str>,
+    pub sub: Option<String>,
     /// What the button that closes it is called.
     pub close: &'a str,
 }
@@ -161,12 +161,13 @@ impl Ui {
     }
 
     /// A menu at the pointer, or above the last button of the page. It is moved so that all of it is
-    /// inside the window.
+    /// inside the window. `marked` is the entry the arrow keys stand on.
     pub fn menu<'a, M: Clone + 'a>(
         self,
         at: Option<Point>,
         window: Size,
         close: M,
+        marked: Option<usize>,
         entries: Vec<MenuEntry<M>>,
     ) -> Element<'a, M> {
         const WIDTH: f32 = 236.0;
@@ -174,7 +175,7 @@ impl Ui {
         let apart = entries.iter().filter(|e| e.apart).count() as f32;
         let height = entries.len() as f32 * dim::CONTROL + apart * 13.0 + 14.0;
         let mut lines = Column::new();
-        for entry in entries {
+        for (i, entry) in entries.into_iter().enumerate() {
             if entry.apart {
                 lines = lines.push(container(self.rule()).padding([6, 0]));
             }
@@ -186,8 +187,9 @@ impl Ui {
                 .height(dim::CONTROL)
                 .on_press(entry.press.clone())
                 .style(move |_, status| button::Style {
-                    background: matches!(status, button::Status::Hovered | button::Status::Pressed)
-                        .then_some(t.hover.into()),
+                    background: (marked == Some(i)
+                        || matches!(status, button::Status::Hovered | button::Status::Pressed))
+                    .then_some(t.hover.into()),
                     border: Border::default().rounded(6),
                     ..button::Style::default()
                 });
@@ -228,7 +230,7 @@ impl Ui {
         self,
         glyph: Icon,
         title: &'a str,
-        words: &'a str,
+        words: impl iced::widget::text::IntoFragment<'a>,
         buttons: Vec<Element<'a, M>>,
     ) -> Element<'a, M> {
         let t = self.t;

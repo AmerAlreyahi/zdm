@@ -7,6 +7,12 @@ use crate::icons::{Icon, icon};
 use crate::tokens::{RADIUS, gap};
 use crate::ui::{Kind, Tone, Ui};
 
+/// A share of the width. A share of nothing would take all the room, so it is left out.
+fn portion(share: f32) -> Option<Length> {
+    let share = (share * 1000.0) as u16;
+    (share > 0).then_some(Length::FillPortion(share))
+}
+
 impl Ui {
     pub fn checkbox<'a, M: Clone + 'a>(self, on: bool, press: M) -> Element<'a, M> {
         let t = self.t;
@@ -105,8 +111,8 @@ impl Ui {
             border: Border { color: t.accent, width: 3.5, radius: 6.5.into() },
             ..container::Style::default()
         });
-        let of = |x: f32| Length::FillPortion((x * 1000.0) as u16);
-        stack![bar, row![Space::new().width(of(part)), head, Space::new().width(of(1.0 - part))]].into()
+        let space = |x: f32| portion(x).map(|width| Space::new().width(width));
+        stack![bar, row![].push(space(part)).push(head).push(space(1.0 - part))].into()
     }
 
     /// The scale below a thick bar.
@@ -175,5 +181,17 @@ impl Ui {
                 ..container::Style::default()
             })
             .into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_head_of_a_lane_stays_at_the_ends() {
+        assert_eq!(portion(0.0), None, "at the very start");
+        assert_eq!(portion(1.0 - 0.9995), None, "just before the end");
+        assert_eq!(portion(0.25), Some(Length::FillPortion(250)));
     }
 }

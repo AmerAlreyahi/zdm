@@ -1,0 +1,214 @@
+//! The window without a screen, for tests. Unlike a picture it stays open: fields keep their cursor, buttons
+//! stay half pressed and lists stay where they were scrolled to, from one step to the next.
+use std::sync::Arc;
+use std::time::Duration;
+
+use iced::advanced::renderer::Headless as _;
+use iced::advanced::widget::operation::{Operation as _, Outcome};
+use iced::advanced::{clipboard, widget};
+use iced::futures::StreamExt as _;
+use iced::keyboard::key::{Code, Named, Physical};
+use iced::keyboard::{self, Key, Location, Modifiers};
+use iced::{Event, Point, Rectangle, Renderer, Size, Task, mouse, window};
+use iced_test::Selector;
+use iced_test::runtime::user_interface::{Cache, UserInterface};
+use iced_test::runtime::{Action, task};
+use zdm_protocol::{Download, Id};
+
+use crate::app::{App, Message, heard};
+use crate::engine::Engine;
+use crate::sample::{self, Sample};
+use crate::view::view;
+
+pub struct Stage {
+    pub app: App,
+    pub sample: Arc<Sample>,
+    /// What the window asked of the system.
+    pub asked: Vec<String>,
+    cache: Option<Cache>,
+    renderer: Renderer,
+    pointer: Point,
+    held: Modifiers,
+    clock: tokio::runtime::Runtime,
+    window: window::Id,
+}
+
+type Ui<'a> = UserInterface<'a, Message, iced::Theme, Renderer>;
+
+impl Stage {
+    pub fn new(sample: Sample) -> Self {
+        let sample = Arc::new(sample);
+        let mut app = App::new(Ok(Engine::Sample(sample.clone())), None);
+        app.fixed_now = Some(sample::now());
+        let clock = tokio::runtime::Builder::new_current_thread().enable_all().start_paused(true).build();
+        let clock = clock.unwrap();
+        let renderer = clock.block_on(Renderer::new(zdm_ui_kit::SANS, 16.into(), Some("tiny-skia"))).unwrap();
+        let mut stage = Self {
+            app,
+            sample,
+            asked: Vec::new(),
+            cache: Some(Cache::new()),
+            renderer,
+            pointer: Point::ORIGIN,
+            held: Modifiers::empty(),
+            clock,
+            window: window::Id::unique(),
+        };
+        stage.tell(Message::Opened(stage.window));
+        stage.tell(Message::Resized(Size::new(1440.0, 956.0)));
+        stage
+    }
+
+    /// Work with the window as it is now, and keep what its parts remember.
+    fn with<T>(&mut self, work: impl FnOnce(&mut Ui<'_>, &mut Renderer) -> T) -> T {
+        let cache = self.cache.take().unwrap();
+        let mut ui = UserInterface::build(view(&self.app), self.app.size, cache, &mut self.renderer);
+        let answer = work(&mut ui, &mut self.renderer);
+        self.cache = Some(ui.into_cache());
+        answer
+    }
+
+    /// Something happens in the window. Its messages are answered in the same order as in the real one.
+    pub fn event(&mut self, event: Event) {
+        let pointer = mouse::Cursor::Available(self.pointer);
+        let (mut messages, status) = self.with(|ui, renderer| {
+            let mut messages = Vec::new();
+            let events = [event.clone()];
+            let (_, status) = ui.update(&events, pointer, renderer, &mut clipboard::Null, &mut messages);
+            (messages, status[0])
+        });
+        messages.extend(heard(event, status, self.window));
+        messages.into_iter().for_each(|m| self.tell(m));
+        // The window is built again after every answer.
+        self.with(|_, _| ());
+    }
+
+    pub fn tell(&mut self, message: Message) {
+        let task = self.app.update(message);
+        self.with(|_, _| ());
+        self.run(task);
+    }
+
+    /// Like `tell`, but the work it begins isn't done yet.
+    pub fn begin(&mut self, message: Message) -> Task<Message> {
+        let task = self.app.update(message);
+        self.with(|_, _| ());
+        task
+    }
+
+    pub fn run(&mut self, task: Task<Message>) {
+        let Some(mut actions) = task::into_stream(task) else { return };
+        while let Some(action) = self.next(&mut actions) {
+            match action {
+                Action::Output(message) => self.tell(message),
+                Action::Widget(operation) => self.operate(operation),
+                other => self.asked.push(format!("{other:?}")),
+            }
+        }
+    }
+
+    fn next<S: iced::futures::Stream + Unpin>(&self, actions: &mut S) -> Option<S::Item> {
+        // Time jumps ahead while nothing else can happen.
+        let next = async { tokio::time::timeout(Duration::from_secs(60), actions.next()).await };
+        self.clock.block_on(next).ok().flatten()
+    }
+
+    fn operate(&mut self, operation: Box<dyn widget::Operation>) {
+        let mut next = Some(operation);
+        while let Some(mut operation) = next.take() {
+            self.with(|ui, renderer| ui.operate(renderer, operation.as_mut()));
+            if let Outcome::Chain(then) = operation.finish() {
+                next = Some(then);
+            }
+        }
+    }
+
+    // ---- like a person ----
+
+    /// Where these words can be seen.
+    pub fn find(&mut self, words: &str) -> Option<Rectangle> {
+        let mut search = Selector::find(words);
+        self.with(|ui, renderer| ui.operate(renderer, &mut widget::operation::black_box(&mut search)));
+        match search.finish() {
+            Outcome::Some(found) => found.and_then(|text| text.visible_bounds()),
+            _ => None,
+        }
+    }
+
+    #[track_caller]
+    pub fn point(&mut self, words: &str) {
+        let place = self.find(words).unwrap_or_else(|| panic!("{words:?} can't be seen"));
+        self.point_at(place.center());
+    }
+
+    pub fn point_at(&mut self, at: Point) {
+        self.pointer = at;
+        self.event(Event::Mouse(mouse::Event::CursorMoved { position: at }));
+    }
+
+    pub fn down(&mut self) {
+        self.event(Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)));
+    }
+
+    pub fn up(&mut self) {
+        self.event(Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)));
+    }
+
+    #[track_caller]
+    pub fn click(&mut self, words: &str) {
+        self.point(words);
+        self.down();
+        self.up();
+    }
+
+    #[track_caller]
+    pub fn right_click(&mut self, words: &str) {
+        self.point(words);
+        self.event(Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)));
+        self.event(Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Right)));
+    }
+
+    pub fn hold(&mut self, keys: Modifiers) {
+        self.held = keys;
+        self.event(Event::Keyboard(keyboard::Event::ModifiersChanged(keys)));
+    }
+
+    pub fn stroke(&mut self, key: Key, place: Code) {
+        self.event(Event::Keyboard(keyboard::Event::KeyPressed {
+            text: match (&key, self.held.is_empty()) {
+                (Key::Character(c), true) => Some(c.clone()),
+                _ => None,
+            },
+            modified_key: key.clone(),
+            key,
+            physical_key: Physical::Code(place),
+            location: Location::Standard,
+            modifiers: self.held,
+            repeat: false,
+        }));
+    }
+
+    pub fn key(&mut self, key: Named) {
+        self.stroke(Key::Named(key), Code::Fn);
+    }
+
+    pub fn write(&mut self, words: &str) {
+        for c in words.chars() {
+            self.stroke(Key::Character(c.to_string().into()), Code::Fn);
+        }
+    }
+
+    // ---- to look at ----
+
+    pub fn chosen(&self) -> Vec<u64> {
+        self.app.chosen.ids().map(|id| id.0).collect()
+    }
+
+    pub fn shown(&self) -> Vec<u64> {
+        self.app.shown().iter().map(|d| d.id.0).collect()
+    }
+
+    pub fn get(&self, id: u64) -> &Download {
+        self.app.get(Id(id)).unwrap()
+    }
+}

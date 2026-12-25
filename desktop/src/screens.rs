@@ -2,6 +2,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use iced::keyboard::Modifiers;
 use iced::{Point, Size};
 use zdm_protocol::{Id, Probe};
 use zdm_ui_kit::{FONTS, Press, SANS};
@@ -14,7 +15,7 @@ use crate::prefs::{Dock, Mode};
 use crate::sample::{self, Sample};
 
 pub fn app(sample: Sample, size: Size, light: bool) -> App {
-    let mut app = App::new(Engine::Sample(Arc::new(sample)), None);
+    let mut app = App::new(Ok(Engine::Sample(Arc::new(sample))), None);
     app.fixed_now = Some(sample::now());
     let mega = |v: &[f32]| v.iter().map(|x| x * 1_000_000.0).collect();
     app.history.all = mega(&sample::ALL_SPEED);
@@ -24,13 +25,13 @@ pub fn app(sample: Sample, size: Size, light: bool) -> App {
     app
 }
 
-pub fn tell(app: &mut App, message: Message) {
+fn tell(app: &mut App, message: Message) {
     // The task is for a real window.
     drop(app.update(message));
 }
 
 /// The window with nobody in front of it.
-pub fn open(app: &App) -> iced_test::Simulator<'_, Message> {
+fn open(app: &App) -> iced_test::Simulator<'_, Message> {
     let mut settings = iced::Settings { default_font: SANS, ..iced::Settings::default() };
     settings.fonts.extend(FONTS.map(Into::into));
     iced_test::Simulator::with_size(settings, app.size, crate::view::view(app))
@@ -61,7 +62,8 @@ fn pictures() {
         draw(&main, &name("SideConnections"));
 
         let mut several = app(Sample::new(), at(849.0), light);
-        tell(&mut several, Message::Press(Id(3), Press::Shift));
+        tell(&mut several, Message::Held(Modifiers::SHIFT));
+        tell(&mut several, Message::Press(Id(3), Press::Once));
         tell(&mut several, Message::Menu(Id(3), Point::new(559.0, 404.0)));
         draw(&several, &name("Several"));
 
@@ -72,37 +74,52 @@ fn pictures() {
         draw(&bottom, &name("BottomPieces"));
         tell(&mut bottom, Message::Tab(Tab::Connections));
         draw(&bottom, &name("BottomConnections"));
-        tell(&mut bottom, Message::Press(Id(3), Press::Shift));
+        tell(&mut bottom, Message::Held(Modifiers::SHIFT));
+        tell(&mut bottom, Message::Press(Id(3), Press::Once));
         draw(&bottom, &name("BottomSeveral"));
 
         let mut one = app(Sample::new(), at(870.0), light);
-        tell(&mut one, Message::Press(Id(1), Press::Double));
+        tell(&mut one, Message::Press(Id(1), Press::Twice));
         draw(&one, &name("One"));
         tell(&mut one, Message::Go(Page::One(Id(6))));
         draw(&one, &name("OneExpired"));
 
         let mut split = app(Sample::split(), at(870.0), light);
-        tell(&mut split, Message::Press(Id(1), Press::Double));
+        tell(&mut split, Message::Press(Id(1), Press::Twice));
         draw(&split, &name("OneSplit"));
 
         let mut add = app(Sample::new(), at(900.0), light);
         tell(&mut add, Message::AskAdd);
         draw(&add, &name("AddEmpty"));
         let link = "https://releases.ubuntu.com/26.04/ubuntu-26.04-desktop-amd64.iso";
-        tell(&mut add, Message::Dialog(Ask::Link(link.into())));
+        let number = add.dialog_number;
+        tell(&mut add, Message::Dialog(number, Ask::Link(link.into())));
         let found = Probe {
             name: "ubuntu-26.04-desktop-amd64.iso".into(),
             size: Some(5_900_000_000),
             resumable: true,
         };
-        tell(&mut add, Message::Dialog(Ask::Answered(1, Ok(found))));
+        let number = add.dialog_number;
+        tell(&mut add, Message::Dialog(number, Ask::Answered(1, Ok(found))));
         draw(&add, &name("Add"));
+        let number = add.dialog_number;
+        tell(&mut add, Message::Dialog(number, Ask::Link("https://example.com/film.mp4".into())));
+        let failed = Ask::Answered(2, Err("The site didn't answer.".into()));
+        let number = add.dialog_number;
+        tell(&mut add, Message::Dialog(number, failed));
+        draw(&add, &name("AddFailed"));
         tell(&mut add, Message::CloseDialog);
         tell(&mut add, Message::AskRemove(vec![Id(5)]));
         draw(&add, &name("Remove"));
+        tell(&mut add, Message::AskRemove(vec![Id(5), Id(100), Id(101)]));
+        draw(&add, &name("RemoveMixed"));
         tell(&mut add, Message::AskNewLink(Id(6)));
         draw(&add, &name("NewLink"));
 
+        let mut broken = App::new(Err("ZDM can't use the folder where it keeps its list.".into()), None);
+        tell(&mut broken, Message::Resized(at(760.0)));
+        tell(&mut broken, Message::Mode(if light { Mode::Light } else { Mode::Dark }));
+        draw(&broken, &name("NoEngine"));
         draw(&app(Sample::empty(), at(760.0), light), &name("Empty"));
 
         let mut other = app(Sample::new(), at(1500.0), light);

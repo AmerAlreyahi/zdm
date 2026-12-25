@@ -2,19 +2,15 @@
 use iced::advanced::layout::{Layout, Limits, Node};
 use iced::advanced::widget::{Operation, Tree, tree};
 use iced::advanced::{Clipboard, Renderer as _, Shell, Widget, mouse, overlay, renderer};
-use iced::keyboard::{self, Modifiers};
 use iced::{Border, Element, Event, Length, Point, Rectangle, Renderer, Shadow, Size, Theme, Vector};
 
 use crate::tokens::{RADIUS, Tokens, gap};
 
-/// How a row was clicked.
+/// How a row was clicked. Which keys were held is known to the window, not to a row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Press {
-    Plain,
-    /// Ctrl, or Command on a Mac.
-    Add,
-    Shift,
-    Double,
+    Once,
+    Twice,
 }
 
 pub(crate) struct Row<'a, M> {
@@ -30,7 +26,6 @@ pub(crate) struct Row<'a, M> {
 
 #[derive(Default)]
 struct State {
-    keys: Modifiers,
     last: Option<mouse::Click>,
     over: bool,
 }
@@ -91,22 +86,14 @@ impl<M> Widget<M, Theme, Renderer> for Row<'_, M> {
         let state = tree.state.downcast_mut::<State>();
         let over = cursor.is_over(layout.bounds());
         match event {
-            Event::Keyboard(keyboard::Event::ModifiersChanged(keys)) => state.keys = *keys,
             Event::Mouse(mouse::Event::ButtonPressed(button)) if over && !shell.is_event_captured() => {
                 let Some(at) = cursor.position() else { return };
                 match button {
                     mouse::Button::Left => {
                         let click = mouse::Click::new(at, *button, state.last);
                         state.last = Some(click);
-                        let press = if state.keys.shift() {
-                            Press::Shift
-                        } else if state.keys.command() {
-                            Press::Add
-                        } else if click.kind() == mouse::click::Kind::Double {
-                            Press::Double
-                        } else {
-                            Press::Plain
-                        };
+                        let twice = click.kind() == mouse::click::Kind::Double;
+                        let press = if twice { Press::Twice } else { Press::Once };
                         shell.publish((self.on_press)(press));
                     }
                     mouse::Button::Right => shell.publish((self.on_menu)(at)),

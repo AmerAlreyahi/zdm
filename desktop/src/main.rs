@@ -14,6 +14,8 @@ mod prefs;
 mod sample;
 #[cfg(test)]
 mod screens;
+#[cfg(test)]
+mod stage;
 mod summary;
 mod system;
 #[cfg(test)]
@@ -21,10 +23,7 @@ mod tests;
 mod view;
 mod words;
 
-use std::sync::Arc;
-
 use app::{App, Message};
-use engine::Engine;
 use iced::{Size, Task, Theme, theme, window};
 use zdm_ui_kit::{FONTS, SANS, dim};
 
@@ -43,9 +42,8 @@ fn base(app: &App) -> Theme {
 }
 
 fn boot() -> (App, Task<Message>) {
-    // Runs inside of tokio, so the real engine can be opened here.
-    let engine = Engine::Sample(Arc::new(sample::Sample::new()));
-    let app = App::new(engine, prefs::folder().map(|f| f.join("window.json")));
+    // Runs inside of tokio, which the engine needs.
+    let app = App::new(engine::open(), prefs::folder().map(|f| f.join("window.json")));
     (app, iced::system::theme().map(Message::System))
 }
 

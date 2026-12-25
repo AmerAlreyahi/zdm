@@ -4,7 +4,7 @@ use iced::{Alignment, Element, Length};
 use zdm_protocol::{Download, Problem, State};
 use zdm_ui_kit::{Button, Field, Icon, Kind, Tone, dim, gap};
 
-use crate::app::{App, Filter, Message, Page};
+use crate::app::{App, Filter, LIST, Message, Page};
 use crate::kinds::{Category, host};
 use crate::prefs::Dock;
 use crate::{format, summary, words};
@@ -12,7 +12,7 @@ use crate::{format, summary, words};
 /// Seconds until it is here, when that can be known.
 pub fn seconds_left(d: &Download) -> Option<u64> {
     let rest = d.size?.saturating_sub(d.done);
-    (d.state == State::Running && d.speed > 0).then(|| (rest + d.speed / 2) / d.speed)
+    (d.state == State::Running && d.speed > 0).then(|| rest.saturating_add(d.speed / 2) / d.speed)
 }
 
 pub fn part_of(d: &Download) -> f32 {
@@ -104,7 +104,7 @@ fn line<'a>(app: &App, d: &'a Download, files: bool, above: bool) -> Element<'a,
     let id = d.id;
     let names = column![
         ui.cut(d.name.as_str(), Kind::Name, t.fg),
-        ui.cut(words::from(&size_words(d), host(&d.url)), Kind::Micro, t.fg_3)
+        ui.cut(words::from(&size_words(d), &host(&d.url)), Kind::Micro, t.fg_3)
     ];
     let name = row![
         ui.checkbox(app.chosen.has(id), Message::Check(id)),
@@ -162,9 +162,9 @@ fn table(app: &App, files: bool) -> Element<'_, Message> {
     // ponytail: every row is built each time, fine for thousands; build only the visible ones if lists get longer.
     let rows = shown.iter().enumerate().map(|(i, d)| {
         let beside = i == 0 || app.chosen.has(d.id) || app.chosen.has(shown[i - 1].id);
-        line(app, d, files, !beside)
+        (d.id, line(app, d, files, !beside))
     });
-    let rows = ui.scroll(Column::with_children(rows).spacing(gap::HAIR)).height(Length::Fill);
+    let rows = ui.scroll(ui.rows(rows)).id(LIST).height(Length::Fill);
     column![container(head).height(dim::TABLE_HEAD), rows].spacing(gap::M).into()
 }
 
@@ -214,26 +214,26 @@ fn filters(app: &App) -> Element<'_, Message> {
             Filter::NeedsYou => words::NEEDS_YOU,
             Filter::Finished => words::FINISHED,
         };
-        let count = app.list.iter().filter(|d| f.fits(d.state)).count();
+        let count = app.count(f);
         (words::counted(name, count), app.filter == f, Message::Filter(f))
     });
     let mut find = Field::new(&app.find, words::FIND, Message::Find);
     find.icon = Some(Icon::Search);
-    let mut end = Row::new().spacing(gap::M);
-    if app.prefs.dock == Dock::Off {
-        end = end.push(ui.icon_button(
-            Button::Plain,
-            Icon::DockSide,
-            words::SHOW_SUMMARY,
-            dim::CONTROL,
-            Some(Message::Dock(Dock::Side)),
-        ));
-    }
-    ui.between(ui.choice(parts.into()), end.push(container(ui.field(find)).width(dim::FIND)))
+    // The field stays first: the button must not take its place, or the cursor would be lost.
+    let show = (app.prefs.dock == Dock::Off).then(|| {
+        let press = Some(Message::Dock(Dock::Side));
+        ui.icon_button(Button::Plain, Icon::DockSide, words::SHOW_SUMMARY, dim::CONTROL, press)
+    });
+    let end = Row::new().push(container(ui.field(find)).width(dim::FIND)).push(show).spacing(gap::M);
+    ui.between(ui.choice(parts.into()), end)
 }
 
 pub fn view(app: &App, category: Option<Category>) -> Element<'_, Message> {
     let ui = app.ui;
+    if let Some(why) = &app.broken {
+        let words = format!("{} {why}", words::NO_ENGINE_SUB);
+        return ui.still_page(ui.empty(Icon::Info, words::NO_ENGINE, words, Vec::new()));
+    }
     let add = ui.button(Button::Main, Some(Icon::Plus), words::ADD_LINK, Some(Message::AskAdd));
     if app.list.is_empty() {
         return ui.still_page(ui.empty(Icon::Download, words::EMPTY_TITLE, words::EMPTY, vec![add]));
@@ -243,7 +243,7 @@ pub fn view(app: &App, category: Option<Category>) -> Element<'_, Message> {
     let mut page = Column::new().spacing(gap::PAGE);
     if let Some(category) = category {
         let files = app.shown();
-        let size = files.iter().filter_map(|d| d.size).sum();
+        let size = format::total(files.iter().filter_map(|d| d.size));
         page = page.push(head(app, category.name(), words::files(files.len(), &format::size(size)), buttons));
     } else {
         page = page.push(head(app, words::DOWNLOADS, overview(app), buttons)).push(filters(app));
@@ -254,15 +254,16 @@ pub fn view(app: &App, category: Option<Category>) -> Element<'_, Message> {
     // Without room beside the list the summary goes below it.
     let narrow = app.size.width < dim::NARROW && app.prefs.dock == Dock::Side;
     let dock = if narrow { Dock::Bottom } else { app.prefs.dock };
-    let body: Element<'_, Message> = match dock {
-        _ if chosen.is_empty() => table.into(),
-        Dock::Off => table.into(),
-        Dock::Side => {
-            let summary = container(summary::side(app, &chosen)).width(dim::SUMMARY);
-            row![table, summary].spacing(gap::PAGE).into()
+    let (mut side, mut below) = (None, None);
+    if !chosen.is_empty() {
+        match dock {
+            Dock::Side => side = Some(container(summary::side(app, &chosen)).width(dim::SUMMARY)),
+            Dock::Bottom => below = Some(summary::bottom(app, &chosen)),
+            Dock::Off => {}
         }
-        Dock::Bottom => column![table, summary::bottom(app, &chosen)].spacing(gap::PAGE).into(),
-    };
+    }
+    // The list has the same place with and without a summary, so it never jumps to its top.
+    let body = column![row![table].push(side).spacing(gap::PAGE)].push(below).spacing(gap::PAGE);
     ui.still_page(page.push(body))
 }
 

@@ -7,6 +7,12 @@ use zdm_protocol::{Download, Id, New, Part, Probe, Problem, Settings, State};
 /// Has the same functions as the real engine.
 pub struct Sample {
     list: Mutex<Vec<Download>>,
+    settings: Mutex<Settings>,
+    /// Removed downloads, and whether their file went too.
+    #[cfg(test)]
+    pub removed: Mutex<Vec<(Id, bool)>>,
+    #[cfg(test)]
+    stuck: std::sync::atomic::AtomicBool,
 }
 
 const MB: u64 = 1_000_000;
@@ -168,13 +174,23 @@ fn finished() -> Vec<Download> {
 
 impl Sample {
     pub fn new() -> Self {
-        let list = unfinished().into_iter().chain(finished()).collect();
-        Self { list: Mutex::new(list) }
+        Self::with(unfinished().into_iter().chain(finished()).collect())
+    }
+
+    fn with(list: Vec<Download>) -> Self {
+        Self {
+            list: Mutex::new(list),
+            settings: Mutex::new(Settings { folder: FOLDER.into(), ..Settings::default() }),
+            #[cfg(test)]
+            removed: Mutex::default(),
+            #[cfg(test)]
+            stuck: Default::default(),
+        }
     }
 
     #[cfg(test)]
     pub fn empty() -> Self {
-        Self { list: Mutex::default() }
+        Self::with(Vec::new())
     }
 
     /// The first download after its parts were split: 18 of them, 8 at work.
@@ -186,6 +202,14 @@ impl Sample {
         let url = "https://releases.ubuntu.com/26.04/ubuntu-26.04-desktop-amd64.iso";
         sample.open()[0] = download(1, url, "Programs", 5_900 * MB, &parts, State::Running);
         sample
+    }
+
+    /// Change one download from the outside, like the network does.
+    #[cfg(test)]
+    pub fn edit(&self, id: Id, change: impl FnOnce(&mut Download)) {
+        if let Some(d) = self.open().iter_mut().find(|d| d.id == id) {
+            change(d);
+        }
     }
 
     fn open(&self) -> MutexGuard<'_, Vec<Download>> {
@@ -245,13 +269,31 @@ impl Sample {
         self.change(|d| d.state == State::Paused, State::Running);
     }
 
-    pub fn remove(&self, id: Id, _delete_file: bool) {
+    pub fn remove(&self, id: Id, delete_file: bool) {
+        #[cfg(test)]
+        self.removed.lock().unwrap().push((id, delete_file));
+        let _ = delete_file;
         self.open().retain(|d| d.id != id);
     }
 
     pub fn settings(&self) -> Settings {
-        Settings { folder: FOLDER.into(), ..Settings::default() }
+        self.settings.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
-    pub async fn close(&self) {}
+    pub fn set_settings(&self, settings: Settings) {
+        *self.settings.lock().unwrap_or_else(PoisonError::into_inner) = settings;
+    }
+
+    /// An engine that never comes to an end.
+    #[cfg(test)]
+    pub fn stuck(&self) {
+        self.stuck.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    pub async fn close(&self) {
+        #[cfg(test)]
+        if self.stuck.load(std::sync::atomic::Ordering::Relaxed) {
+            std::future::pending::<()>().await;
+        }
+    }
 }

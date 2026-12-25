@@ -1,7 +1,7 @@
 //! Text and layout. The other files of the kit add the controls to [`Ui`].
 use iced::font::Weight;
 use iced::widget::text::{IntoFragment, LineHeight, Text, Wrapping};
-use iced::widget::{Column, Row, Space, container, row, scrollable, text};
+use iced::widget::{Column, Row, Space, container, keyed, row, scrollable, text};
 use iced::{Alignment, Background, Border, Color, Element, Font, Length, Padding};
 
 use crate::cut::Cut;
@@ -203,6 +203,15 @@ impl Ui {
     }
 
     // ---- layout ----
+
+    /// The rows of a list. Each belongs to what it shows, not to its place: when one leaves, a finger that is
+    /// still on another one doesn't press its neighbour.
+    pub fn rows<'a, K: Copy + PartialEq + 'static, M: 'a>(
+        self,
+        rows: impl IntoIterator<Item = (K, Element<'a, M>)>,
+    ) -> Element<'a, M> {
+        keyed::Column::with_children(rows).spacing(gap::HAIR).width(Length::Fill).into()
+    }
 
     /// The first at the start of the line, the second at its end.
     pub fn between<'a, M: 'a>(

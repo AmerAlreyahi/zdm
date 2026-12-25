@@ -3,19 +3,19 @@ use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::time::Duration;
 
-use iced::keyboard::{Key, Modifiers, key::Named};
+use iced::keyboard::{self, Key, Modifiers, key::Named};
 use iced::theme::Mode as SystemMode;
 use iced::window::{self, Direction};
-use iced::{Point, Size, Subscription, Task};
-use zdm_protocol::{Download, Id, State};
-use zdm_ui_kit::{Press, SEARCH, Tokens, Ui, dim};
+use iced::{Event, Point, Size, Subscription, Task, event};
+use zdm_protocol::{Download, Id, Settings, State};
+use zdm_ui_kit::{Press, SEARCH, Tokens, Ui, dim, reveal};
 
-use crate::choose::Chosen;
+use crate::choose::{Chosen, How};
 use crate::dialogs::{self, Dialog};
 use crate::engine::Engine;
-use crate::kinds::{Category, is_link};
+use crate::kinds::{Category, link};
 use crate::prefs::{Dock, Mode, Prefs};
-use crate::system;
+use crate::{format, prefs, system, view, words};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
@@ -68,7 +68,9 @@ pub enum Message {
     Maximise,
     Close,
     Closed,
-    Key(Key, Modifiers),
+    /// Which of Ctrl, Shift and the others are held.
+    Held(Modifiers),
+    Key(Stroke),
     // Where to look
     Go(Page),
     Filter(Filter),
@@ -97,13 +99,40 @@ pub enum Message {
     AskAdd,
     AskRemove(Vec<Id>),
     AskNewLink(Id),
-    Dialog(dialogs::Message),
+    /// With the number of the dialog it belongs to.
+    Dialog(u64, dialogs::Message),
     CloseDialog,
     CloseNotice,
     // Looks
     Mode(Mode),
     Theme(&'static str),
 }
+
+/// A key that was pressed.
+#[derive(Debug, Clone)]
+pub struct Stroke {
+    key: Key,
+    /// The Latin letter in this place of the keyboard, for shortcuts on any layout.
+    letter: Option<char>,
+    held: Modifiers,
+    /// A field or button has already used it.
+    taken: bool,
+}
+
+/// An open menu.
+pub struct Menu {
+    /// At the pointer, or at the "More" button.
+    pub at: Option<Point>,
+    /// The entry the arrow keys stand on.
+    pub marked: Option<usize>,
+    /// What it was opened for. When that changes the entries would move under the pointer, so it closes.
+    about: Vec<(Id, State)>,
+}
+
+/// The name of the list, to scroll in it.
+pub const LIST: &str = "list";
+/// How long closing may wait for the engine.
+const PATIENCE: Duration = Duration::from_secs(5);
 
 /// Speeds of the last two minutes, two a second.
 #[derive(Default)]
@@ -122,7 +151,7 @@ impl History {
                 line.pop_front();
             }
         };
-        push(&mut self.all, list.iter().map(|d| d.speed).sum());
+        push(&mut self.all, format::total(list.iter().map(|d| d.speed)));
         for d in list.iter().filter(|d| d.state == State::Running) {
             push(self.each.entry(d.id).or_default(), d.speed);
         }
@@ -133,6 +162,9 @@ impl History {
 pub struct App {
     pub ui: Ui,
     pub engine: Engine,
+    /// Why there is no engine.
+    pub broken: Option<String>,
+    pub settings: Settings,
     pub prefs: Prefs,
     /// `None` keeps nothing, for tests.
     prefs_file: Option<PathBuf>,
@@ -146,14 +178,17 @@ pub struct App {
     pub find: String,
     pub chosen: Chosen,
     pub tab: Tab,
-    /// An open menu, at the pointer or at the "More" button.
-    pub menu: Option<Option<Point>>,
+    pub menu: Option<Menu>,
     pub dialog: Option<Dialog>,
+    /// Counts the dialogs, so that a late answer never lands in another one.
+    pub dialog_number: u64,
     /// The question about a link that is on its way. Dropping it ends it.
     pub question: Option<iced::task::Handle>,
     pub notice: Option<String>,
     pub size: Size,
     window: Option<window::Id>,
+    held: Modifiers,
+    closing: bool,
     /// A fixed moment for pictures.
     pub fixed_now: Option<i64>,
 }
@@ -163,12 +198,25 @@ fn ui_of(prefs: &Prefs, dark: bool) -> Ui {
 }
 
 impl App {
-    pub fn new(engine: Engine, prefs_file: Option<PathBuf>) -> Self {
+    pub fn new(engine: Result<Engine, String>, prefs_file: Option<PathBuf>) -> Self {
+        let (engine, broken) = match engine {
+            Ok(engine) => (engine, None),
+            Err(why) => (Engine::Off, Some(why)),
+        };
+        let mut settings = engine.settings();
+        if settings.folder.is_empty()
+            && let Some(folder) = prefs::downloads()
+        {
+            settings.folder = folder.display().to_string();
+            engine.set_settings(settings.clone());
+        }
         let prefs = prefs_file.as_deref().map(Prefs::load).unwrap_or_default();
         let mut app = Self {
             ui: ui_of(&prefs, true),
             list: engine.list(),
             engine,
+            broken,
+            settings,
             prefs,
             prefs_file,
             dark: true,
@@ -181,10 +229,13 @@ impl App {
             tab: Tab::General,
             menu: None,
             dialog: None,
+            dialog_number: 0,
             question: None,
             notice: None,
             size: Size::new(dim::WINDOW.0, dim::WINDOW.1),
             window: None,
+            held: Modifiers::empty(),
+            closing: false,
             fixed_now: None,
         };
         app.chosen.step(true, &app.shown_ids());
@@ -199,22 +250,32 @@ impl App {
         self.list.iter().find(|d| d.id == id)
     }
 
+    /// Fits the words of both searches.
+    fn fits_words(&self, d: &Download) -> bool {
+        if self.search.is_empty() && self.find.is_empty() {
+            return true;
+        }
+        let text = format!("{} {}", d.name, d.url).to_lowercase();
+        let words = self.search.split_whitespace().chain(self.find.split_whitespace());
+        words.map(str::to_lowercase).all(|w| text.contains(&w))
+    }
+
+    /// Whether a download belongs to this choice. Somebody who looks for words in "All" means finished ones too.
+    fn fits(&self, d: &Download, filter: Filter) -> bool {
+        let looking = !(self.search.trim().is_empty() && self.find.trim().is_empty());
+        self.fits_words(d) && (filter.fits(d.state) || (looking && filter == Filter::All))
+    }
+
+    pub fn count(&self, filter: Filter) -> usize {
+        self.list.iter().filter(|d| self.fits(d, filter)).count()
+    }
+
     /// The rows of the list, in their order.
     pub fn shown(&self) -> Vec<&Download> {
-        let Page::List(category) = self.page else { return Vec::new() };
-        let words: Vec<String> = [&self.search, &self.find]
-            .into_iter()
-            .flat_map(|s| s.split_whitespace())
-            .map(str::to_lowercase)
-            .collect();
-        let fits = |d: &&Download| {
-            let here = match category {
-                Some(category) => Category::of(&d.name) == category,
-                // A search from the top bar looks at everything.
-                None => !self.search.is_empty() || self.filter.fits(d.state),
-            };
-            let text = || format!("{} {}", d.name, d.url).to_lowercase();
-            here && (words.is_empty() || words.iter().all(|w| text().contains(w)))
+        let fits = |d: &&Download| match self.page {
+            Page::List(Some(category)) => Category::of(&d.name) == category && self.fits_words(d),
+            Page::List(None) => self.fits(d, self.filter),
+            _ => false,
         };
         self.list.iter().filter(fits).collect()
     }
@@ -234,6 +295,7 @@ impl App {
 
     fn refresh(&mut self) {
         let before = std::mem::replace(&mut self.list, self.engine.list());
+        self.settings = self.engine.settings();
         let mut open = Vec::new();
         for d in self.list.iter().filter(|d| d.state == State::Done) {
             let was_done = before.iter().any(|b| b.id == d.id && b.state == State::Done);
@@ -241,10 +303,17 @@ impl App {
                 open.push(d.id);
             }
         }
-        for id in open {
-            self.prefs.open_folder.remove(&id.0);
-            self.save_prefs();
-            self.show_folder(id);
+        for id in &open {
+            self.show_folder(*id);
+        }
+        // Forget wishes for downloads that are done or gone.
+        if self.broken.is_none() && !self.prefs.open_folder.is_empty() {
+            let waits = |id: &u64| self.list.iter().any(|d| d.id.0 == *id && d.state != State::Done);
+            let wishes = self.prefs.open_folder.iter().copied().filter(waits).collect();
+            if wishes != self.prefs.open_folder {
+                self.prefs.open_folder = wishes;
+                self.save_prefs();
+            }
         }
         if let Page::One(id) = self.page
             && self.get(id).is_none()
@@ -252,6 +321,19 @@ impl App {
             self.page = Page::List(None);
         }
         self.keep_shown();
+        if self.menu.as_ref().is_some_and(|menu| menu.about != self.about()) {
+            self.menu = None;
+        }
+    }
+
+    /// The chosen downloads and how they are, which decides what a menu offers.
+    fn about(&self) -> Vec<(Id, State)> {
+        self.chosen_downloads().iter().map(|d| (d.id, d.state)).collect()
+    }
+
+    fn open_menu(&mut self, at: Option<Point>, marked: Option<usize>) {
+        let about = self.about();
+        self.menu = (!about.is_empty()).then_some(Menu { at, marked, about });
     }
 
     fn keep_shown(&mut self) {
@@ -261,15 +343,21 @@ impl App {
         }
     }
 
+    /// Bring the one chosen row into view.
+    fn reveal(&self) -> Task<Message> {
+        let place = self.shown().iter().position(|d| self.chosen.has(d.id));
+        place.map_or_else(Task::none, |row| reveal(LIST, row))
+    }
+
     fn show_folder(&mut self, id: Id) {
-        if let Some(Err(why)) = self.get(id).map(|d| system::show(&d.path)) {
-            self.notice = Some(why);
+        if self.get(id).is_some_and(|d| !system::show(&d.path)) {
+            self.notice = Some(words::NO_FOLDER.into());
         }
     }
 
     fn save_prefs(&mut self) {
-        if let Some(Err(why)) = self.prefs_file.as_deref().map(|file| self.prefs.save(file)) {
-            self.notice = Some(why.to_string());
+        if self.prefs_file.as_deref().is_some_and(|file| self.prefs.save(file).is_err()) {
+            self.notice = Some(words::NOT_SAVED.into());
         }
         self.ui = ui_of(&self.prefs, self.dark);
     }
@@ -279,7 +367,17 @@ impl App {
     }
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
-        if !matches!(message, Message::Tick | Message::Resized(_) | Message::Menu(..) | Message::MenuHere) {
+        let beside_the_menu = matches!(
+            message,
+            Message::Tick
+                | Message::Opened(_)
+                | Message::Resized(_)
+                | Message::System(_)
+                | Message::Held(_)
+                | Message::Key(_)
+                | Message::Dialog(..)
+        );
+        if !beside_the_menu {
             self.menu = None;
         }
         match message {
@@ -299,9 +397,18 @@ impl App {
             Message::Edge(to) => return self.on_window(|id| window::drag_resize(id, to)),
             Message::Minimise => return self.on_window(|id| window::minimize(id, true)),
             Message::Maximise => return self.on_window(window::toggle_maximize),
-            Message::Close => return Task::perform(self.engine.clone().close(), |()| Message::Closed),
+            Message::Close if self.closing => {}
+            Message::Close => {
+                self.closing = true;
+                // Gone from the screen at once. The engine gets a moment to write down where it was.
+                let hide = self.on_window(|id| window::set_mode(id, window::Mode::Hidden));
+                let engine = self.engine.clone();
+                let close = async { tokio::time::timeout(PATIENCE, engine.close()).await.is_ok() };
+                return hide.chain(Task::perform(close, |_| Message::Closed));
+            }
             Message::Closed => return iced::exit(),
-            Message::Key(key, modifiers) => return self.key(&key, modifiers),
+            Message::Held(held) => self.held = held,
+            Message::Key(stroke) => return self.key(&stroke),
             Message::Go(page) => {
                 if self.page != page {
                     self.find.clear();
@@ -315,6 +422,10 @@ impl App {
                 self.keep_shown();
             }
             Message::Search(words) => {
+                if self.search.is_empty() {
+                    // A new search looks everywhere. A click on a tab narrows it afterwards.
+                    self.filter = Filter::All;
+                }
                 self.search = words;
                 self.page = Page::List(None);
                 self.keep_shown();
@@ -328,10 +439,16 @@ impl App {
                 self.save_prefs();
             }
             Message::Tab(tab) => self.tab = tab,
-            Message::Press(id, how) => {
-                let shown = self.shown_ids();
-                self.chosen.press(id, how, &shown);
-                if how == Press::Double {
+            Message::Press(id, press) => {
+                let how = if self.held.shift() {
+                    How::Range
+                } else if self.held.command() {
+                    How::Toggle
+                } else {
+                    How::Only
+                };
+                self.chosen.press(id, how, &self.shown_ids());
+                if press == Press::Twice && how == How::Only {
                     self.page = Page::One(id);
                 }
             }
@@ -346,9 +463,9 @@ impl App {
             }
             Message::Menu(id, at) => {
                 self.chosen.menu(id);
-                self.menu = Some(Some(at));
+                self.open_menu(Some(at), None);
             }
-            Message::MenuHere => self.menu = Some(None),
+            Message::MenuHere => self.open_menu(None, None),
             Message::CloseMenu => {}
             Message::Pause(ids) => {
                 ids.into_iter().for_each(|id| self.engine.pause(id));
@@ -367,11 +484,16 @@ impl App {
                 self.refresh();
             }
             Message::ShowFolder(id) => self.show_folder(id),
-            Message::OpenPage(url) => self.notice = system::open_page(&url).err(),
+            Message::OpenPage(url) => {
+                if !system::open_page(&url) {
+                    self.notice = Some(words::NO_PAGE.into());
+                }
+            }
+            Message::Copy(words) if words.is_empty() => {}
             Message::Copy(words) => return iced::clipboard::write(words),
             Message::Pasted(words) => {
                 let words = words.unwrap_or_default();
-                if self.dialog.is_none() && is_link(words.trim()) {
+                if self.dialog.is_none() && link(&words).is_some() {
                     return self.open_add(words.trim().to_string());
                 }
             }
@@ -386,15 +508,16 @@ impl App {
             Message::AskAdd => return self.open_add(String::new()),
             Message::AskRemove(ids) => {
                 if !ids.is_empty() {
-                    self.dialog = Some(Dialog::Remove { ids, delete: false });
+                    let dialog = Dialog::remove(ids, &self.list);
+                    self.open_dialog(dialog);
                 }
             }
             Message::AskNewLink(id) => {
-                self.dialog = Some(Dialog::new_link(id));
+                self.open_dialog(Dialog::new_link(id));
                 return iced::widget::operation::focus(dialogs::FIRST);
             }
-            Message::Dialog(message) => return self.answer(message),
-            Message::CloseDialog => self.dialog = None,
+            Message::Dialog(number, message) => return self.answer(number, message),
+            Message::CloseDialog => self.close_dialog(),
             Message::CloseNotice => self.notice = None,
             Message::Mode(mode) => {
                 self.prefs.mode = mode;
@@ -419,15 +542,35 @@ impl App {
         Task::none()
     }
 
+    fn open_dialog(&mut self, dialog: Dialog) {
+        self.close_dialog();
+        self.dialog_number += 1;
+        self.dialog = Some(dialog);
+    }
+
+    pub fn close_dialog(&mut self) {
+        self.dialog = None;
+        // Nobody waits for the answer of the site any more.
+        self.question = None;
+    }
+
     fn open_add(&mut self, link: String) -> Task<Message> {
-        self.dialog = Some(Dialog::add(&self.engine.settings()));
-        let ask = if link.is_empty() { Task::none() } else { self.answer(dialogs::Message::Link(link)) };
+        if self.broken.is_some() {
+            return Task::none();
+        }
+        self.open_dialog(Dialog::add(&self.settings));
+        let ask = if link.is_empty() {
+            Task::none()
+        } else {
+            self.answer(self.dialog_number, dialogs::Message::Link(link))
+        };
         Task::batch([ask, iced::widget::operation::focus(dialogs::FIRST)])
     }
 
     /// What a dialog has done is in the list at once.
     pub fn finish_dialog(&mut self, added: Option<Id>) {
-        self.dialog = None;
+        self.close_dialog();
+        self.refresh();
         if let Some(id) = added {
             self.page = Page::List(None);
             self.filter = Filter::All;
@@ -435,44 +578,96 @@ impl App {
             self.find.clear();
             self.chosen.only(id);
         }
+    }
+
+    /// The list may have changed behind the back of the window.
+    pub fn look_again(&mut self) {
         self.refresh();
     }
 
-    fn key(&mut self, key: &Key, modifiers: Modifiers) -> Task<Message> {
-        if let Key::Named(Named::Tab) = key {
-            return if modifiers.shift() {
+    fn key(&mut self, stroke: &Stroke) -> Task<Message> {
+        let Stroke { key, letter, held, taken } = stroke;
+        let named = if let Key::Named(named) = key { Some(*named) } else { None };
+        if named == Some(Named::Escape) {
+            // One thing at a time, the topmost first.
+            if self.menu.take().is_some() {
+            } else if self.dialog.is_some() {
+                self.close_dialog();
+            } else if !taken {
+                match self.page {
+                    Page::List(_) => self.chosen.clear(),
+                    _ => return self.update(Message::Go(Page::List(None))),
+                }
+            }
+            return Task::none();
+        }
+        if *taken {
+            return Task::none();
+        }
+        if self.menu.is_some() {
+            return self.key_in_menu(named, *held);
+        }
+        if named == Some(Named::Tab) {
+            return if held.shift() {
                 iced::widget::operation::focus_previous()
             } else {
                 iced::widget::operation::focus_next()
             };
         }
         if self.dialog.is_some() {
-            if *key == Key::Named(Named::Escape) {
-                self.dialog = None;
+            return Task::none();
+        }
+        if held.command() && !held.alt() {
+            match letter {
+                Some('v') => return iced::clipboard::read().map(Message::Pasted),
+                Some('n') => return self.open_add(String::new()),
+                Some('f') => return iced::widget::operation::focus(SEARCH),
+                Some('a') => self.chosen.all(&self.shown_ids()),
+                _ => {}
             }
             return Task::none();
         }
+        if !matches!(self.page, Page::List(_)) {
+            return Task::none();
+        }
         let chosen: Vec<Id> = self.chosen.ids().collect();
-        let shown = self.shown_ids();
-        match key.as_ref() {
-            Key::Character("v") if modifiers.command() => {
-                return iced::clipboard::read().map(Message::Pasted);
+        match named {
+            Some(Named::ArrowDown | Named::ArrowUp) => {
+                self.chosen.step(named == Some(Named::ArrowDown), &self.shown_ids());
+                return self.reveal();
             }
-            Key::Character("n") if modifiers.command() => return self.open_add(String::new()),
-            Key::Character("f") if modifiers.command() => return iced::widget::operation::focus(SEARCH),
-            Key::Character("a") if modifiers.command() => self.chosen.all(&shown),
-            Key::Named(Named::Escape) => match self.page {
-                Page::List(_) => self.chosen.clear(),
-                _ => return self.update(Message::Go(Page::List(None))),
-            },
-            Key::Named(Named::ArrowDown) => self.chosen.step(true, &shown),
-            Key::Named(Named::ArrowUp) => self.chosen.step(false, &shown),
-            Key::Named(Named::Enter) if chosen.len() == 1 && !shown.is_empty() => {
-                self.page = Page::One(chosen[0])
-            }
-            Key::Named(Named::Delete) if !shown.is_empty() => return self.update(Message::AskRemove(chosen)),
+            Some(Named::Enter) if chosen.len() == 1 => self.page = Page::One(chosen[0]),
+            Some(Named::Delete) => return self.update(Message::AskRemove(chosen)),
+            Some(Named::ContextMenu) => self.open_menu(None, Some(0)),
+            Some(Named::F10) if held.shift() => self.open_menu(None, Some(0)),
             _ => {}
         }
+        Task::none()
+    }
+
+    fn key_in_menu(&mut self, named: Option<Named>, held: Modifiers) -> Task<Message> {
+        let mut entries = view::entries(self);
+        let count = entries.len();
+        let Some(menu) = self.menu.as_mut().filter(|_| count > 0) else { return Task::none() };
+        let down = match named {
+            Some(Named::ArrowDown) => true,
+            Some(Named::ArrowUp) => false,
+            Some(Named::Tab) => !held.shift(),
+            Some(Named::Enter) => {
+                if let Some(at) = menu.marked.filter(|at| *at < count) {
+                    let press = entries.swap_remove(at).press;
+                    return self.update(press);
+                }
+                return Task::none();
+            }
+            _ => return Task::none(),
+        };
+        menu.marked = Some(match (menu.marked, down) {
+            (None, true) => 0,
+            (None, false) => count - 1,
+            (Some(at), true) => (at + 1) % count,
+            (Some(at), false) => (at + count - 1) % count,
+        });
         Task::none()
     }
 
@@ -487,29 +682,44 @@ impl App {
         };
         let beat =
             beat.map_or_else(Subscription::none, |every| iced::time::every(every).map(|_| Message::Tick));
-        let events = iced::event::listen_with(|event, status, id| match event {
-            iced::Event::Window(window::Event::Opened { .. }) => Some(Message::Opened(id)),
-            iced::Event::Window(window::Event::Resized(size)) => Some(Message::Resized(size)),
-            iced::Event::Window(window::Event::CloseRequested) => Some(Message::Close),
-            iced::Event::Keyboard(iced::keyboard::Event::KeyPressed { key, modifiers, .. })
-                if status == iced::event::Status::Ignored
-                    && (modifiers.command()
-                        || matches!(
-                            key,
-                            Key::Named(
-                                Named::Tab
-                                    | Named::Escape
-                                    | Named::Enter
-                                    | Named::Delete
-                                    | Named::ArrowUp
-                                    | Named::ArrowDown
-                            )
-                        )) =>
-            {
-                Some(Message::Key(key, modifiers))
-            }
-            _ => None,
-        });
-        Subscription::batch([beat, events, iced::system::theme_changes().map(Message::System)])
+        Subscription::batch([
+            beat,
+            event::listen_with(heard),
+            iced::system::theme_changes().map(Message::System),
+        ])
+    }
+}
+
+/// What the window hears besides its own buttons and fields.
+pub fn heard(event: Event, status: event::Status, id: window::Id) -> Option<Message> {
+    match event {
+        Event::Window(window::Event::Opened { .. }) => Some(Message::Opened(id)),
+        Event::Window(window::Event::Resized(size)) => Some(Message::Resized(size)),
+        Event::Window(window::Event::CloseRequested) => Some(Message::Close),
+        // Keys that are let go in another window are never heard here.
+        Event::Window(window::Event::Unfocused) => Some(Message::Held(Modifiers::empty())),
+        Event::Keyboard(keyboard::Event::ModifiersChanged(held)) => Some(Message::Held(held)),
+        Event::Keyboard(keyboard::Event::KeyPressed { key, physical_key, modifiers, .. }) => {
+            let ours = matches!(
+                key,
+                Key::Named(
+                    Named::Tab
+                        | Named::Escape
+                        | Named::Enter
+                        | Named::Delete
+                        | Named::ArrowUp
+                        | Named::ArrowDown
+                        | Named::ContextMenu
+                        | Named::F10
+                )
+            );
+            (ours || modifiers.command()).then(|| {
+                // Also with Caps Lock or an Arabic layout.
+                let letter = key.to_latin(physical_key).map(|c| c.to_ascii_lowercase());
+                let taken = status == event::Status::Captured;
+                Message::Key(Stroke { key, letter, held: modifiers, taken })
+            })
+        }
+        _ => None,
     }
 }

@@ -5,6 +5,11 @@ use crate::words;
 
 const SIZES: [&str; 5] = [words::KB, words::KB, words::MB, words::GB, words::TB];
 
+/// Sizes and speeds together. A nonsense size from a site must not overflow.
+pub fn total(all: impl IntoIterator<Item = u64>) -> u64 {
+    all.into_iter().fold(0, u64::saturating_add)
+}
+
 /// Which unit fits, and the number in it.
 fn scaled(bytes: u64) -> (f64, usize) {
     let mut value = bytes as f64;
@@ -118,6 +123,17 @@ pub fn day(at: i64, now: i64) -> String {
     }
 }
 
+/// When something that takes this long is ready: "Ready at 15:21", with the day when it isn't today.
+pub fn ready(seconds: u64, now: i64) -> String {
+    let at = now.saturating_add(i64::try_from(seconds).unwrap_or(i64::MAX));
+    let (Some(then), Some(today)) = (local(at), local(now)) else { return String::new() };
+    match (then.date_naive() - today.date_naive()).num_days() {
+        ..=0 => words::ready_at(&clock(at)),
+        1 => words::ready_tomorrow(&clock(at)),
+        _ => words::ready_on(&day(at, now), &clock(at)),
+    }
+}
+
 /// The next time the clock shows this hour.
 pub fn next_hour(hour: u32, now: i64) -> Option<i64> {
     let now = local(now)?;
@@ -194,6 +210,11 @@ mod tests {
         assert_eq!(day(at(25, 14, 2), now), "Today, 14:02");
         assert_eq!(day(at(24, 23, 59), now), "Yesterday");
         assert_eq!(day(at(18, 9, 0), now), "18 December");
+        assert_eq!(ready(60, now), "Ready at 15:21");
+        assert_eq!(ready(11 * 3_600, now), "Ready tomorrow, 02:20");
+        assert_eq!(ready(3 * 86_400, now), "Ready 28 December, 15:20");
+        assert_eq!(ready(u64::MAX, now), "");
+        assert_eq!(total([u64::MAX, 5]), u64::MAX);
         assert_eq!(next_hour(2, now), Some(at(26, 2, 0)));
         assert_eq!(next_hour(2, at(25, 1, 0)), Some(at(25, 2, 0)));
     }

@@ -5,7 +5,7 @@ use iced::widget::{Space, container, pick_list, row, stack, text_input};
 use iced::{Alignment, Border, Color, Element, Length, Padding, widget};
 
 use crate::SANS;
-use crate::focus::Focus;
+use crate::focus::{Focus, Writing};
 use crate::icons::{Icon, icon};
 use crate::tokens::{RADIUS, dim, gap};
 use crate::ui::{Kind, Ui};
@@ -65,7 +65,7 @@ impl Ui {
         let glyph = field.icon.map(|g| {
             container(icon(g, dim::ICON, t.fg_3)).padding(Padding::ZERO.left(12)).center_y(dim::CONTROL)
         });
-        stack![input].push(glyph).into()
+        stack![Writing(input.into())].push(glyph).into()
     }
 
     /// The search in the middle of the top bar: no frame, and centred until something is written.
@@ -92,7 +92,7 @@ impl Ui {
                 row![icon(Icon::Search, 16.0, t.fg_3), words].spacing(gap::M).align_y(Alignment::Center);
             container(hint).center_x(Length::Fill).center_y(HEIGHT)
         });
-        stack![input].push(words).into()
+        stack![Writing(input.into())].push(words).into()
     }
 
     /// Words above a control, and quiet ones below it.

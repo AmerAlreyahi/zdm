@@ -2,7 +2,17 @@
 use std::collections::BTreeSet;
 
 use zdm_protocol::Id;
-use zdm_ui_kit::Press;
+
+/// What a click on a row means.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum How {
+    /// Only this one.
+    Only,
+    /// This one too, or no longer (Ctrl, Command on a Mac).
+    Toggle,
+    /// Everything up to here (Shift).
+    Range,
+}
 
 #[derive(Debug, Default, Clone)]
 pub struct Chosen {
@@ -38,12 +48,12 @@ impl Chosen {
     }
 
     /// `shown` are the rows as they stand in the list.
-    pub fn press(&mut self, id: Id, how: Press, shown: &[Id]) {
+    pub fn press(&mut self, id: Id, how: How, shown: &[Id]) {
         let place = |id: Id| shown.iter().position(|&s| s == id);
         match how {
-            Press::Plain | Press::Double => self.only(id),
-            Press::Add => self.toggle(id),
-            Press::Shift => match (self.anchor.and_then(place), place(id)) {
+            How::Only => self.only(id),
+            How::Toggle => self.toggle(id),
+            How::Range => match (self.anchor.and_then(place), place(id)) {
                 (Some(a), Some(b)) => self.ids = shown[a.min(b)..=a.max(b)].iter().copied().collect(),
                 _ => self.only(id),
             },
@@ -94,15 +104,15 @@ mod tests {
         // The order in the list is not the order of the numbers.
         let shown = [5, 3, 9, 1, 7].map(Id);
         let mut c = Chosen::default();
-        c.press(Id(3), Press::Plain, &shown);
-        c.press(Id(1), Press::Shift, &shown);
+        c.press(Id(3), How::Only, &shown);
+        c.press(Id(1), How::Range, &shown);
         assert_eq!(chosen(&c), [1, 3, 9]);
-        c.press(Id(5), Press::Shift, &shown);
+        c.press(Id(5), How::Range, &shown);
         assert_eq!(chosen(&c), [3, 5], "from the first click, the other way");
-        c.press(Id(7), Press::Add, &shown);
-        c.press(Id(3), Press::Add, &shown);
+        c.press(Id(7), How::Toggle, &shown);
+        c.press(Id(3), How::Toggle, &shown);
         assert_eq!(chosen(&c), [5, 7]);
-        c.press(Id(9), Press::Plain, &shown);
+        c.press(Id(9), How::Only, &shown);
         assert_eq!(chosen(&c), [9]);
     }
 
@@ -117,7 +127,7 @@ mod tests {
         assert_eq!(chosen(&c), [2]);
         c.menu(Id(3));
         assert_eq!(chosen(&c), [3]);
-        c.press(Id(1), Press::Shift, &[Id(1)]);
+        c.press(Id(1), How::Range, &[Id(1)]);
         assert_eq!(chosen(&c), [1], "the start of the range is gone");
     }
 

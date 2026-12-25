@@ -219,6 +219,103 @@ impl<'a, M: 'a, T: 'a, R: iced::advanced::Renderer + 'a> From<Focus<'a, M, T, R>
     }
 }
 
+/// Keys that a list takes when nobody is writing.
+fn is_for_lists(event: &Event) -> bool {
+    let Event::Keyboard(keyboard::Event::KeyPressed { key: Key::Named(key), .. }) = event else {
+        return false;
+    };
+    matches!(key, Named::Enter | Named::ArrowUp | Named::ArrowDown)
+}
+
+/// A text field that is being written in keeps Enter and the arrow keys to itself.
+pub(crate) struct Writing<'a, M>(pub Element<'a, M>);
+
+type Paragraph = <iced::Renderer as iced::advanced::text::Renderer>::Paragraph;
+
+impl<M> Widget<M, iced::Theme, iced::Renderer> for Writing<'_, M> {
+    fn size(&self) -> Size<Length> {
+        self.0.as_widget().size()
+    }
+
+    fn tag(&self) -> tree::Tag {
+        self.0.as_widget().tag()
+    }
+
+    fn state(&self) -> tree::State {
+        self.0.as_widget().state()
+    }
+
+    fn children(&self) -> Vec<Tree> {
+        self.0.as_widget().children()
+    }
+
+    fn diff(&self, tree: &mut Tree) {
+        self.0.as_widget().diff(tree);
+    }
+
+    fn layout(&mut self, tree: &mut Tree, renderer: &iced::Renderer, limits: &Limits) -> Node {
+        self.0.as_widget_mut().layout(tree, renderer, limits)
+    }
+
+    fn operate(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        renderer: &iced::Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        self.0.as_widget_mut().operate(tree, layout, renderer, operation);
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &iced::Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, M>,
+        viewport: &Rectangle,
+    ) {
+        self.0.as_widget_mut().update(tree, event, layout, cursor, renderer, clipboard, shell, viewport);
+        let state = tree.state.downcast_ref::<iced::widget::text_input::State<Paragraph>>();
+        if state.is_focused() && is_for_lists(event) {
+            shell.capture_event();
+        }
+    }
+
+    fn mouse_interaction(
+        &self,
+        tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+        renderer: &iced::Renderer,
+    ) -> mouse::Interaction {
+        self.0.as_widget().mouse_interaction(tree, layout, cursor, viewport, renderer)
+    }
+
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut iced::Renderer,
+        theme: &iced::Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        self.0.as_widget().draw(tree, renderer, theme, style, layout, cursor, viewport);
+    }
+}
+
+impl<'a, M: 'a> From<Writing<'a, M>> for Element<'a, M> {
+    fn from(writing: Writing<'a, M>) -> Self {
+        Element::new(writing)
+    }
+}
+
 /// The page behind a dialog: while `still`, it is shown but nothing reaches it.
 /// It stays the same widget all the time, so that lists don't lose their place.
 pub struct Inert<'a, M> {

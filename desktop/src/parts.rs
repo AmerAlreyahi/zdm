@@ -14,10 +14,10 @@ pub fn pieces(d: &Download, count: u64) -> Vec<Piece> {
     let edge = |i: u64| (u128::from(size) * u128::from(i) / u128::from(count)) as u64;
     let piece = |i: u64| {
         let (from, to) = (edge(i), edge(i + 1));
-        let filled = |p: &Part| (p.start + p.done).min(to).saturating_sub(p.start.max(from));
+        let filled = |p: &Part| p.start.saturating_add(p.done).min(to).saturating_sub(p.start.max(from));
         let here: u64 = d.parts.iter().map(filled).sum();
         let head = |p: &Part| {
-            let at = p.start + p.done;
+            let at = p.start.saturating_add(p.done);
             writing && at < p.end && (from..to).contains(&at)
         };
         if d.state == State::Done || (to > from && here >= to - from) {
@@ -65,7 +65,7 @@ pub fn main_parts(d: &Download) -> Vec<(usize, Part)> {
     const USUAL: usize = 8;
     const MOST: usize = 16;
     let (mut shown, done): (Vec<_>, Vec<_>) =
-        d.parts.iter().copied().enumerate().partition(|(_, p)| share(p) < 1.0);
+        d.parts.iter().copied().enumerate().partition(|(_, p)| !complete(d, p));
     shown.truncate(MOST);
     let free = USUAL.saturating_sub(shown.len());
     shown.extend(done.into_iter().take(free));
@@ -73,23 +73,40 @@ pub fn main_parts(d: &Download) -> Vec<(usize, Part)> {
     shown
 }
 
-/// How much of a part is here, from 0 to 1.
-pub fn share(part: &Part) -> f32 {
+/// How much of a part is here, from 0 to 1. Nobody knows while the size of the file is unknown.
+pub fn share(d: &Download, part: &Part) -> Option<f32> {
+    if d.state == State::Done {
+        return Some(1.0);
+    }
+    d.size?;
     let size = part.end.saturating_sub(part.start);
-    if size == 0 { 1.0 } else { (part.done as f64 / size as f64).min(1.0) as f32 }
+    Some(if size == 0 { 1.0 } else { (part.done as f64 / size as f64).min(1.0) as f32 })
+}
+
+pub fn complete(d: &Download, part: &Part) -> bool {
+    share(d, part).is_some_and(|share| share >= 1.0)
+}
+
+/// Connections that bring something now.
+pub fn working(d: &Download) -> usize {
+    if d.state == State::Running { d.parts.iter().filter(|p| !complete(d, p)).count() } else { 0 }
 }
 
 pub fn connections<'a>(ui: Ui, d: &Download, columns: usize) -> Element<'a, Message> {
     let t = ui.t;
     let lane = |(i, part): &(usize, Part)| {
-        let percent = format::percent(part.done, Some(part.end.saturating_sub(part.start))).unwrap_or(0);
+        // Without a size: how much came over this connection.
+        let percent = match share(d, part) {
+            Some(share) => format!("{}%", (share * 100.0) as u8),
+            None => String::new(),
+        };
         let end = |words: String, width| {
             container(ui.text(words, Kind::Micro, t.fg_2)).align_right(Length::Fixed(width))
         };
         let line = row![
             container(ui.text((i + 1).to_string(), Kind::Small, t.fg_3)).width(dim::PART_NUMBER),
-            ui.thin_bar(share(part)),
-            end(format!("{percent}%"), dim::PERCENT),
+            ui.thin_bar(share(d, part).unwrap_or(0.0)),
+            end(percent, dim::PERCENT),
             end(format::speed_line(part.speed), dim::PART_SPEED),
         ];
         Element::from(container(line.spacing(gap::M).align_y(Alignment::Center)).center_y(dim::PART_LINE))

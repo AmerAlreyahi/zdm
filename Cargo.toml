@@ -19,6 +19,8 @@ iced = { version = "0.14", default-features = false, features = [
   "wgpu", "tiny-skia", "x11", "wayland", "tokio", "canvas", "svg", "image-without-codecs", "advanced", "web-colors", "linux-theme-detection",
 ] }
 iced_test = "0.14"
+dirs = "6"
+url = "2"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 rfd = { version = "0.17", default-features = false, features = ["xdg-portal"] }
 

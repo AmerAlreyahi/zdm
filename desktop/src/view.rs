@@ -14,10 +14,14 @@ pub fn view(app: &App) -> Element<'_, Message> {
         Page::One(id) => app.get(id).map_or_else(|| list::view(app, None), |d| one::view(app, d)),
         Page::Settings => look::view(app),
     };
-    let still = app.dialog.is_some();
+    let still = app.dialog.is_some() || app.menu.is_some();
     let window = Inert { content: app.ui.shell(frame(app), page), still };
     stack![window]
-        .push(app.menu.map(|at| app.ui.menu(at, app.size, Message::CloseMenu, entries(app))))
+        .push(
+            app.menu
+                .as_ref()
+                .map(|menu| app.ui.menu(menu.at, app.size, Message::CloseMenu, menu.marked, entries(app))),
+        )
         .push(app.dialog.as_ref().map(|dialog| dialogs::view(app, dialog)))
         .push(app.notice.clone().map(|why| app.ui.toast(why, words::CLOSE, Message::CloseNotice)))
         .into()
@@ -30,7 +34,7 @@ fn frame(app: &App) -> Shell<'_, Message> {
         (c.name(), of(c), app.page == here, Message::Go(here))
     });
     let open = app.list.iter().filter(|d| d.state != State::Done).count();
-    let speed = app.list.iter().map(|d| d.speed).sum();
+    let speed = format::total(app.list.iter().map(|d| d.speed));
     let runs = app.list.iter().any(App::runs);
     let (value, unit) = format::speed(speed);
     let line = Line {
@@ -38,7 +42,7 @@ fn frame(app: &App) -> Shell<'_, Message> {
         bands: 0,
         dot: runs,
     };
-    let limit = app.engine.settings().down_limit;
+    let limit = app.settings.down_limit;
     let below = match (runs, limit) {
         (false, _) => words::NOTHING_RUNS.to_string(),
         (true, 0) => words::NO_LIMIT.to_string(),
@@ -78,7 +82,7 @@ fn frame(app: &App) -> Shell<'_, Message> {
 }
 
 /// The menu of the chosen rows.
-fn entries(app: &App) -> Vec<MenuEntry<Message>> {
+pub fn entries(app: &App) -> Vec<MenuEntry<Message>> {
     let chosen = app.chosen_downloads();
     let ids = |fits: &dyn Fn(&Download) -> bool| -> Vec<_> {
         chosen.iter().filter(|d| fits(d)).map(|d| d.id).collect()
