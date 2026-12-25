@@ -67,6 +67,28 @@ pub const REMOVE: &str = "Remove";
 pub const CANCEL: &str = "Cancel";
 pub const DOWNLOAD: &str = "Download";
 pub const OPEN: &str = "Open";
+// Updates
+pub const UPDATES: &str = "Updates";
+pub const RESTART_NOW: &str = "Restart now";
+pub const SEE_IT: &str = "See it";
+pub const LATER: &str = "Later";
+pub const FETCHING_UPDATE: &str = "Fetching and checking it…";
+pub const GO_ON_AFTER: &str = "Downloads go on by themselves after the restart.";
+pub const HOW_TO_UPDATE: &str = "Its page says how to get it.";
+pub const LOOKING_FOR_UPDATE: &str = "Looking…";
+pub const NEWEST: &str = "You have the newest version.";
+pub const LOOK_NOW: &str = "Look now";
+pub const LOOK_FOR_UPDATES: &str = "Look for updates";
+pub const ONCE_A_DAY: &str = "Once a day. Nothing about you is sent.";
+pub fn version(number: &str) -> String {
+    format!("ZDM {number}")
+}
+pub fn update_ready(number: &str) -> String {
+    format!("ZDM {number} is ready")
+}
+pub fn looked(when: &str) -> String {
+    format!("Looked: {when}")
+}
 // Beside the clock
 pub const OPEN_ZDM: &str = "Open ZDM";
 pub const ADD_COPIED: &str = "Add the copied link";

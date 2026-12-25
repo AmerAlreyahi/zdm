@@ -13,6 +13,7 @@ publish = false
 zdm-protocol = { path = "protocol" }
 zdm-core = { path = "core" }
 zdm-ui-kit = { path = "ui-kit" }
+zdm-update = { path = "update" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "io-util", "net", "sync", "time"] }

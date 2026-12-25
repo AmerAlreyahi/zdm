@@ -6,7 +6,7 @@ use zdm_ui_kit::{Icon, Inert, Line, MenuEntry, Nav, Shell};
 
 use crate::app::{App, Message, Page};
 use crate::kinds::Category;
-use crate::{dialogs, format, list, look, one, words};
+use crate::{dialogs, format, list, look, one, updates, words};
 
 pub fn view(app: &App) -> Element<'_, Message> {
     let page = match app.page {
@@ -70,6 +70,7 @@ fn frame(app: &App) -> Shell<'_, Message> {
             below: Vec::new(),
         }],
         speed: (value, unit, line, below),
+        ask: updates::ask(app),
         drag: Message::Drag,
         buttons: [
             (words::MINIMISE, Message::Minimise),

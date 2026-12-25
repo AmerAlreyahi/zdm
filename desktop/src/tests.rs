@@ -510,3 +510,33 @@ fn closing_leaves_it_beside_the_clock() {
     s.tell(Message::Quit);
     assert!(s.asked.join(" ").contains("Exit"), "{:?}", s.asked);
 }
+
+#[test]
+fn a_new_version_is_offered_and_taken_only_when_asked() {
+    use crate::updates::{Message as Update, State as Is};
+    use zdm_update::{Error, Kind, Release};
+    let release = Release { version: "9.0.0".into(), files: Default::default() };
+    let mut s = stage();
+    s.app.updates.installed = Kind::AppImage("/nowhere/ZDM.AppImage".into());
+    s.app.updates.source = zdm_update::Source::new("http://127.0.0.1:1/", zdm_update::PUBLIC_KEY, true);
+    s.tell(Message::Update(Update::Looked(Ok(Some(release.clone())))));
+    assert!(s.find("ZDM 9.0.0 is ready").is_some());
+    s.click(words::LATER);
+    assert!(s.find("ZDM 9.0.0 is ready").is_none());
+
+    // Still there in the settings. A release without a file for this system changes nothing.
+    s.tell(Message::Go(Page::Settings));
+    s.tell(Message::Update(Update::Take));
+    assert_eq!(s.app.updates.state, Is::Trouble(Error::NotForThisSystem));
+    assert!(s.app.has_window(), "the old one stays");
+
+    // Asked once a day, and never when it is switched off.
+    s.app.prefs.looked = s.app.now() - 60;
+    s.app.updates.state = Is::Quiet;
+    s.tell(Message::Update(Update::Hourly));
+    assert_eq!(s.app.updates.state, Is::Quiet);
+    s.app.prefs.looked = 0;
+    s.tell(Message::Update(Update::Auto(false)));
+    s.tell(Message::Update(Update::Hourly));
+    assert_eq!(s.app.updates.state, Is::Quiet);
+}

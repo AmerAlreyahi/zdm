@@ -21,6 +21,12 @@ If the site doesn't answer you can add the link anyway; ZDM tries again several 
 | **Checksum doesn't match** | The file isn't the one the site described. Resume fetches it again; if it stays wrong, don't open it |
 | **No answer** | ZDM tried several times. Check the connection, then press resume |
 
+## New versions
+
+ZDM looks once a day and shows a small box above the speed. **Restart now** fetches the new version, checks our signature, and starts it;
+downloads go on by themselves. Installed by the package system of Linux? Then ZDM only tells you. You can switch the daily look off in
+Settings.
+
 ## Good to know
 
 - While a file is on its way it is called `name.zdmpart`. It gets its real name only when it is whole.

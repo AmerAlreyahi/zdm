@@ -7,12 +7,15 @@ use iced::{Point, Size};
 use zdm_protocol::{Id, Probe};
 use zdm_ui_kit::{FONTS, Press, SANS};
 
+use zdm_update::{Kind, Release};
+
 use crate::app::{App, Filter, Message, Page, Tab};
 use crate::dialogs::Message as Ask;
 use crate::engine::Engine;
 use crate::kinds::Category;
 use crate::prefs::{Dock, Mode};
 use crate::sample::{self, Sample};
+use crate::updates::State;
 
 pub fn app(sample: Sample, size: Size, light: bool) -> App {
     let mut app = App::new(Ok(Engine::Sample(Arc::new(sample))), None);
@@ -127,6 +130,11 @@ fn pictures() {
         let mut other = app(Sample::new(), at(1500.0), light);
         tell(&mut other, Message::Go(Page::Settings));
         draw(&other, &name("Settings"));
+        other.updates.state = State::Found(Release { version: "0.2.0".into(), files: Default::default() });
+        other.updates.installed = Kind::WindowsSetup;
+        other.size = at(1500.0);
+        draw(&other, &name("Update"));
+        (other.updates.state, other.size) = (State::Quiet, at(956.0));
         tell(&mut other, Message::Go(Page::List(Some(Category::Video))));
         draw(&other, &name("Category"));
         tell(&mut other, Message::Go(Page::List(None)));

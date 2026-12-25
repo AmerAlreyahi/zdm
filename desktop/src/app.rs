@@ -15,6 +15,7 @@ use crate::dialogs::{self, Dialog};
 use crate::engine::Engine;
 use crate::kinds::{Category, link};
 use crate::prefs::{Dock, Mode, Prefs};
+use crate::updates::{self, Updates};
 use crate::{format, prefs, system, tray, view, words};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -78,6 +79,7 @@ pub enum Message {
     /// Put the icon beside the clock, and whether that worked.
     OpenTray,
     Tray(bool),
+    Update(updates::Message),
     /// Which of Ctrl, Shift and the others are held.
     Held(Modifiers),
     Key(Stroke),
@@ -195,6 +197,7 @@ pub struct App {
     /// The question about a link that is on its way. Dropping it ends it.
     pub question: Option<iced::task::Handle>,
     pub notice: Option<String>,
+    pub updates: Updates,
     pub size: Size,
     window: Option<window::Id>,
     held: Modifiers,
@@ -255,6 +258,7 @@ impl App {
             dialog_number: 0,
             question: None,
             notice: None,
+            updates: Updates::new(),
             size: Size::new(dim::WINDOW.0, dim::WINDOW.1),
             window: None,
             held: Modifiers::empty(),
@@ -388,7 +392,7 @@ impl App {
         }
     }
 
-    fn save_prefs(&mut self) {
+    pub fn save_prefs(&mut self) {
         if self.prefs_file.as_deref().is_some_and(|file| self.prefs.save(file).is_err()) {
             self.notice = Some(words::NOT_SAVED.into());
         }
@@ -424,6 +428,14 @@ impl App {
                 ),
             });
         }
+    }
+
+    /// Gone from the screen at once. The engine gets a moment to write down where it was.
+    pub fn leave(&mut self) -> (Task<Message>, impl Future<Output = ()> + Send + 'static) {
+        self.closing = true;
+        let hide = self.on_window(|id| window::set_mode(id, window::Mode::Hidden));
+        let engine = self.engine.clone();
+        (hide, async { tokio::time::timeout(PATIENCE, engine.close()).await.unwrap_or(()) })
     }
 
     fn on_window(&self, act: impl FnOnce(window::Id) -> Task<Message>) -> Task<Message> {
@@ -476,6 +488,7 @@ impl App {
                 self.tray = there;
                 self.tell_tray();
             }
+            Message::Update(message) => return updates::update(self, message),
             Message::Show => return self.show(),
             Message::ShowPage(page) => {
                 self.page = page;
@@ -484,12 +497,8 @@ impl App {
             Message::AddCopied => return self.show().chain(iced::clipboard::read().map(Message::Pasted)),
             Message::Close | Message::Quit if self.closing => {}
             Message::Close | Message::Quit => {
-                self.closing = true;
-                // Gone from the screen at once. The engine gets a moment to write down where it was.
-                let hide = self.on_window(|id| window::set_mode(id, window::Mode::Hidden));
-                let engine = self.engine.clone();
-                let close = async { tokio::time::timeout(PATIENCE, engine.close()).await.is_ok() };
-                return hide.chain(Task::perform(close, |_| Message::Closed));
+                let (hide, close) = self.leave();
+                return hide.chain(Task::perform(close, |()| Message::Closed));
             }
             Message::Closed => return iced::exit(),
             Message::Held(held) => self.held = held,

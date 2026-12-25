@@ -154,6 +154,11 @@ fn ask(door: &mut BufReader<impl Read + Write>, what: &Ask) -> Option<Answer> {
     serde_json::from_str(&answer).ok()
 }
 
+/// Nobody finds this ZDM any more.
+pub fn shut() {
+    let _ = Note::file().map(std::fs::remove_file);
+}
+
 pub fn guests() -> Subscription<Message> {
     Subscription::run(|| {
         stream::channel(16, async |window: Sender<Message>| {

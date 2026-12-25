@@ -36,6 +36,9 @@ pub struct Prefs {
     pub dock: Dock,
     /// Numbers of the downloads whose folder opens when they are done.
     pub open_folder: BTreeSet<u64>,
+    pub look_for_updates: bool,
+    /// When it last asked, in seconds since 1970.
+    pub looked: i64,
 }
 
 const NIGHT: &str = "iris";
@@ -49,6 +52,8 @@ impl Default for Prefs {
             day: DAY.into(),
             dock: Dock::default(),
             open_folder: BTreeSet::new(),
+            look_for_updates: true,
+            looked: 0,
         }
     }
 }

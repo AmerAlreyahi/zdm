@@ -10,6 +10,7 @@ publish.workspace = true
 zdm-protocol.workspace = true
 zdm-core.workspace = true
 zdm-ui-kit.workspace = true
+zdm-update.workspace = true
 iced.workspace = true
 wgpu.workspace = true
 tokio.workspace = true

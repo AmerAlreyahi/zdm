@@ -5,7 +5,7 @@ use zdm_ui_kit::{Kind, THEMES, Theme, dim, gap};
 
 use crate::app::{App, Message};
 use crate::prefs::Mode;
-use crate::words;
+use crate::{updates, words};
 
 const IN_A_ROW: usize = 3;
 
@@ -42,6 +42,8 @@ pub fn view(app: &App) -> Element<'_, Message> {
         ui.text(words::LIGHT_OR_DARK_SUB, Kind::Micro, ui.t.fg_3)
     ];
     let page = column![
+        section(app, words::UPDATES, updates::settings(app)),
+        ui.rule(),
         section(app, words::MODE, ui.card(ui.between(says, modes)).into()),
         ui.rule(),
         section(app, words::AT_NIGHT, themes(app, false)),

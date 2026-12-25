@@ -5741,6 +5741,7 @@ dependencies = [
  "zdm-core",
  "zdm-protocol",
  "zdm-ui-kit",
+ "zdm-update",
 ]
 
 [[package]]

@@ -104,7 +104,7 @@ impl Ui {
         self.words(words, kind, color).width(Length::Fill).into()
     }
 
-    pub(crate) fn words<'a>(self, words: impl IntoFragment<'a>, kind: Kind, color: Color) -> Text<'a> {
+    pub fn words<'a>(self, words: impl IntoFragment<'a>, kind: Kind, color: Color) -> Text<'a> {
         let (font, px, line) = kind.face();
         text(words).font(font).size(px).line_height(LineHeight::Absolute(line.into())).color(color)
     }

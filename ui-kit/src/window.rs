@@ -28,6 +28,8 @@ pub struct Shell<'a, M> {
     pub foot: Vec<Nav<'a, M>>,
     /// Speed of everything: value, unit, history and a line of words.
     pub speed: (String, &'a str, Line, String),
+    /// A small question above the speed.
+    pub ask: Option<Element<'a, M>>,
     pub drag: M,
     /// Label and message of the three buttons: minimise, maximise, close.
     pub buttons: [(&'a str, M); 3],
@@ -151,10 +153,10 @@ impl Ui {
             container(self.chart(line, 32.0)).padding(Padding::ZERO.top(6).bottom(7)),
             self.text(words, Kind::Micro, t.fg_3),
         ];
-        let speed = container(speed)
-            .padding(Padding::from(13).bottom(11))
-            .width(Length::Fill)
-            .style(move |_| quad(t.panel, t.line, RADIUS));
+        let boxed = |inside: Element<'a, M>| {
+            let inside = container(inside).padding(Padding::from(13).bottom(11)).width(Length::Fill);
+            container(inside.style(move |_| quad(t.panel, t.line, RADIUS))).padding(Padding::ZERO.top(8))
+        };
         let mut side = Column::new().spacing(gap::HAIR);
         for nav in s.nav {
             side = side.push(self.nav_line(nav));
@@ -163,7 +165,7 @@ impl Ui {
         for nav in s.foot {
             side = side.push(self.nav_line(nav));
         }
-        let side = container(side.push(container(speed).padding(Padding::ZERO.top(8))))
+        let side = container(side.push(s.ask.map(boxed)).push(boxed(speed.into())))
             .width(dim::SIDEBAR)
             .height(Length::Fill)
             .padding(Padding::from([0, 12]).bottom(8));

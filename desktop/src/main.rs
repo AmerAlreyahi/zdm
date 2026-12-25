@@ -23,8 +23,11 @@ mod system;
 #[cfg(test)]
 mod tests;
 mod tray;
+mod updates;
 mod view;
 mod words;
+
+use std::time::Duration;
 
 use app::{App, Message};
 use iced::{Subscription, Task, Theme, theme};
@@ -44,6 +47,10 @@ fn base(app: &App) -> Theme {
     Theme::custom(words::APP, palette)
 }
 
+fn hourly() -> Message {
+    Message::Update(updates::Message::Hourly)
+}
+
 fn boot() -> (App, Task<Message>) {
     // Runs inside of tokio, which the engine needs.
     let mut app = App::new(engine::open(), prefs::folder().map(|f| f.join("window.json")));
@@ -52,6 +59,7 @@ fn boot() -> (App, Task<Message>) {
         app.show(),
         iced::system::theme().map(Message::System),
         if alone { Task::done(Message::OpenTray) } else { Task::none() },
+        Task::done(hourly()),
     ];
     (app, Task::batch(tasks))
 }
@@ -64,7 +72,8 @@ fn subscription(app: &App) -> Subscription<Message> {
     if app.broken.is_some() {
         return app.subscription();
     }
-    Subscription::batch([app.subscription(), tray::presses(), door::guests()])
+    let hour = iced::time::every(Duration::from_secs(60 * 60)).map(|_| hourly());
+    Subscription::batch([app.subscription(), tray::presses(), door::guests(), hour])
 }
 
 /// Read by iced: who draws the window.
