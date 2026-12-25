@@ -1,6 +1,6 @@
 {
  "sample": false,
- "project": "ZDM",
+ "project": "Zero Download Manager",
  "tagline": "A download manager with a home server of its own",
  "outcome": "A 5 GB download survives a closed window, a lost connection and a restart, and arrives checked, without the user doing anything.",
  "status": "on-track",
@@ -61,12 +61,6 @@
   ]
  },
  "waiting": [
-  {
-   "id": "Q-01",
-   "question": "What is the app called?",
-   "recommended": "A new one: another download manager is called ZDM already",
-   "blocks": "Z-10 in 0.1.0"
-  },
   {
    "id": "Q-04",
    "question": "How is a missing extension shown?",
@@ -538,7 +532,7 @@
    "risk": "Another ZDM exists",
    "impact": "medium",
    "likelihood": "high",
-   "mitigation": "Pick a new name before the first release",
+   "mitigation": "Full name in stores, installers and on the web; trademark check before 1.0",
    "status": "open"
   },
   {
@@ -580,6 +574,12 @@
    "date": "2026-12-25",
    "decision": "This repository is public; the source can be read, not reused",
    "why": "The owner's choice"
+  },
+  {
+   "id": "D-05",
+   "date": "2026-12-25",
+   "decision": "The name is Zero Download Manager, short ZDM",
+   "why": "The owner's choice, after three rounds of other names"
   }
  ],
  "parked": [
@@ -596,6 +596,10 @@
  ],
  "archive": [],
  "changelog": [
+  {
+   "date": "2026-12-25",
+   "change": "Name decided: Zero Download Manager."
+  },
   {
    "date": "2026-12-25",
    "change": "First roadmap."

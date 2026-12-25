@@ -1,6 +1,6 @@
-# ZDM
+# Zero Download Manager (ZDM)
 
-A download manager for Windows, macOS and Linux, with a home server of its own. **In planning: there is no program yet, and the name will change.**
+A download manager for Windows, macOS and Linux, with a home server of its own. **In planning: there is no program yet.**
 
 | Part | What it does |
 |---|---|

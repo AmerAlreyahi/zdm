@@ -1,6 +1,6 @@
-# ZDM: brief (25 December 2026, draft)
+# Zero Download Manager: brief (25 December 2026, draft)
 
-ZDM is a working name.
+ZDM is the short form.
 
 **Problem:** browsers download slowly over one connection and lose big files when something breaks. Download managers that do better
 look old, and none also handles servers and one's own home server well.
