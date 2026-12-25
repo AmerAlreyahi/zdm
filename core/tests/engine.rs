@@ -337,12 +337,14 @@ async fn z04_an_expired_link_takes_a_new_one() {
 #[tokio::test(flavor = "multi_thread")]
 async fn z04_a_site_that_never_answers_is_unreachable() {
     let temp = Temp::new();
-    // A port nothing listens on.
-    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    // Hangs up on everyone. The port stays ours: a freed one can go to another test's server.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move { while listener.accept().await.is_ok() {} });
     let engine = engine(&temp);
     let id = engine.add(new(&temp, format!("http://127.0.0.1:{port}/x.bin"), 4)).await.unwrap();
     let d = ended(&engine, id).await;
-    assert_eq!((d.problem, d.name.as_str()), (Some(Problem::Unreachable), "x.bin"));
+    assert_eq!((d.state, d.problem, d.name.as_str()), (State::NeedsYou, Some(Problem::Unreachable), "x.bin"));
     assert!(engine.add(new(&temp, "ftp://example.com/x".into(), 1)).await.is_err());
     engine.close().await;
 }
