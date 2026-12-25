@@ -207,7 +207,7 @@ async fn z06_a_mac_app_is_swapped_whole_or_not_at_all() {
         assert!(done.unwrap().success());
         std::fs::read(&archive).unwrap()
     };
-    let app = temp.0.join("Applications/ZDM.app");
+    let app = temp.0.join("Applications/My downloads.app");
     std::fs::create_dir_all(&app).unwrap();
     std::fs::write(app.join("old"), b"old").unwrap();
 

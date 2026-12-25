@@ -9,5 +9,6 @@ Newest first. Versions follow [semver](https://semver.org).
 - One speed limit for everything, and a number of downloads at once.
 - The window: Downloads page with search and filters, summary on the side or at the bottom, a page for each download, 18 themes.
 - An icon beside the clock: downloads go on when the window is closed. A second start shows the open window.
+- Installers: a setup for Windows, a disk image for both kinds of Mac, an AppImage and a .deb for Linux.
 - Signed updates: ZDM only installs what was signed with our key.
 - The browser extension for Chrome, Edge and Firefox, waiting for its bridge to the app.

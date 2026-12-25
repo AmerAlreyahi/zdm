@@ -142,9 +142,7 @@ impl Ready {
     /// Unpacks the `.tar.gz` beside `app` and swaps the two. The old one comes back if the swap fails.
     #[doc(hidden)]
     pub fn replace_app(&self, app: &Path) -> Result<(), Error> {
-        let (Some(folder), Some(name)) = (app.parent(), app.file_name()) else {
-            return Err(Error::NotForThisSystem);
-        };
+        let folder = app.parent().ok_or(Error::NotForThisSystem)?;
         let work = folder.join(format!(".zdm-update-{}", std::process::id()));
         fs::create_dir(&work)?;
         let done = (|| -> Result<(), Error> {
@@ -152,10 +150,11 @@ impl Ready {
             io::Seek::rewind(&mut from)?;
             let mut tar = Command::new("tar");
             tar.arg("-xzf").arg("-").arg("-C").arg(&work).stdin(self.held.try_clone()?);
-            let new = work.join(name);
-            if !tar.status()?.success() || !new.is_dir() {
-                return Err(Error::NotOurs);
-            }
+            let unpacked = tar.status()?.success();
+            // The person may have given the installed one another name.
+            let is_app = |p: &PathBuf| p.is_dir() && p.extension().is_some_and(|e| e == "app");
+            let new = fs::read_dir(&work)?.flatten().map(|e| e.path()).find(is_app);
+            let Some(new) = new.filter(|_| unpacked) else { return Err(Error::NotOurs) };
             let old = work.join("old");
             fs::rename(app, &old)?;
             if let Err(e) = fs::rename(&new, app) {

@@ -128,21 +128,42 @@ mod place {
 
 /// Asks the running ZDM to show itself. False when none answers.
 pub fn show_the_open_one() -> bool {
+    tell_the_open_one(Ask::Open)
+}
+
+/// Asks the running ZDM to end, and waits until it has. True when none runs any more.
+pub fn end_the_open_one() -> bool {
+    tell_the_open_one(Ask::Quit);
+    let lock = crate::prefs::folder().map(|folder| folder.join("lock"));
+    // Only a running ZDM holds the lock of its list.
+    let free = || {
+        let file = lock.as_ref().and_then(|lock| std::fs::File::open(lock).ok());
+        file.is_none_or(|file| !matches!(file.try_lock(), Err(std::fs::TryLockError::WouldBlock)))
+    };
+    (0..100).any(|_| {
+        free() || {
+            std::thread::sleep(Duration::from_millis(100));
+            false
+        }
+    })
+}
+
+fn tell_the_open_one(what: Ask) -> bool {
     let (tx, rx) = mpsc::channel();
     // In a thread, because a stuck ZDM must not hold this one.
     std::thread::spawn(move || {
-        let shown =
-            Note::read().is_some_and(|note| place::knock(&note).is_some_and(|door| show(door, &note.secret)));
+        let shown = Note::read()
+            .is_some_and(|note| place::knock(&note).is_some_and(|door| tell(door, &note.secret, &what)));
         let _ = tx.send(shown);
     });
     rx.recv_timeout(PATIENCE).unwrap_or(false)
 }
 
 /// Asks for nothing before the other side has proved to be ZDM.
-fn show(door: impl Read + Write, secret: &str) -> bool {
+fn tell(door: impl Read + Write, secret: &str, what: &Ask) -> bool {
     let mut door = BufReader::new(door);
     matches!(ask(&mut door, &Ask::Prove), Some(Answer::Secret { secret: said }) if said == secret)
-        && matches!(ask(&mut door, &Ask::Open), Some(Answer::Ok))
+        && matches!(ask(&mut door, what), Some(Answer::Ok))
 }
 
 fn ask(door: &mut BufReader<impl Read + Write>, what: &Ask) -> Option<Answer> {
@@ -193,6 +214,7 @@ async fn serve(
         let answer = match serde_json::from_str(&line) {
             Ok(Ask::Prove) => Answer::Secret { secret: secret.clone() },
             Ok(Ask::Open) if window.send(Message::Show).await.is_ok() => Answer::Ok,
+            Ok(Ask::Quit) if window.send(Message::Quit).await.is_ok() => Answer::Ok,
             _ => Answer::No,
         };
         let Ok(mut answer) = serde_json::to_vec(&answer) else { return };
@@ -251,9 +273,9 @@ mod tests {
         let says = |answer: &str| {
             Stranger(std::io::Cursor::new(format!("{answer}\n{{\"type\":\"ok\"}}\n").into()), Vec::new())
         };
-        assert!(show(says(r#"{"type":"secret","secret":"right"}"#), "right"));
-        assert!(!show(says(r#"{"type":"secret","secret":"wrong"}"#), "right"));
-        assert!(!show(says(r#"{"type":"ok"}"#), "right"));
+        assert!(tell(says(r#"{"type":"secret","secret":"right"}"#), "right", &Ask::Open));
+        assert!(!tell(says(r#"{"type":"secret","secret":"wrong"}"#), "right", &Ask::Open));
+        assert!(!tell(says(r#"{"type":"ok"}"#), "right", &Ask::Open));
         assert_ne!(Note::new().secret, Note::new().secret);
     }
 }

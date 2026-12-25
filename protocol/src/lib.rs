@@ -121,6 +121,8 @@ pub mod door {
         Prove,
         /// Show the window.
         Open,
+        /// End, for an installer.
+        Quit,
     }
 
     #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -124,6 +124,10 @@ fn only_real_cards_count() {
 }
 
 fn main() -> iced::Result {
+    // The installer asks for this before it changes the files.
+    if std::env::args().any(|arg| arg == "--quit") {
+        std::process::exit(i32::from(!door::end_the_open_one()));
+    }
     if door::show_the_open_one() {
         return Ok(());
     }
