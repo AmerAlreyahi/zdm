@@ -15,6 +15,7 @@ mod look;
 mod one;
 mod parts;
 mod prefs;
+mod queues;
 #[cfg(test)]
 mod sample;
 #[cfg(test)]

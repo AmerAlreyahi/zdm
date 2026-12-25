@@ -133,6 +133,7 @@ fn unfinished() -> Vec<Download> {
         },
         Download {
             start_at: Some(at(12, 26, 2, 0)),
+            queue: Some(1),
             ..download(
                 7,
                 "https://gutenberg.org/gutenberg-audio-collection.zip",
@@ -241,10 +242,17 @@ impl Sample {
         let mut list = self.open();
         let id = Id(list.iter().map(|d| d.id.0).max().unwrap_or(0) + 1);
         let parts = vec![(0, 0); usize::from(new.connections)];
-        let state = if new.start_at.is_some() { State::Scheduled } else { State::Running };
+        let state = if new.queue.is_some() { State::Scheduled } else { State::Running };
         let made = download(id.0, &new.url, "", 5_900 * MB, &parts, state);
         let path = format!("{}/{}", new.folder, new.name);
-        list.push(Download { id, path, start_at: new.start_at, sha256: new.sha256, ..made });
+        list.push(Download {
+            id,
+            path,
+            start_at: new.start_at,
+            queue: new.queue,
+            sha256: new.sha256,
+            ..made
+        });
         Ok(id)
     }
 
@@ -275,6 +283,15 @@ impl Sample {
         self.removed.lock().unwrap().push((id, delete_file));
         let _ = delete_file;
         self.open().retain(|d| d.id != id);
+    }
+
+    pub fn put_in(&self, id: Id, queue: Option<u32>) {
+        self.edit(id, |d| d.queue = queue);
+    }
+
+    pub fn start_queue(&self, id: u32) {
+        let mut list = self.list.lock().unwrap_or_else(PoisonError::into_inner);
+        list.iter_mut().filter(|d| d.queue == Some(id)).for_each(|d| d.state = State::Running);
     }
 
     pub fn settings(&self) -> Settings {

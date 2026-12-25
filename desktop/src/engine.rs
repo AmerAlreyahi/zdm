@@ -67,6 +67,14 @@ impl Engine {
         each!(self, e => e.resume(id), ());
     }
 
+    pub fn put_in(&self, id: Id, queue: Option<u32>) {
+        each!(self, e => e.put_in(id, queue), ());
+    }
+
+    pub fn start_queue(&self, id: u32) {
+        each!(self, e => e.start_queue(id), ());
+    }
+
     pub fn pause_all(&self) {
         each!(self, e => e.pause_all(), ());
     }

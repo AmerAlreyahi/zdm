@@ -11,6 +11,15 @@ paused. Then choose:
 
 If the site doesn't answer you can add the link anyway; ZDM tries again several times.
 
+## Queues, for example for the night
+
+A queue is a group in the list whose downloads only run in its hours. **Night** is there from the start: 02:00 to 07:00.
+
+- Put a download in with a right-click, **Move to Night**, or choose it under **Start** when you add a link.
+- When the hours are over, ZDM pauses what isn't finished and goes on the next time.
+- **Start now** lets the whole queue run before its time. The play button of one download starts only that one, and takes it out of the queue.
+- The pencil changes the name, the hours, the days and how many run at once. The computer must be on; the window can be closed.
+
 ## When something needs you
 
 | It says | What to do |

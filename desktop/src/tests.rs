@@ -231,7 +231,7 @@ fn found(name: &str) -> Result<Probe, String> {
 }
 
 fn ready(app: &App) -> Option<zdm_protocol::New> {
-    if let Some(Dialog::Add(add)) = &app.dialog { add.ready(app.now()) } else { None }
+    if let Some(Dialog::Add(add)) = &app.dialog { add.ready() } else { None }
 }
 
 #[test]
@@ -250,10 +250,10 @@ fn a_link_is_asked_about_and_added() {
     s.tell(Message::Dialog(number, Ask::Checksum("abc".into())));
     assert_eq!(ready(&s.app), None, "half a checksum");
     s.tell(Message::Dialog(number, Ask::Checksum("AB".repeat(32))));
-    s.click("Tonight");
+    s.click("Night");
     let new = ready(&s.app).unwrap();
     assert_eq!(new.sha256, Some("ab".repeat(32)));
-    assert!(new.start_at.is_some_and(|at| at > s.app.now()));
+    assert_eq!(new.queue, Some(1));
 
     s.tell(Message::Dialog(number, Ask::Added(Err("The disk is full.".into()))));
     assert!(s.find("The disk is full.").is_some(), "it stays, to try again");
@@ -360,7 +360,7 @@ fn an_empty_folder_becomes_the_usual_one() {
     let mut nowhere = Dialog::add(&Settings::default());
     if let Dialog::Add(add) = &mut nowhere {
         add.answer = crate::dialogs::Answer::Found(found("a.iso").unwrap());
-        assert_eq!(add.ready(0), None, "never a folder without a beginning");
+        assert_eq!(add.ready(), None, "never a folder without a beginning");
     }
 }
 
@@ -577,4 +577,42 @@ fn the_browser_hands_a_download_over() {
     assert!(s.app.prefs.browsers.contains("Firefox"));
     let _ = s.begin(Message::Quit);
     assert!(matches!(ask(&mut s, add("https://a.example/2")), Answer::No { .. }), "the browser keeps it");
+}
+
+#[test]
+fn a_queue_is_a_group_of_the_list() {
+    let mut s = stage();
+    // The night stands below the others, and its line can start it.
+    assert!(s.find("Night").is_some() && s.find("from 02:00 to 07:00").is_some());
+    assert_eq!(s.app.shown().last().unwrap().id, Id(7));
+    s.tell(Message::PutIn(vec![Id(5)], Some(1)));
+    let last: Vec<u64> = s.app.shown().iter().rev().take(2).map(|d| d.id.0).collect();
+    assert_eq!(last, [7, 5]);
+    s.click(words::START_NOW);
+    assert_eq!(s.app.get(Id(7)).unwrap().state, State::Running);
+
+    // Changing one: nothing is saved while an hour or all days are missing.
+    s.tell(Message::AskQueue(Some(1)));
+    let number = s.app.dialog_number;
+    let ready = |s: &Stage| matches!(&s.app.dialog, Some(Dialog::Queue(draft)) if draft.ready().is_some());
+    use crate::queues::Change;
+    let change = |s: &mut Stage, change| s.tell(Message::Dialog(number, Ask::Queue(change)));
+    change(&mut s, Change::From("25:00".into()));
+    assert!(!ready(&s) && s.find(words::HOUR_BAD).is_some());
+    change(&mut s, Change::From("1:30".into()));
+    (0..7).for_each(|day| change(&mut s, Change::Day(day)));
+    assert!(!ready(&s) && s.find(words::NO_DAY).is_some());
+    s.click("Sat");
+    s.click(words::SAVE);
+    assert!(s.app.dialog.is_none() && s.find("from 01:30 to 07:00, Sat").is_some());
+
+    // A new one, and one that goes. Its downloads stay.
+    s.tell(Message::AskQueue(None));
+    s.write("Lunch");
+    s.click(words::SAVE);
+    assert_eq!(s.app.settings.queues.iter().map(|q| q.id).collect::<Vec<_>>(), [1, 2]);
+    s.tell(Message::AskQueue(Some(1)));
+    s.click(words::DELETE_QUEUE);
+    assert_eq!(s.app.settings.queues.len(), 1);
+    assert!(s.app.get(Id(7)).is_some());
 }
