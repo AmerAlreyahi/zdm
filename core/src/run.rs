@@ -6,11 +6,10 @@ use crate::{Id, Problem, State, names};
 use reqwest::header;
 use sha2::{Digest, Sha256};
 use std::fs;
-use std::io::{self, Read, SeekFrom};
+use std::io::{self, Read, Seek};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::io::{AsyncSeekExt, AsyncWriteExt};
 use tokio::sync::watch;
 use tokio::task::JoinSet;
 use tokio::time::Instant;
@@ -194,7 +193,7 @@ async fn drive(shared: Arc<Shared>, id: Id, mut stop: watch::Receiver<bool>) -> 
                 // Every part asks the same mirror, or their validators may differ.
                 url: info.url.clone(),
                 origin: url.clone(),
-                part: part.clone(),
+                file: file.clone(),
                 ranges: info.ranges,
                 stop: stop.clone(),
             };
@@ -261,16 +260,67 @@ fn check_space(shared: &Shared, folder: &Path, remaining: Option<u64>) -> Result
 /// Opens the part file, never through a link someone else put in its place.
 fn open_part(path: &Path) -> io::Result<fs::File> {
     match path.symlink_metadata() {
-        Ok(meta) if !meta.is_file() => Err(io::ErrorKind::InvalidInput.into()),
-        Ok(_) => fs::OpenOptions::new().read(true).write(true).open(path),
+        Ok(checked) if !checked.is_file() => Err(io::ErrorKind::InvalidInput.into()),
+        Ok(checked) => {
+            let mut options = fs::OpenOptions::new();
+            options.read(true).write(true);
+            // FILE_FLAG_OPEN_REPARSE_POINT: a link swapped in just now is opened itself, not its target.
+            #[cfg(windows)]
+            std::os::windows::fs::OpenOptionsExt::custom_flags(&mut options, 0x0020_0000);
+            let file = options.open(path)?;
+            // It may have been swapped between the look and the open.
+            if same_file(&checked, &file.metadata()?) {
+                Ok(file)
+            } else {
+                Err(io::ErrorKind::InvalidInput.into())
+            }
+        }
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
             if let Some(folder) = path.parent() {
                 fs::create_dir_all(folder)?;
             }
-            fs::File::create_new(path)
+            fs::OpenOptions::new().read(true).write(true).create_new(true).open(path)
         }
         Err(e) => Err(e),
     }
+}
+
+/// Whether the name `path` still means the open `file`, and not a link or another file.
+fn still_named(path: &Path, file: &fs::File) -> bool {
+    matches!((path.symlink_metadata(), file.metadata()), (Ok(named), Ok(open)) if same_file(&named, &open))
+}
+
+#[cfg(unix)]
+fn same_file(a: &fs::Metadata, b: &fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    a.is_file() && b.is_file() && (a.dev(), a.ino()) == (b.dev(), b.ino())
+}
+
+/// Windows gives no file number here; the time of creation and the size tell files apart.
+#[cfg(windows)]
+fn same_file(a: &fs::Metadata, b: &fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    a.is_file() && b.is_file() && (a.creation_time(), a.file_size()) == (b.creation_time(), b.file_size())
+}
+
+#[cfg(unix)]
+fn write_at(file: &fs::File, data: &[u8], at: u64) -> io::Result<()> {
+    // Goes on after short writes and interruptions.
+    std::os::unix::fs::FileExt::write_all_at(file, data, at)
+}
+
+#[cfg(windows)]
+fn write_at(file: &fs::File, mut data: &[u8], mut at: u64) -> io::Result<()> {
+    use std::os::windows::fs::FileExt;
+    while !data.is_empty() {
+        match file.seek_write(data, at) {
+            Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
+            Ok(n) => (data, at) = (&data[n..], at + n as u64),
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
 }
 
 /// Checks the whole file and gives it its real name.
@@ -278,14 +328,15 @@ async fn finish(shared: Arc<Shared>, id: Id, file: Arc<fs::File>, size: u64) -> 
     let (path, sha256) =
         with(&shared, id, |job| (job.rec.d.path.clone(), job.rec.d.sha256.clone())).ok_or(Stop::Cancelled)?;
     let part = part_path(&path);
-    let from = part.clone();
+    let written = file.clone();
     let checked = tokio::task::spawn_blocking(move || {
         // A restart may have left a longer file.
         file.set_len(size)?;
         file.sync_all()?;
         let Some(want) = sha256 else { return Ok(true) };
         let mut hash = Sha256::new();
-        let mut reader = fs::File::open(&from)?;
+        let mut reader = &*file;
+        reader.rewind()?;
         let mut buffer = vec![0; BUFFER];
         loop {
             match reader.read(&mut buffer)? {
@@ -311,6 +362,12 @@ async fn finish(shared: Arc<Shared>, id: Id, file: Arc<fs::File>, size: u64) -> 
             list.jobs.iter().filter(|j| j.rec.d.id != id).map(|j| j.rec.d.path.to_lowercase()).collect();
         // Removed meanwhile: the name was never taken, so it must not count as finished.
         let Some(job) = list.job(id) else { return Ok(false) };
+        if !still_named(&part, &written) {
+            // What is here now isn't what was downloaded; a next try starts over.
+            job.restart();
+            let message = "The unfinished file was moved or replaced, so ZDM didn't use it.";
+            return Err(io::Error::other(message));
+        }
         let mut target = PathBuf::from(&job.rec.d.path);
         loop {
             // create_new takes the name only if nobody has it: nothing is ever overwritten.
@@ -337,6 +394,8 @@ async fn finish(shared: Arc<Shared>, id: Id, file: Arc<fs::File>, size: u64) -> 
     .await;
     match renamed {
         Ok(Ok(true)) => Ok(()),
+        // Our own words, not the system's.
+        Ok(Err(e)) if e.get_ref().is_some() => Err(Stop::Problem(Problem::Other { message: e.to_string() })),
         Ok(Err(e)) => Err(Stop::Problem(disk(&e, 0))),
         Ok(Ok(false)) | Err(_) => Err(Stop::Cancelled),
     }
@@ -348,7 +407,8 @@ struct Worker {
     id: Id,
     url: reqwest::Url,
     origin: reqwest::Url,
-    part: PathBuf,
+    /// The part file as opened once; its name is never followed again.
+    file: Arc<fs::File>,
     ranges: bool,
     stop: watch::Receiver<bool>,
 }
@@ -506,8 +566,6 @@ impl Worker {
 
         let needed = if end == UNKNOWN { 0 } else { end - at };
         let broken = |e: io::Error| Leave::All(disk(&e, needed));
-        let mut file = tokio::fs::OpenOptions::new().write(true).open(&self.part).await.map_err(broken)?;
-        file.seek(SeekFrom::Start(at)).await.map_err(broken)?;
         with(&self.shared, self.id, |job| job.run.as_mut().map(|r| r.streaming += 1));
 
         let mut buffer = Vec::with_capacity(BUFFER + PIECE);
@@ -530,7 +588,7 @@ impl Worker {
                 let reached = position + buffer.len() as u64 >= end;
                 if reached || buffer.len() >= BUFFER || written.elapsed() >= FLUSH_EVERY {
                     written = Instant::now();
-                    match self.write(&mut file, &mut buffer, i).await {
+                    match self.write(&mut buffer, i).await {
                         Ok(n) => position += n,
                         Err(e) => break 'receive Err(broken(e)),
                     }
@@ -541,19 +599,21 @@ impl Worker {
             }
         };
         // Keep what arrived before the break.
-        let last = self.write(&mut file, &mut buffer, i).await;
+        let last = self.write(&mut buffer, i).await;
         with(&self.shared, self.id, |job| job.run.as_mut().map(|r| r.streaming -= 1));
         last.map_err(broken)?;
         outcome
     }
 
     /// Writes what still belongs to part `i`, and only then counts it.
-    async fn write(&self, file: &mut tokio::fs::File, buffer: &mut Vec<u8>, i: usize) -> io::Result<u64> {
+    async fn write(&self, buffer: &mut Vec<u8>, i: usize) -> io::Result<u64> {
         let Some((at, end)) = self.part(i) else { return Ok(0) };
         let n = (buffer.len() as u64).min(end.saturating_sub(at));
         if n > 0 {
-            file.write_all(&buffer[..n as usize]).await?;
-            file.flush().await?;
+            let (file, data) = (self.file.clone(), std::mem::take(buffer));
+            let written =
+                tokio::task::spawn_blocking(move || write_at(&file, &data[..n as usize], at).map(|()| data));
+            *buffer = written.await.map_err(io::Error::other)??;
             let mut list = self.shared.list();
             if let Some(job) = list.job(self.id) {
                 job.rec.d.parts[i].done += n;

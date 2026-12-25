@@ -542,3 +542,33 @@ async fn z04_new_link_before_any_byte_and_remove_from_another_thread() {
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert_eq!(std::fs::read_dir(temp.files()).unwrap().count(), 0);
 }
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn z04_a_swapped_part_file_is_neither_written_nor_taken() {
+    for link in [true, false] {
+        let (temp, server) = (Temp::new(), Server::start(8 * MIB).await);
+        // The first answers break off after the swap, so every connection asks again.
+        server.site().slow = Some(Duration::from_millis(10));
+        (server.site().cuts, server.site().cut_after) = (4, MIB);
+        let engine = engine(&temp);
+        let id = engine.add(new(&temp, server.url(), 4)).await.unwrap();
+        let path = until(&engine, id, |d| d.done > 0).await.path;
+        let part = format!("{path}.zdmpart");
+        let victim = temp.0.join("victim");
+        std::fs::write(&victim, b"mine").unwrap();
+        std::fs::remove_file(&part).unwrap();
+        let theirs = if link {
+            std::os::unix::fs::symlink(&victim, &part).unwrap();
+            &victim
+        } else {
+            std::fs::write(&part, b"mine").unwrap();
+            Path::new(&part)
+        };
+        let d = ended(&engine, id).await;
+        assert_eq!(std::fs::read(theirs).unwrap(), b"mine", "link: {link}");
+        assert!(matches!(d.problem, Some(Problem::Other { .. })), "link: {link}, {:?}", d.problem);
+        assert!(Path::new(&path).symlink_metadata().is_err(), "took the other file's place");
+        engine.close().await;
+    }
+}
