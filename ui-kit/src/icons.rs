@@ -50,6 +50,7 @@ icons! {
     Refresh "refresh" "M20 11a8 8 0 0 0-14-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14 4l2-2M20 20v-5h-5",
     Search "search" "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14M16 16l5 5",
     Shield "shield" "M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z",
+    Edit "edit" "M4 20h4L19 9l-4-4L4 16z",
     Timer "timer" "M12 8v5l3 2M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16M9 2h6",
     Trash "trash" "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13",
     Warn "warn" "M12 4l9.500 16h-19zM12 10v4M12 17h.01",

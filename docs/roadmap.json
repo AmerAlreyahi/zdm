@@ -248,7 +248,7 @@
     {
      "id": "Z-15",
      "title": "Queues as groups, hours and speed limits",
-     "status": "todo"
+     "status": "done"
     },
     {
      "id": "Z-16",
@@ -629,6 +629,10 @@
  ],
  "archive": [],
  "changelog": [
+  {
+   "date": "2026-12-26",
+   "change": "Queues with hours and days. A speed limit of its own for a queue is left for later."
+  },
   {
    "date": "2026-12-26",
    "change": "Real file icons on Windows and macOS. Previews of pictures and films are left for later."

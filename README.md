@@ -48,7 +48,8 @@ A free, open source download manager for Windows, macOS and Linux, written in Ru
 | ✅ | Goes on beside the clock when the window is closed, and updates itself | Works |
 | 🔨 | Installers for the three systems | Built for each change; the first release is 0.1.0 |
 | 🔨 | Browser extension for Chrome, Edge and Firefox | Works in Chromium from this repository; the stores come with 0.2.0 |
-| 🔜 | Queues, hours, rules, many links at once, command line | 0.2.0 |
+| ✅ | Queues with hours and days, for example for the night | Works |
+| 🔜 | Rules for sites, many links at once, command line | 0.2.0 |
 | 🔜 | Servers: SFTP, FTP, WebDAV, S3, sync and a terminal | 0.3.0 |
 | 🔜 | ZDM Server: one home for files, for ZerOS and Linux | 0.4.0 |
 | 🔜 | Arabic, signed installers, an outside security test | 1.0 |

@@ -1,13 +1,13 @@
 //! The page of all downloads: head, choice of what to see, the list, and the summary beside or below it.
 use iced::widget::{Column, Row, column, container, row};
 use iced::{Alignment, Element, Length};
-use zdm_protocol::{Download, Problem, State};
+use zdm_protocol::{Download, Id, Problem, State};
 use zdm_ui_kit::{Button, Field, Icon, Kind, Tone, dim, gap};
 
 use crate::app::{App, Filter, LIST, Message, Page};
 use crate::kinds::{Category, host};
 use crate::prefs::Dock;
-use crate::{format, summary, words};
+use crate::{format, queues, summary, words};
 
 /// Seconds until it is here, when that can be known.
 pub fn seconds_left(d: &Download) -> Option<u64> {
@@ -148,6 +148,14 @@ fn line<'a>(app: &App, d: &'a Download, files: bool, above: bool) -> Element<'a,
     )
 }
 
+/// What a line of the list belongs to.
+#[derive(Clone, Copy, PartialEq)]
+enum Key {
+    Row(Id),
+    Queue(u32),
+    AddQueue,
+}
+
 fn table(app: &App, files: bool) -> Element<'_, Message> {
     let ui = app.ui;
     let shown = app.shown();
@@ -170,10 +178,28 @@ fn table(app: &App, files: bool) -> Element<'_, Message> {
         cells(RUNNING, [name, label(words::PROGRESS), label(words::SPEED), label(words::LEFT), label("")])
     };
     // ponytail: every row is built each time, fine for thousands; build only the visible ones if lists get longer.
-    let rows = shown.iter().enumerate().map(|(i, d)| {
-        let beside = i == 0 || app.chosen.has(d.id) || app.chosen.has(shown[i - 1].id);
-        (d.id, line(app, d, files, !beside))
-    });
+    let queues = if app.shows_queues() { app.settings.queues.as_slice() } else { &[] };
+    let group = |d: &Download| d.queue.and_then(|id| queues.iter().position(|q| q.id == id));
+    let mut rows = Vec::new();
+    let mut opened = 0;
+    let everything = app.filter == Filter::All && !queues.is_empty();
+    for (i, d) in shown.iter().enumerate() {
+        let of = group(d).map_or(0, |place| place + 1);
+        while opened < of {
+            rows.push((Key::Queue(queues[opened].id), queues::group(app, &queues[opened])));
+            opened += 1;
+        }
+        let first = i == 0 || group(shown[i - 1]) != group(d);
+        let beside = first || app.chosen.has(d.id) || app.chosen.has(shown[i - 1].id);
+        rows.push((Key::Row(d.id), line(app, d, files, !beside)));
+    }
+    if everything {
+        rows.extend(queues[opened..].iter().map(|q| (Key::Queue(q.id), queues::group(app, q))));
+    }
+    if app.shows_queues() && app.filter == Filter::All {
+        let add = ui.button(Button::Quiet, Some(Icon::Plus), words::ADD_QUEUE, Some(Message::AskQueue(None)));
+        rows.push((Key::AddQueue, add));
+    }
     let rows = ui.scroll(ui.rows(rows)).id(LIST).height(Length::Fill);
     column![container(head).height(dim::TABLE_HEAD), rows].spacing(gap::M).into()
 }

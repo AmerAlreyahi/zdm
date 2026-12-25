@@ -134,17 +134,21 @@ pub fn ready(seconds: u64, now: i64) -> String {
     }
 }
 
-/// The next time the clock shows this hour.
-pub fn next_hour(hour: u32, now: i64) -> Option<i64> {
-    let now = local(now)?;
-    (0..=2)
-        .filter_map(|days| {
-            let day = now.date_naive().checked_add_days(chrono::Days::new(days))?;
-            // An hour that a change of the clock leaves out counts for the next day.
-            day.and_hms_opt(hour, 0, 0)?.and_local_timezone(Local).earliest()
-        })
-        .find(|t| *t > now)
-        .map(|t| t.timestamp())
+/// `02:00` for 120.
+pub fn hour_and_minute(minutes: u16) -> String {
+    format!("{:02}:{:02}", minutes / 60 % 24, minutes % 60)
+}
+
+/// 120 for `02:00`, `2:00` or `2`.
+pub fn minutes(words: &str) -> Option<u16> {
+    let (hour, minute) = words.trim().split_once([':', '.']).unwrap_or((words.trim(), "0"));
+    let number = |s: &str| {
+        ((1..=2).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit()))
+            .then(|| s.parse::<u16>().ok())
+            .flatten()
+    };
+    let (hour, minute) = (number(hour)?, number(minute)?);
+    (hour < 24 && minute < 60).then_some(hour * 60 + minute)
 }
 
 #[cfg(test)]
@@ -215,7 +219,18 @@ mod tests {
         assert_eq!(ready(3 * 86_400, now), "Ready 28 December, 15:20");
         assert_eq!(ready(u64::MAX, now), "");
         assert_eq!(total([u64::MAX, 5]), u64::MAX);
-        assert_eq!(next_hour(2, now), Some(at(26, 2, 0)));
-        assert_eq!(next_hour(2, at(25, 1, 0)), Some(at(25, 2, 0)));
+        for (words, is) in [
+            ("02:00", Some(120)),
+            (" 2 ", Some(120)),
+            ("23.59", Some(1439)),
+            ("24:00", None),
+            ("1:60", None),
+            ("", None),
+            ("+1", None),
+            ("a:b", None),
+        ] {
+            assert_eq!(minutes(words), is, "{words}");
+        }
+        assert_eq!(hour_and_minute(125), "02:05");
     }
 }

@@ -71,6 +71,33 @@ pub const OPEN: &str = "Open";
 pub const IS_CLOSING: &str = "ZDM is closing.";
 pub const NOT_UNDERSTOOD: &str = "ZDM didn’t understand that. Is it an older version?";
 pub const NOT_RUNNING: &str = "ZDM isn’t running.";
+// Queues
+pub const WEEK: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+pub const WEEKDAYS: &str = "on weekdays";
+pub const WEEKENDS: &str = "at weekends";
+pub const START_NOW: &str = "Start now";
+pub const ADD_QUEUE: &str = "Add a queue";
+pub const NEW_QUEUE: &str = "New queue";
+pub const EDIT_QUEUE: &str = "Change the queue";
+pub const DELETE_QUEUE: &str = "Delete the queue";
+pub const QUEUE_NAME: &str = "Night, for example";
+pub const STARTS: &str = "Starts";
+pub const STOPS: &str = "Stops";
+pub const AT_ONCE: &str = "At the same time";
+pub const DAYS_TITLE: &str = "Days";
+pub const NO_DAY: &str = "Choose at least one day.";
+pub const HOUR_BAD: &str = "Write it like 02:00.";
+pub const SAVE: &str = "Save";
+pub const OUT_OF_QUEUE: &str = "Take out of the queue";
+pub fn hours(from: &str, until: &str) -> String {
+    if from == until { "the whole day".into() } else { format!("from {from} to {until}") }
+}
+pub fn move_to(queue: &str) -> String {
+    format!("Move to {queue}")
+}
+pub fn downloads(count: usize) -> String {
+    if count == 1 { "1 download".into() } else { format!("{count} downloads") }
+}
 // Updates
 pub const UPDATES: &str = "Updates";
 pub const RESTART_NOW: &str = "Restart now";
@@ -192,7 +219,6 @@ pub const CATEGORY: &str = "Category";
 pub const SAVE_TO: &str = "Save to";
 pub const CHOOSE_FOLDER: &str = "Choose a folder";
 pub const START: &str = "Start";
-pub const TONIGHT: &str = "Tonight";
 pub const CHECKSUM_HINT: &str = "SHA-256, optional";
 pub const CHECKSUM_BAD: &str = "A SHA-256 has 64 letters and digits, 0 to 9 and a to f.";
 pub const ONE_CONNECTION: &str = "One connection. Slow but gentle.";

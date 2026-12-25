@@ -120,6 +120,8 @@ fn pictures() {
         draw(&add, &name("RemoveMixed"));
         tell(&mut add, Message::AskNewLink(Id(6)));
         draw(&add, &name("NewLink"));
+        tell(&mut add, Message::AskQueue(Some(1)));
+        draw(&add, &name("Queue"));
 
         let mut broken = App::new(Err("ZDM can't use the folder where it keeps its list.".into()), None);
         tell(&mut broken, Message::Resized(at(760.0)));

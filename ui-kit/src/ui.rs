@@ -210,6 +210,8 @@ impl Ui {
         self,
         rows: impl IntoIterator<Item = (K, Element<'a, M>)>,
     ) -> Element<'a, M> {
+        // Each in the same shell: the keyed column mixes up what lines of different kinds remember, and crashes.
+        let rows = rows.into_iter().map(|(key, row)| (key, Column::new().push(row).into()));
         keyed::Column::with_children(rows).spacing(gap::HAIR).width(Length::Fill).into()
     }
 

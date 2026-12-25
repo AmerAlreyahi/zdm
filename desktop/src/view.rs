@@ -108,6 +108,20 @@ pub fn entries(app: &App) -> Vec<MenuEntry<Message>> {
         }
         all.push(entry(Icon::Folder, words::SHOW_FOLDER.into(), Message::ShowFolder(one.id)));
     }
+    // Finished ones have nothing left to wait for.
+    let open: Vec<_> = chosen.iter().filter(|d| d.state != State::Done).collect();
+    let elsewhere = app.settings.queues.iter().filter(|q| open.iter().any(|d| d.queue != Some(q.id)));
+    let open_ids = || open.iter().map(|d| d.id).collect::<Vec<_>>();
+    let mut moves: Vec<_> = elsewhere
+        .map(|q| entry(Icon::Timer, words::move_to(&q.name), Message::PutIn(open_ids(), Some(q.id))))
+        .collect();
+    if open.iter().any(|d| d.queue.is_some()) {
+        moves.push(entry(Icon::Play, words::OUT_OF_QUEUE.into(), Message::PutIn(open_ids(), None)));
+    }
+    if let Some(first) = moves.first_mut() {
+        first.apart = true;
+    }
+    all.extend(moves);
     let links: Vec<&str> = chosen.iter().map(|d| d.url.as_str()).collect();
     let copy = entry(Icon::Copy, words::copy_links(links.len()), Message::Copy(links.join("\n")));
     all.push(MenuEntry { apart: true, ..copy });

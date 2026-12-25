@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use zdm_core::{Download, Engine, Id, New, Problem, Settings, State, Tuning, Visit};
+use zdm_core::{Download, Engine, Id, Moment, New, Problem, Settings, State, Tuning, Visit};
 
 const MIB: usize = 1 << 20;
 
@@ -52,6 +52,7 @@ fn new(temp: &Temp, url: String, connections: u8) -> New {
         folder,
         connections,
         start_at: None,
+        queue: None,
         sha256: None,
         visit: Visit::default(),
     }
@@ -795,5 +796,53 @@ async fn z04_a_finished_file_is_marked_as_from_the_internet() {
         let mark = xattr.args(["-p", "com.apple.quarantine"]).arg(&path).output().unwrap();
         assert!(String::from_utf8_lossy(&mark.stdout).contains("Zero Download Manager"));
     }
+    engine.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn z15_a_queue_runs_only_in_its_hours() {
+    let (temp, server) = (Temp::new(), Server::start(2 * MIB).await);
+    server.site().slow = Some(Duration::from_millis(4));
+    // The hour on the wall; the night queue is open from 2 to 7.
+    let hour = Arc::new(AtomicU64::new(1));
+    let wall = hour.clone();
+    let clock = Arc::new(move || Moment { weekday: 2, minute: wall.load(Ordering::Relaxed) as u16 * 60 });
+    let engine = Engine::open_with(&temp.0, Tuning { clock, ..quick() }).unwrap();
+    let night = |temp: &Temp| New { queue: Some(1), ..new(temp, server.url(), 1) };
+    let (a, b, c) = (
+        engine.add(night(&temp)).await.unwrap(),
+        engine.add(night(&temp)).await.unwrap(),
+        engine.add(night(&temp)).await.unwrap(),
+    );
+    let state = |id| get(&engine, id).state;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!([a, b, c].iter().all(|id| state(*id) == State::Scheduled));
+    let opens = get(&engine, a).start_at.unwrap() - std::time::UNIX_EPOCH.elapsed().unwrap().as_secs() as i64;
+    assert!((3480..=3600).contains(&opens), "in an hour: {opens}");
+
+    // Two at once, as the queue says, though three may run in all.
+    hour.store(2, Ordering::Relaxed);
+    until(&engine, b, |d| d.done > 0).await;
+    assert_eq!([a, b, c].map(state), [State::Running, State::Running, State::Waiting]);
+    // Morning: what is here stays, and goes on the next night.
+    hour.store(7, Ordering::Relaxed);
+    until(&engine, a, |d| d.state == State::Scheduled).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let kept = get(&engine, a).done;
+    assert!(kept > 0 && [a, b, c].iter().all(|id| state(*id) == State::Scheduled));
+    // One is wanted now, the others when somebody starts the queue.
+    engine.resume(a);
+    identical(&ended(&engine, a).await, &server);
+    assert_eq!((get(&engine, a).queue, state(b)), (None, State::Scheduled));
+    engine.start_queue(1);
+    identical(&ended(&engine, b).await, &server);
+    identical(&ended(&engine, c).await, &server);
+
+    // Without its queue a download runs at any hour. The push is over once the queue was empty.
+    let d = engine.add(night(&temp)).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(state(d), State::Scheduled);
+    engine.set_settings(Settings { queues: Vec::new(), ..engine.settings() });
+    identical(&ended(&engine, d).await, &server);
     engine.close().await;
 }

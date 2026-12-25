@@ -17,6 +17,8 @@ pub enum Button {
     Plain,
     Quiet,
     Danger,
+    /// One of several that may be on together.
+    Chosen,
 }
 
 const OFF: f32 = 0.45;
@@ -40,7 +42,7 @@ impl Ui {
     fn button_ink(self, look: Button, on: bool) -> Color {
         let ink = match look {
             Button::Main => self.t.on_primary,
-            Button::Plain => self.t.fg,
+            Button::Plain | Button::Chosen => self.t.fg,
             Button::Quiet => self.t.fg_2,
             Button::Danger => self.t.bad,
         };
@@ -59,12 +61,14 @@ impl Ui {
                 Button::Main => t.primary,
                 Button::Plain => t.edge,
                 Button::Quiet => Color::TRANSPARENT,
+                Button::Chosen => t.accent,
                 Button::Danger => t.bad.scale_alpha(0.38),
             };
             let ground = match (look, status) {
                 (Button::Main, button::Status::Hovered) => Some(t.primary.scale_alpha(0.92)),
                 (Button::Main, button::Status::Pressed) => Some(t.primary.scale_alpha(0.82)),
                 (Button::Main, _) => Some(t.primary),
+                (Button::Chosen, _) => Some(t.soft),
                 (_, button::Status::Hovered) => Some(t.hover),
                 (_, button::Status::Pressed) => Some(t.edge),
                 _ => None,
@@ -98,6 +102,16 @@ impl Ui {
             .on_press_maybe(press.clone())
             .style(self.button_style(look, RADIUS));
         self.pressable(face, press)
+    }
+
+    /// As wide as its share of the line, and lower than the others.
+    pub fn button_wide<'a, M: Clone + 'a>(
+        self,
+        look: Button,
+        words: impl IntoFragment<'a>,
+        press: Option<M>,
+    ) -> Element<'a, M> {
+        self.sized(look, None, words, press, (Length::Fill, 30.0, 0.0))
     }
 
     pub fn button<'a, M: Clone + 'a>(

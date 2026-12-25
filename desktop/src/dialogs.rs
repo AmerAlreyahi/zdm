@@ -9,12 +9,12 @@ use zdm_ui_kit::{Button, Field, Head, Icon, Kind, Tone, Ui, dim, gap};
 
 use crate::app::{App, Message as AppMessage};
 use crate::kinds::{Category, last_word, link};
+use crate::queues::{self, Change, Draft};
 use crate::{format, words};
 
 /// The field that gets the cursor when a dialog opens.
 pub const FIRST: &str = "first";
 const MOST_CONNECTIONS: u8 = 16;
-const TONIGHT_HOUR: u32 = 2;
 
 pub enum Dialog {
     Add(Box<Add>),
@@ -25,6 +25,7 @@ pub enum Dialog {
         finished: Vec<Id>,
         delete: bool,
     },
+    Queue(Draft),
     NewLink {
         id: Id,
         link: String,
@@ -51,7 +52,8 @@ pub struct Add {
     pub folder: String,
     pub category: Category,
     pub connections: u8,
-    pub tonight: bool,
+    /// Waits for the hours of this one.
+    pub queue: Option<u32>,
     pub checksum: String,
     pub busy: bool,
     pub error: Option<String>,
@@ -67,7 +69,8 @@ pub enum Message {
     Browse,
     Browsed(Option<String>),
     Connections(u8),
-    Tonight(bool),
+    In(Option<u32>),
+    Queue(Change),
     Checksum(String),
     Send,
     Added(Result<Id, String>),
@@ -88,7 +91,7 @@ fn is_sha256(words: &str) -> bool {
 
 impl Add {
     /// The download as it would begin now, or nothing while something is missing.
-    pub fn ready(&self, now: i64) -> Option<New> {
+    pub fn ready(&self) -> Option<New> {
         let (name, splits) = match &self.answer {
             Answer::Found(probe) => (probe.name.clone(), probe.resumable),
             // The site may answer later. Without a name the engine finds one.
@@ -105,7 +108,8 @@ impl Add {
             name,
             folder: folder.into(),
             connections: if splits { self.connections } else { 1 },
-            start_at: if self.tonight { format::next_hour(TONIGHT_HOUR, now) } else { None },
+            start_at: None,
+            queue: self.queue,
             sha256: (!sum.is_empty()).then_some(sum),
             visit: Default::default(),
         })
@@ -132,7 +136,7 @@ impl Dialog {
             folder: settings.folder.clone(),
             category: Category::Documents,
             connections: settings.connections.clamp(1, MOST_CONNECTIONS),
-            tonight: false,
+            queue: None,
             checksum: String::new(),
             busy: false,
             error: None,
@@ -163,7 +167,6 @@ impl App {
     }
 
     pub fn answer(&mut self, number: u64, message: Message) -> Task<AppMessage> {
-        let now = self.now();
         let dialog = self.dialog.as_mut().filter(|_| number == self.dialog_number);
         match dialog {
             Some(Dialog::Add(add)) => match message {
@@ -226,10 +229,10 @@ impl App {
                 }
                 Message::Browsed(Some(folder)) => add.folder = folder,
                 Message::Connections(count) => add.connections = count,
-                Message::Tonight(tonight) => add.tonight = tonight,
+                Message::In(queue) => add.queue = queue,
                 Message::Checksum(sum) => add.checksum = sum,
                 Message::Send => {
-                    if let Some(new) = add.ready(now) {
+                    if let Some(new) = add.ready() {
                         add.busy = true;
                         add.error = None;
                         return Task::perform(self.engine.clone().add(new), move |answer| {
@@ -269,6 +272,21 @@ impl App {
                 }
                 _ => {}
             },
+            Some(Dialog::Queue(draft)) => match message {
+                Message::Queue(Change::Delete) => {
+                    let id = draft.id();
+                    self.delete_queue(id);
+                    self.finish_dialog(None);
+                }
+                Message::Queue(change) => draft.change(change),
+                Message::Send => {
+                    if let Some(queue) = draft.ready() {
+                        self.save_queue(queue);
+                        self.finish_dialog(None);
+                    }
+                }
+                _ => {}
+            },
             None => self.late(message),
         }
         Task::none()
@@ -277,10 +295,10 @@ impl App {
 
 /// The messages of the dialog that is shown, with its number.
 #[derive(Clone, Copy)]
-struct Say(u64);
+pub struct Say(u64);
 
 impl Say {
-    fn say(self, message: Message) -> AppMessage {
+    pub fn say(self, message: Message) -> AppMessage {
         AppMessage::Dialog(self.0, message)
     }
 }
@@ -297,6 +315,7 @@ pub fn view<'a>(app: &'a App, dialog: &'a Dialog) -> Element<'a, AppMessage> {
     let to = Say(app.dialog_number);
     match dialog {
         Dialog::Add(add) => add_view(app, to, add),
+        Dialog::Queue(draft) => queues::view(app, to, draft),
         Dialog::Remove { ids, finished, delete } => remove_view(app, to, ids, finished, *delete),
         Dialog::NewLink { id, link, busy, error } => {
             let ui = app.ui;
@@ -413,15 +432,14 @@ fn add_view<'a>(app: &'a App, to: Say, add: &'a Add) -> Element<'a, AppMessage> 
     sum.icon = Some(Icon::Shield);
     let written = add.checksum.trim();
     let wrong = !written.is_empty() && !is_sha256(written);
-    let when = ui.choice(vec![
-        (words::NOW.into(), !add.tonight, to.say(Message::Tonight(false))),
-        (words::TONIGHT.into(), add.tonight, to.say(Message::Tonight(true))),
-    ]);
-    let begins = add
-        .tonight
-        .then(|| format::next_hour(TONIGHT_HOUR, app.now()))
-        .flatten()
-        .map(|at| format!("{}, {}", format::day(at, app.now()), format::clock(at)));
+    // ponytail: two fit beside each other; a list to pick from when somebody wants more here.
+    let queues = app.settings.queues.iter().take(2);
+    let mut when = vec![(words::NOW.to_string(), add.queue.is_none(), to.say(Message::In(None)))];
+    when.extend(queues.map(|q| (q.name.clone(), add.queue == Some(q.id), to.say(Message::In(Some(q.id))))));
+    let when = ui.choice(when);
+    let begins = app.settings.queues.iter().find(|q| add.queue == Some(q.id));
+    let begins =
+        begins.map(|q| words::hours(&format::hour_and_minute(q.from), &format::hour_and_minute(q.until)));
     body.push(
         row![
             ui.labelled(words::START, when, begins),
@@ -431,7 +449,7 @@ fn add_view<'a>(app: &'a App, to: Say, add: &'a Add) -> Element<'a, AppMessage> 
         .into(),
     );
     body.extend(add.error.clone().map(|why| ui.notice(why, Tone::Bad)));
-    let send = add.ready(app.now()).map(|_| to.say(Message::Send));
+    let send = add.ready().map(|_| to.say(Message::Send));
     body.push(ui.answers(vec![
         ui.button(Button::Plain, None, words::CANCEL, Some(AppMessage::CloseDialog)),
         ui.button(Button::Main, None, words::DOWNLOAD, send),

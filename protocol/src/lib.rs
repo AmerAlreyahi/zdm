@@ -24,6 +24,9 @@ pub struct New {
     pub connections: u8,
     /// Seconds since 1970. None starts as soon as there is room.
     pub start_at: Option<i64>,
+    /// The queue it waits in. None runs at any hour.
+    #[serde(default)]
+    pub queue: Option<u32>,
     /// 64 hex digits the finished file must have.
     pub sha256: Option<String>,
     /// What the browser would have told the site.
@@ -109,9 +112,25 @@ pub struct Download {
     pub problem: Option<Problem>,
     /// Seconds since 1970.
     pub added: i64,
+    /// In a queue, when it opens next.
     pub start_at: Option<i64>,
+    #[serde(default)]
+    pub queue: Option<u32>,
     pub finished: Option<i64>,
     pub sha256: Option<String>,
+}
+
+/// Downloads that only run at some hours.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Queue {
+    pub id: u32,
+    pub name: String,
+    /// Minutes since midnight. `until` may be earlier than `from`: then it goes on past midnight.
+    pub from: u16,
+    pub until: u16,
+    /// One bit for each day it opens on, Monday first.
+    pub days: u8,
+    pub at_once: u8,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -122,11 +141,14 @@ pub struct Settings {
     pub at_once: u8,
     /// Bytes per second for everything together. 0 means no limit.
     pub down_limit: u64,
+    pub queues: Vec<Queue>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { folder: String::new(), connections: 8, at_once: 3, down_limit: 0 }
+        let night =
+            Queue { id: 1, name: "Night".into(), from: 2 * 60, until: 7 * 60, days: 0b111_1111, at_once: 2 };
+        Self { folder: String::new(), connections: 8, at_once: 3, down_limit: 0, queues: vec![night] }
     }
 }
 

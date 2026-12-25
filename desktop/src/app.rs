@@ -18,6 +18,7 @@ use crate::engine::Engine;
 use crate::icons::{self, Icons};
 use crate::kinds::{Category, host, link, site};
 use crate::prefs::{Dock, Mode, Prefs};
+use crate::queues::Draft;
 use crate::updates::{self, Updates};
 use crate::{format, prefs, system, tray, view, words};
 
@@ -118,6 +119,10 @@ pub enum Message {
     AskAdd,
     AskRemove(Vec<Id>),
     AskNewLink(Id),
+    /// None for a new one.
+    AskQueue(Option<u32>),
+    StartQueue(u32),
+    PutIn(Vec<Id>, Option<u32>),
     /// With the number of the dialog it belongs to.
     Dialog(u64, dialogs::Message),
     CloseDialog,
@@ -314,7 +319,14 @@ impl App {
             Page::List(None) => self.fits(d, self.filter),
             _ => false,
         };
-        self.list.iter().filter(fits).collect()
+        let mut shown: Vec<&Download> = self.list.iter().filter(fits).collect();
+        if self.shows_queues() {
+            // Those of a queue stand together, below the ones that run at any hour.
+            let place =
+                |d: &&Download| d.queue.and_then(|id| self.settings.queues.iter().position(|q| q.id == id));
+            shown.sort_by_key(place);
+        }
+        shown
     }
 
     /// The list is empty only because everything has finished.
@@ -392,7 +404,13 @@ impl App {
     /// Bring the one chosen row into view.
     fn reveal(&self) -> Task<Message> {
         let place = self.shown().iter().position(|d| self.chosen.has(d.id));
-        place.map_or_else(Task::none, |row| reveal(LIST, row))
+        // The line above a queue is as high as a row.
+        let above = |row: usize| {
+            let queue = self.shown()[row].queue.filter(|_| self.shows_queues());
+            let queue = queue.and_then(|id| self.settings.queues.iter().position(|q| q.id == id));
+            row + queue.map_or(0, |place| place + 1)
+        };
+        place.map_or_else(Task::none, |row| reveal(LIST, above(row)))
     }
 
     fn show_folder(&mut self, id: Id) {
@@ -490,7 +508,16 @@ impl App {
         // With a name the engine doesn't ask the site first, and the browser gets its answer in time.
         let name = name.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| host(&url));
         let folder = dialogs::inside(&self.settings.folder, Category::of(&name));
-        New { url, name, folder, connections: self.settings.connections, start_at: None, sha256: None, visit }
+        New {
+            url,
+            name,
+            folder,
+            connections: self.settings.connections,
+            start_at: None,
+            queue: None,
+            sha256: None,
+            visit,
+        }
     }
 
     fn tell_tray(&self) {
@@ -696,6 +723,19 @@ impl App {
             Message::AskNewLink(id) => {
                 self.open_dialog(Dialog::new_link(id));
                 return iced::widget::operation::focus(dialogs::FIRST);
+            }
+            Message::AskQueue(id) => {
+                let draft = Draft::of(self.settings.queues.iter().find(|q| Some(q.id) == id));
+                self.open_dialog(Dialog::Queue(draft));
+                return iced::widget::operation::focus(dialogs::FIRST);
+            }
+            Message::StartQueue(id) => {
+                self.engine.start_queue(id);
+                self.look_again();
+            }
+            Message::PutIn(ids, queue) => {
+                ids.iter().for_each(|id| self.engine.put_in(*id, queue));
+                self.look_again();
             }
             Message::Dialog(number, message) => return self.answer(number, message),
             Message::CloseDialog => self.close_dialog(),
