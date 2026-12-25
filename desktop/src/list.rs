@@ -49,6 +49,11 @@ pub fn picture_name(d: &Download) -> &str {
     if d.path.ends_with('/') { "/" } else { &d.name }
 }
 
+/// The real icon of a finished file, else a picture of its type.
+pub fn picture<'a>(app: &App, d: &Download, px: f32) -> Element<'a, Message> {
+    app.icons.of(d.id).map_or_else(|| app.ui.file(picture_name(d), px), |icon| app.ui.real_icon(icon, px))
+}
+
 pub fn size_words(d: &Download) -> String {
     d.size.map_or_else(|| words::UNKNOWN_SIZE.into(), format::size)
 }
@@ -108,7 +113,7 @@ fn line<'a>(app: &App, d: &'a Download, files: bool, above: bool) -> Element<'a,
     ];
     let name = row![
         ui.checkbox(app.chosen.has(id), Message::Check(id)),
-        row![ui.file(picture_name(d), dim::FILE), names].spacing(gap::NAME).align_y(Alignment::Center),
+        row![picture(app, d, dim::FILE), names].spacing(gap::NAME).align_y(Alignment::Center),
     ];
     let name = name.spacing(gap::L).align_y(Alignment::Center).into();
     let button = row_button(app, d);

@@ -454,6 +454,9 @@ fn rename(shared: &Shared, id: Id, part: &Path, written: Arc<fs::File>) -> io::R
 fn move_over(shared: &Shared, id: Id, part: &Path, written: Arc<fs::File>, target: &Path) -> io::Result<()> {
     // A save syncs the file through this handle; none may still be holding it when it is closed.
     let _no_save = shared.saving.blocking_lock();
+    // Before the real name exists, so that nobody can open it unmarked, and before the check: after that only the
+    // rename may follow.
+    mark::from_the_internet(part);
     if !still_named(part, &written) {
         // What is here now isn't what was downloaded; a next try starts over.
         with(shared, id, Job::restart);
@@ -469,8 +472,6 @@ fn move_over(shared: &Shared, id: Id, part: &Path, written: Arc<fs::File>, targe
     // Windows refuses to rename a file held without delete sharing, so it is closed here and no
     // earlier: only the rename itself happens while its name is free to be swapped.
     drop(written);
-    // Before the real name exists, so that nobody can open it unmarked.
-    mark::from_the_internet(part);
     fs::rename(part, target)
 }
 

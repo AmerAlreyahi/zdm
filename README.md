@@ -46,7 +46,7 @@ A free, open source download manager for Windows, macOS and Linux, written in Ru
 | ✅ | Downloads from links: parts, pause, resume, retry, speed limit, checksum, free space | Works |
 | ✅ | The window: list, search, summary, page of one download, themes | Works |
 | ✅ | Goes on beside the clock when the window is closed, and updates itself | Works |
-| 🔨 | Installers for the three systems | Written, being tried for 0.1.0 |
+| 🔨 | Installers for the three systems | Built for each change; the first release is 0.1.0 |
 | 🔨 | Browser extension for Chrome, Edge and Firefox | Works in Chromium from this repository; the stores come with 0.2.0 |
 | 🔜 | Queues, hours, rules, many links at once, command line | 0.2.0 |
 | 🔜 | Servers: SFTP, FTP, WebDAV, S3, sync and a terminal | 0.3.0 |

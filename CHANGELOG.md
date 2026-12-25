@@ -8,6 +8,7 @@ Newest first. Versions follow [semver](https://semver.org).
 - Marks finished files as coming from the internet, so that Windows and macOS ask before one is opened.
 - Checks the SHA-256, the free space and whether the file changed on the site. Never overwrites a file.
 - One speed limit for everything, and a number of downloads at once.
+- Finished files show their real icon on Windows and macOS. Linux shows the type.
 - The window: Downloads page with search and filters, summary on the side or at the bottom, a page for each download, 18 themes.
 - An icon beside the clock: downloads go on when the window is closed. A second start shows the open window.
 - Installers: a setup for Windows, a disk image for both kinds of Mac, an AppImage and a .deb for Linux.

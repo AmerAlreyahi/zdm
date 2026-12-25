@@ -7,7 +7,7 @@ use zdm_ui_kit::{Button, Icon, Kind, Level, Tone, Ui, dim, gap};
 use crate::app::{App, Message, Tab};
 use crate::kinds::kind;
 use crate::list::{
-    can_go_on, link_expired, part_of, percent_of, picture_name, seconds_left, size_words, tone_of,
+    can_go_on, link_expired, part_of, percent_of, picture, picture_name, seconds_left, size_words, tone_of,
 };
 use crate::parts::{connections, pieces_tab, working};
 use crate::prefs::Dock;
@@ -78,10 +78,11 @@ fn numbers<'a>(ui: Ui, all: &[&Download], columns: usize) -> Element<'a, Message
     ui.numbers(columns, cells)
 }
 
-fn title<'a>(ui: Ui, d: &Download, style: Kind) -> Element<'a, Message> {
+fn title<'a>(app: &App, d: &Download, style: Kind) -> Element<'a, Message> {
+    let ui = app.ui;
     let below = format!("{}, {}", kind(picture_name(d)), size_words(d));
     let names = column![ui.cut(d.name.as_str(), style, ui.t.fg), ui.text(below, Kind::Micro, ui.t.fg_3)];
-    row![ui.file(picture_name(d), dim::FILE_L), names].spacing(gap::L).align_y(Alignment::Center).into()
+    row![picture(app, d, dim::FILE_L), names].spacing(gap::L).align_y(Alignment::Center).into()
 }
 
 /// The large percentage, what is here, and when the rest comes.
@@ -185,7 +186,7 @@ pub fn side<'a>(app: &App, chosen: &[&'a Download]) -> Element<'a, Message> {
         Some(Message::MenuHere),
     ));
     let above = column![
-        title(ui, one, Kind::SmallTitle),
+        title(app, one, Kind::SmallTitle),
         progress(app, &[one], gap::L),
         numbers(ui, &[one], 2),
         tabs(app),
@@ -200,7 +201,7 @@ pub fn side<'a>(app: &App, chosen: &[&'a Download]) -> Element<'a, Message> {
 pub fn bottom<'a>(app: &App, chosen: &[&'a Download]) -> Element<'a, Message> {
     let ui = app.ui;
     let [one] = chosen else { return several(app, chosen, false) };
-    let left = column![title(ui, one, Kind::Title), progress(app, &[one], gap::XL)].spacing(gap::XL);
+    let left = column![title(app, one, Kind::Title), progress(app, &[one], gap::XL)].spacing(gap::XL);
     let small = app.size.width < dim::NARROW;
     let tab: Element<'a, Message> = match app.tab {
         // The page of the download has the rest.
