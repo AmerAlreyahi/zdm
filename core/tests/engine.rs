@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use zdm_core::{Download, Engine, Id, New, Problem, Settings, State, Tuning};
+use zdm_core::{Download, Engine, Id, New, Problem, Settings, State, Tuning, Visit};
 
 const MIB: usize = 1 << 20;
 
@@ -46,7 +46,15 @@ fn engine(temp: &Temp) -> Arc<Engine> {
 
 fn new(temp: &Temp, url: String, connections: u8) -> New {
     let folder = temp.files().to_string_lossy().into_owned();
-    New { url, name: String::new(), folder, connections, start_at: None, sha256: None }
+    New {
+        url,
+        name: String::new(),
+        folder,
+        connections,
+        start_at: None,
+        sha256: None,
+        visit: Visit::default(),
+    }
 }
 
 fn get(engine: &Engine, id: Id) -> Download {
@@ -684,4 +692,56 @@ async fn z04_a_second_engine_on_the_same_list_is_refused() {
     assert_eq!(refused.as_deref(), Some("ZDM is already open."));
     first.close().await;
     engine(&temp).close().await;
+}
+
+fn visit() -> Visit {
+    let some = |s: &str| Some(s.to_string());
+    Visit {
+        referrer: some("https://a.example/"),
+        user_agent: some("Browser/1"),
+        cookies: some("id=secret-7"),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn z12_a_sign_in_opens_the_file_and_is_never_kept() {
+    let (temp, server) = (Temp::new(), Server::start(4 * MIB).await);
+    server.site().wants = Some("id=secret-7");
+    let engine = engine(&temp);
+    let without = engine.add(new(&temp, server.url(), 2)).await.unwrap();
+    assert_eq!(ended(&engine, without).await.problem, Some(Problem::LinkExpired));
+
+    let with = New { visit: visit(), ..new(&temp, server.url(), 2) };
+    assert!(!format!("{with:?}").contains("secret-7"), "not in a log either");
+    let id = engine.add(with).await.unwrap();
+    identical(&ended(&engine, id).await, &server);
+    let told = server.site().told.last().unwrap().clone();
+    assert_eq!(told, ["id=secret-7", "https://a.example/", "Browser/1"].map(|s| Some(s.to_string())));
+    engine.close().await;
+    for file in std::fs::read_dir(&temp.0).unwrap().flatten().filter(|f| f.path().is_file()) {
+        let text = std::fs::read_to_string(file.path()).unwrap();
+        assert!(!text.contains("secret-7"), "{:?}", file.path());
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn z12_another_site_never_gets_the_sign_in() {
+    let (temp, first, other) = (Temp::new(), Server::start(2 * MIB).await, Server::start(2 * MIB).await);
+    first.site().elsewhere = Some(other.url());
+    let engine = engine(&temp);
+    let link = format!("{}/go", first.address);
+    let id = engine.add(New { visit: visit(), ..new(&temp, link, 2) }).await.unwrap();
+    identical(&ended(&engine, id).await, &other);
+    assert!(first.site().told.iter().all(|t| t[0].is_some()));
+    assert!(!other.site().told.is_empty() && other.site().told.iter().all(|t| t[0].is_none()));
+
+    // Nor does the site of a new link.
+    let later = New { start_at: Some(i64::MAX), visit: visit(), ..new(&temp, first.url(), 2) };
+    let id = engine.add(later).await.unwrap();
+    other.site().told.clear();
+    engine.new_link(id, &other.url()).await.unwrap();
+    engine.resume(id);
+    identical(&ended(&engine, id).await, &other);
+    assert!(other.site().told.iter().all(|t| t[0].is_none()));
+    engine.close().await;
 }

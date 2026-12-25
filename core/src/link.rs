@@ -1,6 +1,6 @@
 //! Talking to a site: the client, what a link says about its file, and what can go wrong.
-use crate::{Problem, names};
-use reqwest::header::{self, HeaderMap, HeaderName};
+use crate::{Problem, Visit, names};
+use reqwest::header::{self, HeaderMap, HeaderName, HeaderValue};
 use reqwest::redirect::Policy;
 use reqwest::{Response, StatusCode, Url};
 use std::time::{Duration, SystemTime};
@@ -56,8 +56,25 @@ pub(crate) fn web(url: &str) -> Option<Url> {
 }
 
 /// A request for the bytes as they are on the site.
-pub(crate) fn get(client: &reqwest::Client, url: Url) -> reqwest::RequestBuilder {
-    client.get(url).header(header::ACCEPT_ENCODING, "identity")
+///
+/// `link` is the address the person gave: the sign-in goes only there, never to where a redirect led.
+pub(crate) fn get(client: &reqwest::Client, url: Url, link: &Url, visit: &Visit) -> reqwest::RequestBuilder {
+    let mut headers = HeaderMap::new();
+    headers.insert(header::ACCEPT_ENCODING, HeaderValue::from_static("identity"));
+    let same_site = url.origin() == link.origin();
+    let told = [
+        (header::REFERER, visit.referrer.as_deref()),
+        (header::USER_AGENT, visit.user_agent.as_deref()),
+        (header::COOKIE, visit.cookies.as_deref().filter(|_| same_site)),
+    ];
+    for (name, value) in told {
+        // What can't stand in a header is left out, so nothing can be smuggled in.
+        if let Some(mut value) = value.and_then(|v| HeaderValue::from_str(v).ok()) {
+            value.set_sensitive(name == header::COOKIE);
+            headers.insert(name, value);
+        }
+    }
+    client.get(url).headers(headers)
 }
 
 /// Why one try didn't work.
@@ -195,8 +212,8 @@ pub(crate) struct Info {
 }
 
 /// Asks for the first byte, which shows the size and whether the site sends pieces.
-pub(crate) async fn probe(client: &reqwest::Client, url: Url) -> Result<Info, Fail> {
-    let request = get(client, url).header(header::RANGE, "bytes=0-0");
+pub(crate) async fn probe(client: &reqwest::Client, url: Url, visit: &Visit) -> Result<Info, Fail> {
+    let request = get(client, url.clone(), &url, visit).header(header::RANGE, "bytes=0-0");
     let response = request.send().await.map_err(|e| Fail::unanswered(&e))?;
     let headers = response.headers();
     let (size, ranges) = match response.status().as_u16() {

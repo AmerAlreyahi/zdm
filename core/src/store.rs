@@ -1,5 +1,5 @@
 //! What is kept on disk between runs.
-use crate::Download;
+use crate::{Download, Visit};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -20,6 +20,9 @@ pub(crate) struct Record {
     /// Time spent downloading and bytes received in it, for the average.
     pub ran_ms: u64,
     pub fetched: u64,
+    /// Its sign-in is left out when this is written.
+    #[serde(default)]
+    pub visit: Visit,
 }
 
 /// Reads `dir/name`. A file that can't be understood is moved aside, never written over.

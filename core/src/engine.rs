@@ -3,7 +3,7 @@ use crate::limit::Limiter;
 use crate::names::{self, PART_SUFFIX};
 use crate::parts::UNKNOWN;
 use crate::store::{self, DOWNLOADS, Record, SETTINGS};
-use crate::{Download, Error, Id, New, Probe, Problem, Settings, State, link, run};
+use crate::{Download, Error, Id, New, Probe, Problem, Settings, State, Visit, link, run};
 use std::collections::HashSet;
 use std::fs;
 use std::io;
@@ -299,14 +299,14 @@ impl Engine {
 
     /// What the site says about a link.
     pub async fn probe(&self, url: &str) -> Result<Probe, Error> {
-        let info = self.info(url).await?;
+        let info = self.info(url, &Visit::default()).await?;
         let resumable = info.ranges && info.validator.is_some();
         Ok(Probe { name: info.name, size: info.size, resumable })
     }
 
-    async fn info(&self, url: &str) -> Result<link::Info, Error> {
+    async fn info(&self, url: &str, visit: &Visit) -> Result<link::Info, Error> {
         let url = web(url)?;
-        link::probe(&self.shared.http, url).await.map_err(|fail| Error::new(fail.message()))
+        link::probe(&self.shared.http, url, visit).await.map_err(|fail| Error::new(fail.message()))
     }
 
     /// Puts a download in the list. It starts when there is room, or at `start_at`.
@@ -321,7 +321,7 @@ impl Engine {
         };
         let name = if new.name.trim().is_empty() {
             // Without an answer the address still gives a name; the download itself reports the trouble.
-            match self.info(&new.url).await {
+            match self.info(&new.url, &new.visit).await {
                 Ok(info) => info.name,
                 Err(_) => names::safe(&link::name_in(&url)),
             }
@@ -374,7 +374,8 @@ impl Engine {
                 finished: None,
                 sha256,
             };
-            let mut job = Job::new(Record { d, connections, validator: None, ran_ms: 0, fetched: 0 });
+            let mut job =
+                Job::new(Record { d, connections, validator: None, ran_ms: 0, fetched: 0, visit: new.visit });
             job.queue();
             list.jobs.push(job);
             list.dirty = true;
@@ -457,7 +458,7 @@ impl Engine {
 
     /// Replaces a link that stopped working, keeping what is here if it is the same file.
     pub async fn new_link(&self, id: Id, url: &str) -> Result<(), Error> {
-        let info = self.info(url).await?;
+        let info = self.info(url, &Visit::default()).await?;
         let url: String = web(url)?.into();
         let mut list = self.shared.list();
         let gone = || Error::new("That download is no longer in the list.");
@@ -480,6 +481,8 @@ impl Engine {
             rec.validator = None;
         }
         job.rec.d.url = url;
+        // It was for the old link, which may have been another site.
+        job.rec.visit.cookies = None;
         job.stop();
         job.queue();
         list.dirty = true;

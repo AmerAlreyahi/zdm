@@ -2,7 +2,7 @@
 use crate::engine::{self, Job, Meter, Shared, part_path};
 use crate::link::{self, Fail};
 use crate::parts::{self, UNKNOWN};
-use crate::{Id, Problem, State, names};
+use crate::{Id, Problem, State, Visit, names};
 use reqwest::header;
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -83,6 +83,8 @@ pub(crate) async fn run(shared: Arc<Shared>, id: Id, stopped: watch::Receiver<bo
                 job.rec.d.state = State::Done;
                 job.rec.d.problem = None;
                 job.rec.d.finished = Some(engine::now());
+                // The file is here; its sign-in isn't needed any more.
+                job.rec.visit.cookies = None;
             }
             // Paused or queued again meanwhile: that wins.
             Err(Stop::Problem(problem)) if job.rec.d.state == State::Running => {
@@ -103,10 +105,10 @@ pub(crate) async fn run(shared: Arc<Shared>, id: Id, stopped: watch::Receiver<bo
 }
 
 async fn drive(shared: Arc<Shared>, id: Id, mut stop: watch::Receiver<bool>) -> Result<(), Stop> {
-    let (url, path, complete) = with(&shared, id, |job| {
+    let (url, path, complete, visit) = with(&shared, id, |job| {
         let d = &job.rec.d;
         let complete = d.size.is_some_and(|size| d.done == size && !d.parts.is_empty());
-        (d.url.clone(), d.path.clone(), complete.then_some(d.done))
+        (d.url.clone(), d.path.clone(), complete.then_some(d.done), job.rec.visit.clone())
     })
     .ok_or(Stop::Cancelled)?;
     // Closed between renaming the finished file and saving that it was done.
@@ -122,7 +124,7 @@ async fn drive(shared: Arc<Shared>, id: Id, mut stop: watch::Receiver<bool>) -> 
     // Ask about the file, trying again while the site doesn't answer.
     let mut tries = 0;
     let info = loop {
-        let answer = unless(&mut stop, link::probe(&shared.http, url.clone())).await;
+        let answer = unless(&mut stop, link::probe(&shared.http, url.clone(), &visit)).await;
         let fail = match answer.ok_or(Stop::Cancelled)? {
             Ok(info) => break info,
             Err(fail) => fail,
@@ -201,6 +203,7 @@ async fn drive(shared: Arc<Shared>, id: Id, mut stop: watch::Receiver<bool>) -> 
                 // Every part asks the same mirror, or their validators may differ.
                 url: info.url.clone(),
                 origin: url.clone(),
+                visit: visit.clone(),
                 file: file.clone(),
                 ranges: info.ranges,
                 stop: stop.clone(),
@@ -474,6 +477,7 @@ struct Worker {
     id: Id,
     url: reqwest::Url,
     origin: reqwest::Url,
+    visit: Visit,
     /// The part file as opened once; its name is never followed again.
     file: Arc<fs::File>,
     ranges: bool,
@@ -588,7 +592,7 @@ impl Worker {
         let (size, validator) =
             with(&self.shared, self.id, |job| (job.rec.d.size, job.rec.validator.clone()))
                 .ok_or(Leave::Stopped)?;
-        let mut request = link::get(&self.shared.http, self.url.clone());
+        let mut request = link::get(&self.shared.http, self.url.clone(), &self.origin, &self.visit);
         if self.ranges {
             request = request.header(header::RANGE, format!("bytes={at}-{}", end - 1));
             // A changed file then comes whole, with 200, instead of as a piece of the new one.

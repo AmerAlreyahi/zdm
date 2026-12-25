@@ -10,7 +10,7 @@ mod run;
 mod store;
 
 pub use engine::{Engine, Tuning};
-pub use zdm_protocol::{Download, Id, New, Part, Probe, Problem, Settings, State};
+pub use zdm_protocol::{Download, Id, New, Part, Probe, Problem, Settings, State, Visit};
 
 /// Why something couldn't be done, in words for a person.
 #[derive(Clone, Debug, PartialEq, Eq)]

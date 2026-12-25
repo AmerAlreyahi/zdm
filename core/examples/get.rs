@@ -19,6 +19,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         connections: 8,
         start_at: None,
         sha256: None,
+        visit: Default::default(),
     };
     let id = engine.add(new).await?;
     let began = std::time::Instant::now();

@@ -28,6 +28,12 @@ pub struct Site {
     /// Requests for `/go`, which are sent on to the file.
     pub redirects: usize,
     pub disposition: Option<&'static str>,
+    /// Where `/go` leads, if not to the file here.
+    pub elsewhere: Option<String>,
+    /// The file comes only with this sign-in.
+    pub wants: Option<&'static str>,
+    /// Sign-in, referrer and name of the program of each request.
+    pub told: Vec<[Option<String>; 3]>,
 
     /// Each request for more than the first byte: (start, end).
     pub asked: Vec<(u64, u64)>,
@@ -120,15 +126,21 @@ async fn answer(stream: &mut TcpStream, site: &Mutex<Site>, request: &str) -> bo
             let (a, b) = r.strip_prefix("bytes=")?.split_once('-')?;
             Some((a.parse::<u64>().ok()?, b.parse::<u64>().map_or(len, |b| (b + 1).min(len))))
         });
+        s.told.push(["cookie", "referer", "user-agent"].map(header));
         let probe = header("range").as_deref() == Some("bytes=0-0");
         // A changed file is sent whole when If-Range no longer matches.
         let current = header("if-range").is_none_or(|v| v == s.etag);
         let range = asked.filter(|_| !s.no_ranges && current);
-        let refusal = if s.expired == Some(path) {
+        let stranger =
+            path != "/go" && s.wants.is_some_and(|wants| header("cookie").as_deref() != Some(wants));
+        let onward;
+        let refusal = if s.expired == Some(path) || stranger {
             Some("403 Forbidden")
         } else if path == "/go" {
             s.redirects += 1;
-            Some("302 Found\r\nLocation: /files/big%20file.bin")
+            let to = s.elsewhere.as_deref().unwrap_or("/files/big%20file.bin");
+            onward = format!("302 Found\r\nLocation: {to}");
+            Some(onward.as_str())
         } else if s.busy > 0 {
             s.busy -= 1;
             Some("429 Too Many Requests\r\nRetry-After: 1")

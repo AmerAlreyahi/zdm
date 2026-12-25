@@ -26,6 +26,26 @@ pub struct New {
     pub start_at: Option<i64>,
     /// 64 hex digits the finished file must have.
     pub sha256: Option<String>,
+    /// What the browser would have told the site.
+    #[serde(default)]
+    pub visit: Visit,
+}
+
+/// How a browser came to a file. A site may refuse the file without it.
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Visit {
+    pub referrer: Option<String>,
+    pub user_agent: Option<String>,
+    /// The sign-in for the site of the link. Never written to a file, a log or another site.
+    #[serde(default, skip_serializing)]
+    pub cookies: Option<String>,
+}
+
+impl std::fmt::Debug for Visit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let cookies = self.cookies.as_ref().map(|_| "hidden");
+        f.debug_struct("Visit").field("referrer", &self.referrer).field("cookies", &cookies).finish()
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
