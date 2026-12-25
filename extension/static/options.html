@@ -1,0 +1,19 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ZDM</title>
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="zdm.css">
+</head>
+<body class="wide">
+<header class="row head"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" aria-hidden="true" style="flex:none;"><rect x="1" y="1" width="22" height="22" rx="6" fill="#4A4FD0"></rect><path d="M7 7h10L8.500 14" stroke="#FFFFFF" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round"></path><path d="M7 18h10" stroke="#C3C9FF" stroke-width="2.600" stroke-linecap="round"></path></svg><div class="x"><h1 class="h1" data-i18n="optionsTitle"></h1><p class="sub" data-i18n="optionsSub"></p></div><span role="status" id="state"></span></header>
+<section class="p" id="access" hidden><h2 class="h2" data-i18n="accessTitle"></h2><p class="sm f2" data-i18n="accessText"></p><button type="button" class="btn pri" id="allow" data-i18n="allow"></button></section>
+<section class="p"><h2 class="h2" data-i18n="whatToCatch"></h2><div><div class="li set"><div class="x"><p data-i18n="downloads"></p><p class="xs f3" data-i18n="downloadsHint"></p></div><input type="checkbox" role="switch" class="sw" id="enabled" data-i18n-label="downloads"></div><div class="li set"><div class="x"><p data-i18n="largerThan"></p></div><label class="fld num"><input type="number" id="min" min="0" max="1000000" data-i18n-label="largerThan"><span class="f3 xs" data-i18n="unitMB"></span></label></div></div></section>
+<section class="p"><h2 class="h2" data-i18n="sitesTitle"></h2><div><div id="sites"></div><form id="addSite"><div class="li set"><div class="x"><p data-i18n="addSite"></p></div><label class="fld"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.700" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="f3" style="flex:none"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18M3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18"></path></svg><input type="text" id="site" dir="ltr" placeholder="example.com" data-i18n-label="site"></label><button class="btn" data-i18n="add"></button></div></form></div></section>
+<section class="p"><h2 class="h2" data-i18n="privacy"></h2><div><div class="li set"><div class="x"><p data-i18n="signIn"></p><p class="xs f3" data-i18n="signInHint"></p></div><input type="checkbox" role="switch" class="sw" id="cookies" data-i18n-label="signIn"></div><div class="li set"><div class="x"><p data-i18n="private"></p><p class="xs f3" data-i18n="privateHint"></p></div><input type="checkbox" role="switch" class="sw" id="incognito" data-i18n-label="private"></div><div class="li set"><div class="x"><p data-i18n="leaves"></p><p class="xs f3" data-i18n="leavesHint"></p></div><span class="st good"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.700" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="" style="flex:none"><path d="M5 12.500l4.500 4.500L19 7.500"></path></svg><span data-i18n="nothing"></span></span></div></div></section>
+<script src="options.js"></script>
+</body>
+</html>

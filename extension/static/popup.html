@@ -1,0 +1,33 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ZDM</title>
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="zdm.css">
+</head>
+<body class="popup">
+<header class="row" id="head"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true" style="flex:none;"><rect x="1" y="1" width="22" height="22" rx="6" fill="#4A4FD0"></rect><path d="M7 7h10L8.500 14" stroke="#FFFFFF" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round"></path><path d="M7 18h10" stroke="#C3C9FF" stroke-width="2.600" stroke-linecap="round"></path></svg><b class="x">ZDM</b><span class="st" id="state" hidden><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.700" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="i-good" style="flex:none"><path d="M5 12.500l4.500 4.500L19 7.500"></path></svg><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.700" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="i-warn" style="flex:none"><path d="M12 4l9.500 16h-19zM12 10v4M12 17h.01"></path></svg><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.700" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="i-bad" style="flex:none"><path d="M6 6l12 12M18 6L6 18"></path></svg><span id="stateText"></span></span><button type="button" class="btn q ic" id="options" data-i18n-label="options"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.700" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="" style="flex:none"><path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6M19 12l2-1-1-3-2 .3-1.300-1.300.3-2-3-1-1 2h-2l-1-2-3 1 .3 2L6 8.300 4 8l-1 3 2 1v2l-2 1 1 3 2-.3L7.300 19l-.3 2 3 1 1-2h2l1 2 3-1-.3-2 1.300-1.300 2 .3 1-3-2-1z"></path></svg></button></header>
+<section class="p dash empty" id="not-running" hidden><span class="ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.700" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="" style="flex:none"><path d="M12 3v9M7 6a8 8 0 1 0 10 0"></path></svg></span><h2 class="h2" data-i18n="notRunningTitle"></h2><p class="sm f3" data-i18n="notRunningText"></p><button type="button" class="btn pri" id="start" data-i18n="startZdm"></button></section>
+<section class="p dash empty" id="not-installed" hidden><span class="ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.700" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="" style="flex:none"><path d="M3 5h18v11H3zM9 20h6M12 16v4"></path></svg></span><h2 class="h2" data-i18n="installTitle"></h2><p class="sm f3" data-i18n="installText"></p><button type="button" class="btn pri" id="get"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.700" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="" style="flex:none"><path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"></path></svg><span data-i18n="getZdm"></span></button></section>
+<main id="connected" hidden>
+<section class="p site" id="site" hidden><label class="row"><span class="x"><span class="b" id="siteTitle"></span><br><span class="xs f3" id="siteName" dir="ltr"></span></span><input type="checkbox" role="switch" class="sw" id="catch" data-i18n-label="catchSite"></label></section>
+<section class="p" id="access" hidden><h2 class="h2" data-i18n="accessTitle"></h2><p class="sm f2" data-i18n="accessText"></p><button type="button" class="btn pri" id="allow" data-i18n="allow"></button></section>
+<section class="p dash empty" id="nothing" hidden><h2 class="h2" data-i18n="nothingTitle"></h2><p class="sm f3" data-i18n="nothingText"></p></section>
+<div class="row end"><button type="button" class="btn grow" id="all" data-i18n="allLinks" hidden></button><button type="button" class="btn pri grow" id="open" data-i18n="openZdm"></button></div>
+</main>
+<main id="links" hidden>
+<div class="row"><button type="button" class="btn ic flip" id="back" data-i18n-label="back"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.700" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="" style="flex:none"><path d="M15 6l-6 6 6 6"></path></svg></button><b class="x" id="count"></b></div>
+<label class="fld"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.700" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="f3" style="flex:none"><path d="M4 5h16l-6 8v6l-4-2v-4z"></path></svg><input type="search" id="filter" dir="auto" data-i18n-label="filter" data-i18n-ph="filter"></label>
+<div class="seg" role="group" data-i18n-label="kind"><button type="button" class="on" data-kind="all" data-i18n="kindAll"></button><button type="button" data-kind="image" data-i18n="kindImages"></button><button type="button" data-kind="video" data-i18n="kindVideo"></button><button type="button" data-kind="file" data-i18n="kindFiles"></button></div>
+<label class="row sm f2 every"><input type="checkbox" class="ckb" id="every"><span data-i18n="chooseAll"></span></label>
+<div id="list"></div>
+<p class="sm f3" id="none" hidden data-i18n="noLinks"></p>
+<p class="sm bad" id="problem" role="alert" hidden></p>
+<button type="button" class="btn pri big" id="send"></button>
+</main>
+<script src="popup.js"></script>
+</body>
+</html>

@@ -1,0 +1,34 @@
+// What the pages and the worker share: the browser's API, the settings and talking to ZDM.
+import { type Ask, type Reply, request, send } from './protocol.ts';
+
+/** Firefox gives promises on `browser`, Chrome and Edge on `chrome`. */
+export const api: typeof chrome = (globalThis as { browser?: typeof chrome }).browser ?? chrome;
+export const t = (key: string, ...subs: (string | number)[]): string => api.i18n.getMessage(key, subs.map(String)) || key;
+
+export interface Settings { enabled: boolean; minMB: number; off: string[]; cookies: boolean; incognito: boolean }
+const DEFAULTS: Settings = { enabled: true, minMB: 5, off: [], cookies: true, incognito: false };
+export const loadSettings = async (): Promise<Settings> => (await api.storage.local.get({ ...DEFAULTS })) as unknown as Settings;
+export const saveSettings = (s: Partial<Settings>): Promise<void> => api.storage.local.set(s);
+
+export const ZDM_PAGE = 'https://github.com/AmerAlreyahi/zdm';
+/** What catching needs, asked together when the person allows it. */
+export const ACCESS = { permissions: ['cookies' as const], origins: ['<all_urls>'] };
+export const hasAccess = (): Promise<boolean> => api.permissions.contains({ origins: ACCESS.origins });
+
+export const ask = (a: Ask): Promise<Reply> =>
+  send(request(a), (host, m) => api.runtime.sendNativeMessage(host, m));
+
+const browserName = (): string =>
+  /Firefox\//.test(navigator.userAgent) ? 'Firefox' : /Edg\//.test(navigator.userAgent) ? 'Edge' : 'Chrome';
+export const hello = (): Promise<Reply> => ask({ type: 'hello', browser: browserName(), version: api.runtime.getManifest().version });
+
+/** The sign-in for this one address, if the person allows it. Never stored, never logged. */
+export async function cookiesFor(url: string, storeId?: string): Promise<string> {
+  try {
+    if (!(await loadSettings()).cookies || !(await api.permissions.contains({ permissions: ['cookies'] }))) return '';
+    const all = await api.cookies.getAll(storeId ? { url, storeId } : { url });
+    return all.map((c) => (c.name ? `${c.name}=${c.value}` : c.value)).join('; ');
+  } catch {
+    return '';
+  }
+}
