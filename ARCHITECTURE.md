@@ -51,7 +51,7 @@ parts at once; separate repositories would let versions drift apart.
    so there it cancels after `downloads.onCreated`. To be proven in 0.2.0).
 2. It sends address, name, referrer and that site's sign-in to `zdm-desktop`, which the browser starts for each message (native
    messaging, `desktop/src/bridge.rs`).
-3. That copy checks the message and asks the running ZDM through a private door (`desktop/src/door.rs`): a socket or pipe only this
+3. That copy checks the message and asks the running ZDM through a private door (`door/`): a socket or pipe only this
    person can use, and the running ZDM must first prove itself with a secret. If ZDM is closed, it is started. No network port is opened.
 4. The browser's own download is cancelled only after ZDM says it has the file. Otherwise the browser goes on.
 

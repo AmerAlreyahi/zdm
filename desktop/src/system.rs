@@ -2,6 +2,8 @@
 use std::path::Path;
 use std::process::Command;
 
+use zdm_protocol::Id;
+
 use crate::kinds::link;
 
 fn start(mut command: Command) -> bool {
@@ -68,6 +70,12 @@ pub fn show(path: &str) -> bool {
         let folder = folder.to_string_lossy();
         open(&if cfg!(windows) { folder.replace('/', "\\") } else { folder.into_owned() })
     })
+}
+
+/// Those that were moved or deleted. What can't be asked, such as a drive that is away, is believed to be there.
+pub fn missing(files: Vec<(Id, String)>) -> Vec<Id> {
+    let gone = |path: &str| matches!(Path::new(path).try_exists(), Ok(false));
+    files.into_iter().filter(|(_, path)| gone(path)).map(|(id, _)| id).collect()
 }
 
 /// Only web pages: a link must never start a program.

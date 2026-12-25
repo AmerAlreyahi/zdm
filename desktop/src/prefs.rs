@@ -101,7 +101,7 @@ pub fn folder() -> Option<PathBuf> {
     #[cfg(test)]
     return Some(std::env::temp_dir().join(format!("zdm-own-{}", std::process::id())));
     #[cfg(not(test))]
-    Some(dirs::config_local_dir()?.join("zdm"))
+    zdm_door::folder()
 }
 
 /// The folder where people expect their downloads.

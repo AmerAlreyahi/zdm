@@ -558,6 +558,8 @@ fn the_browser_hands_a_download_over() {
         referrer: None,
         cookies: Some(Hidden("id=secret".into())),
         user_agent: None,
+        folder: None,
+        queue: None,
     };
     assert!(!format!("{:?}", add("https://a.example/1")).contains("secret"));
     let Answer::Added { download } = ask(&mut s, add("https://a.example/1")) else { panic!() };
@@ -673,4 +675,50 @@ fn the_settings_reach_the_engine() {
     s.tell(Message::Go(Page::List(None)));
     s.tell(Message::Pasted(Some("https://a.example/trip.mp4".into())));
     assert_eq!(ready(&s.app).unwrap().folder, "D:/Files");
+}
+
+#[test]
+fn a_file_that_was_deleted_is_not_called_here() {
+    let mut s = stage();
+    s.tell(Message::Filter(Filter::Finished));
+    let first = s.app.shown()[0].id;
+    assert!(s.find(words::NOT_THERE).is_none());
+    s.tell(Message::Missing(vec![first]));
+    assert!(s.find(words::NOT_THERE).is_some());
+    let file = std::env::temp_dir().join(format!("zdm-there-{}", std::process::id()));
+    std::fs::write(&file, "x").unwrap();
+    let there = |id: u64, path: &std::path::Path| (Id(id), path.display().to_string());
+    assert_eq!(crate::system::missing(vec![there(1, &file), there(2, &file.with_extension("no"))]).len(), 1);
+    std::fs::remove_file(&file).unwrap();
+    assert_eq!(crate::system::missing(vec![there(1, &file)]), [Id(1)]);
+}
+
+#[test]
+fn the_command_line_asks_through_the_door() {
+    use crate::door::Reply;
+    use zdm_protocol::door::{Answer, Ask};
+    let mut s = stage();
+    let ask = |s: &mut Stage, what| {
+        let (reply, mut said) = Reply::new();
+        s.tell(Message::Asked(what, reply));
+        said.try_recv().expect("an answer")
+    };
+    let Answer::Downloads { downloads } = ask(&mut s, Ask::List) else { panic!() };
+    assert_eq!(downloads.len(), s.app.list.len());
+    assert_eq!(ask(&mut s, Ask::Pause { download: Some(1) }), Answer::Ok);
+    assert_eq!(s.app.get(Id(1)).unwrap().state, State::Paused);
+    assert!(matches!(ask(&mut s, Ask::Pause { download: Some(9999) }), Answer::No { .. }));
+    let add = |queue: &str| Ask::Add {
+        url: "https://a.example/f.zip".into(),
+        name: None,
+        referrer: None,
+        cookies: None,
+        user_agent: None,
+        folder: Some("D:/There".into()),
+        queue: Some(queue.into()),
+    };
+    assert!(matches!(ask(&mut s, add("Lunch")), Answer::No { .. }));
+    let Answer::Added { download } = ask(&mut s, add("night")) else { panic!() };
+    let new = s.app.get(Id(download)).unwrap();
+    assert!(new.queue == Some(1) && new.path.starts_with("D:/There"), "{}", new.path);
 }

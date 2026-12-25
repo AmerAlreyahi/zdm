@@ -258,7 +258,7 @@
     {
      "id": "Z-17",
      "title": "Settings with tabs, 18 themes",
-     "status": "todo"
+     "status": "done"
     },
     {
      "id": "Z-18",
@@ -276,7 +276,7 @@
     {
      "id": "Z-20",
      "title": "Command line: add, list, pause, resume",
-     "status": "todo",
+     "status": "done",
      "depends": [
       "Z-03"
      ],

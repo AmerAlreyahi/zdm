@@ -39,13 +39,13 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libxkbcommon-dev libxkbcommon-x11-0 libxcb-xkb1 libwayland-dev \
             libx11-dev libxcursor-dev libxi-dev libxrandr-dev libfontconfig1-dev desktop-file-utils
-          cargo build --release --locked -p zdm-desktop
+          cargo build --release --locked -p zdm-desktop -p zdm-cli
           packaging/linux/build.sh "$VERSION"
       - name: Windows
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          cargo build --release --locked -p zdm-desktop
+          cargo build --release --locked -p zdm-desktop -p zdm-cli
           if ($LASTEXITCODE) { exit 1 }
           choco install innosetup -y --no-progress | Select-Object -Last 3
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /Q "/DVersion=$env:VERSION" packaging\windows\zdm.iss
@@ -55,7 +55,7 @@ jobs:
         env:
           MACOSX_DEPLOYMENT_TARGET: '11.0'
         run: |
-          cargo build --release --locked -p zdm-desktop --target aarch64-apple-darwin --target x86_64-apple-darwin
+          cargo build --release --locked -p zdm-desktop -p zdm-cli --target aarch64-apple-darwin --target x86_64-apple-darwin
           packaging/macos/build.sh "$VERSION"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

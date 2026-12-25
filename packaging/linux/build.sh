@@ -1,11 +1,12 @@
 #!/bin/bash
-# Makes the AppImage and the .deb from target/release/zdm-desktop. Usage: packaging/linux/build.sh <version> [folder]
+# Makes the AppImage and the .deb from zdm-desktop and zdm in target/release. Usage: packaging/linux/build.sh <version> [folder]
 set -euo pipefail
 version=$1; out=$(realpath -m "${2:-dist}"); here=$(dirname "$(readlink -f "$0")"); root=$here/../..
 id=io.github.ameralreyahi.zdm; work=$(mktemp -d); trap 'rm -rf "$work"' EXIT; mkdir -p "$out"
 
 files() { # <folder>: everything as it lies in an installed system
   install -Dm755 "$root/target/release/zdm-desktop" "$1/usr/bin/zdm-desktop"
+  install -Dm755 "$root/target/release/zdm" "$1/usr/bin/zdm"
   install -Dm644 "$here/$id.desktop" "$1/usr/share/applications/$id.desktop"
   install -Dm644 "$root/assets/icons/zdm.png" "$1/usr/share/icons/hicolor/256x256/apps/$id.png"
   install -Dm644 "$root/assets/logo.svg" "$1/usr/share/icons/hicolor/scalable/apps/$id.svg"

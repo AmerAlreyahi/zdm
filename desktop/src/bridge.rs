@@ -56,8 +56,7 @@ fn answer_all(input: &mut impl Read, output: &mut impl Write, ask: impl Fn(Ask) 
         let mut message = vec![0; length as usize];
         input.read_exact(&mut message)?;
         let (id, answer) = match serde_json::from_slice::<Request>(&message) {
-            // The browser may not end ZDM, nor hear the secret of the door.
-            Ok(Request { v: 1, id, ask: what }) if !matches!(what, Ask::Prove | Ask::Quit) => (id, ask(what)),
+            Ok(Request { v: 1, id, ask: what }) if for_a_browser(&what) => (id, ask(what)),
             Ok(Request { id, .. }) => (id, Answer::no("unknown", words::NOT_UNDERSTOOD)),
             Err(_) => (String::new(), Answer::no("unknown", words::NOT_UNDERSTOOD)),
         };
@@ -65,6 +64,16 @@ fn answer_all(input: &mut impl Read, output: &mut impl Write, ask: impl Fn(Ask) 
         output.write_all(&(reply.len() as u32).to_ne_bytes())?;
         output.write_all(reply.as_bytes())?;
         output.flush()?;
+    }
+}
+
+/// It may not end ZDM, hear the secret of the door, or read what else was downloaded.
+fn for_a_browser(what: &Ask) -> bool {
+    match what {
+        Ask::Hello { .. } | Ask::Open { .. } | Ask::AddMany { .. } => true,
+        // Where files go is the person's choice, not one of a page.
+        Ask::Add { folder, queue, .. } => folder.is_none() && queue.is_none(),
+        Ask::Prove | Ask::Quit | Ask::List | Ask::Pause { .. } | Ask::Resume { .. } => false,
     }
 }
 
@@ -79,7 +88,9 @@ fn in_words_of_the_extension(id: &str, answer: Answer) -> serde_json::Value {
             json!({ "v": 1, "id": id, "ok": false, "reason": reason, "message": message })
         }
         // Never passed on.
-        Answer::Secret { .. } => json!({ "v": 1, "id": id, "ok": false, "reason": "unknown", "message": "" }),
+        Answer::Secret { .. } | Answer::Downloads { .. } => {
+            json!({ "v": 1, "id": id, "ok": false, "reason": "unknown", "message": "" })
+        }
     }
 }
 
@@ -167,6 +178,9 @@ mod tests {
         for bad in [
             r#"{"v":1,"id":"x","type":"quit"}"#,
             r#"{"v":1,"id":"x","type":"prove"}"#,
+            r#"{"v":1,"id":"x","type":"list"}"#,
+            r#"{"v":1,"id":"x","type":"pause"}"#,
+            r#"{"v":1,"id":"x","type":"add","url":"https://a.example/f","folder":"/etc"}"#,
             r#"{"v":2,"id":"x","type":"open"}"#,
         ] {
             assert_eq!(ok(bad)["ok"], false, "{bad}");

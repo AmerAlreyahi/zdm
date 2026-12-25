@@ -194,10 +194,24 @@ pub mod door {
             referrer: Option<String>,
             cookies: Option<Hidden>,
             user_agent: Option<String>,
+            /// Where to, and in which queue, if not where the settings say.
+            #[serde(default)]
+            folder: Option<String>,
+            #[serde(default)]
+            queue: Option<String>,
         },
         AddMany {
             links: Vec<Link>,
             page: Option<String>,
+        },
+        /// All downloads, newest last.
+        List,
+        /// One of them, or all.
+        Pause {
+            download: Option<u64>,
+        },
+        Resume {
+            download: Option<u64>,
         },
     }
 
@@ -222,6 +236,9 @@ pub mod door {
         },
         Count {
             count: usize,
+        },
+        Downloads {
+            downloads: Vec<super::Download>,
         },
     }
 

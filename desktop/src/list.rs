@@ -67,6 +67,7 @@ fn standing<'a>(app: &App, d: &Download) -> Element<'a, Message> {
         }
         State::Paused => (Icon::Pause, words::PAUSED.into(), Tone::Plain),
         State::NeedsYou => (Icon::Warn, words::problem_short(d.problem.as_ref()).into(), Tone::Warn),
+        State::Done if app.missing.contains(&d.id) => (Icon::Close, words::NOT_THERE.into(), Tone::Quiet),
         State::Done if d.sha256.is_some() => (Icon::Check, words::CHECKED.into(), Tone::Good),
         State::Done => (Icon::Check, words::HERE.into(), Tone::Good),
     };

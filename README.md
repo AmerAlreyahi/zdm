@@ -49,7 +49,8 @@ A free, open source download manager for Windows, macOS and Linux, written in Ru
 | 🔨 | Installers for the three systems | Built for each change; the first release is 0.1.0 |
 | 🔨 | Browser extension for Chrome, Edge and Firefox | Works in Chromium from this repository; the stores come with 0.2.0 |
 | ✅ | Many links at once, and queues with hours and days | Works |
-| 🔜 | Rules for sites, command line | 0.2.0 |
+| ✅ | Command line: `zdm add <link> --wait` | Works |
+| 🔜 | Rules for sites | 0.2.0 |
 | 🔜 | Servers: SFTP, FTP, WebDAV, S3, sync and a terminal | 0.3.0 |
 | 🔜 | ZDM Server: one home for files, for ZerOS and Linux | 0.4.0 |
 | 🔜 | Arabic, signed installers, an outside security test | 1.0 |
@@ -88,6 +89,8 @@ core/       the engine: downloads links, knows nothing about windows
 ui-kit/     colours, type and every control
 desktop/    the window, made with Iced
 update/     finds, checks and installs a newer version
+door/       the private way to the ZDM that is running
+cli/        zdm on the command line
 extension/  for the browser, in TypeScript
 ```
 
