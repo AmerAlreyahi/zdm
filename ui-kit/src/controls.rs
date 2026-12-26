@@ -1,8 +1,10 @@
 //! Checkbox, switch, progress and the slider.
+use iced::keyboard::{Key, key::Named};
 use iced::widget::{Space, button, canvas, container, progress_bar, row, slider, stack};
 use iced::{Border, Color, Element, Length, Padding};
 
 use crate::draw::Track;
+use crate::focus::Focus;
 use crate::icons::{Icon, icon};
 use crate::tokens::{RADIUS, gap};
 use crate::ui::{Kind, Tone, Ui};
@@ -148,7 +150,20 @@ impl Ui {
                 border_color: Color::TRANSPARENT,
             },
         };
-        stack![track, slider(low..=high, value, on_change).height(20).style(clear)].into()
+        let on_change = std::rc::Rc::new(on_change);
+        let by_key = on_change.clone();
+        let face = stack![track, slider(low..=high, value, move |n| on_change(n)).height(20).style(clear)];
+        let on_key = move |key: &Key| {
+            let next = match key {
+                Key::Named(Named::ArrowRight | Named::ArrowUp) => value.checked_add(1),
+                Key::Named(Named::ArrowLeft | Named::ArrowDown) => value.checked_sub(1),
+                Key::Named(Named::Home) => Some(low),
+                Key::Named(Named::End) => Some(high),
+                _ => None,
+            };
+            next.filter(|n| (low..=high).contains(n)).map(|n| by_key(n))
+        };
+        Focus::new(face, self.t.accent, RADIUS, on_key).into()
     }
 
     /// As many blocks as there are parts.

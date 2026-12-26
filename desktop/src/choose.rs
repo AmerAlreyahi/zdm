@@ -19,9 +19,16 @@ pub struct Chosen {
     ids: BTreeSet<Id>,
     /// Where a choice with Shift begins.
     anchor: Option<Id>,
+    /// Where the arrow keys stand when Shift has left the beginning behind.
+    end: Option<Id>,
 }
 
 impl Chosen {
+    /// The row the arrow keys stand on.
+    pub fn stands(&self) -> Option<Id> {
+        self.end.or(self.anchor)
+    }
+
     pub fn has(&self, id: Id) -> bool {
         self.ids.contains(&id)
     }
@@ -32,7 +39,7 @@ impl Chosen {
 
     pub fn only(&mut self, id: Id) {
         self.ids = BTreeSet::from([id]);
-        self.anchor = Some(id);
+        (self.anchor, self.end) = (Some(id), None);
     }
 
     pub fn clear(&mut self) {
@@ -44,7 +51,7 @@ impl Chosen {
         if !self.ids.remove(&id) {
             self.ids.insert(id);
         }
-        self.anchor = Some(id);
+        (self.anchor, self.end) = (Some(id), None);
     }
 
     /// `shown` are the rows as they stand in the list.
@@ -54,7 +61,10 @@ impl Chosen {
             How::Only => self.only(id),
             How::Toggle => self.toggle(id),
             How::Range => match (self.anchor.and_then(place), place(id)) {
-                (Some(a), Some(b)) => self.ids = shown[a.min(b)..=a.max(b)].iter().copied().collect(),
+                (Some(a), Some(b)) => {
+                    self.ids = shown[a.min(b)..=a.max(b)].iter().copied().collect();
+                    self.end = Some(id);
+                }
                 _ => self.only(id),
             },
         }
@@ -71,9 +81,9 @@ impl Chosen {
         }
     }
 
-    /// One row up or down with the arrow keys.
-    pub fn step(&mut self, down: bool, shown: &[Id]) {
-        let here = self.anchor.and_then(|a| shown.iter().position(|&s| s == a));
+    /// One row up or down with the arrow keys. With Shift the choice grows or shrinks.
+    pub fn step(&mut self, down: bool, how: How, shown: &[Id]) {
+        let here = self.stands().and_then(|a| shown.iter().position(|&s| s == a));
         let next = match (here, down) {
             (Some(i), true) => (i + 1).min(shown.len().saturating_sub(1)),
             (Some(i), false) => i.saturating_sub(1),
@@ -81,7 +91,7 @@ impl Chosen {
             (None, false) => shown.len().saturating_sub(1),
         };
         if let Some(&id) = shown.get(next) {
-            self.only(id);
+            self.press(id, how, shown);
         }
     }
 
@@ -132,15 +142,29 @@ mod tests {
     }
 
     #[test]
+    fn shift_and_the_arrow_keys_choose_several() {
+        let shown = [5, 3, 9, 1].map(Id);
+        let mut c = Chosen::default();
+        c.press(Id(3), How::Only, &shown);
+        c.step(true, How::Range, &shown);
+        c.step(true, How::Range, &shown);
+        assert_eq!(chosen(&c), [1, 3, 9]);
+        c.step(false, How::Range, &shown);
+        assert_eq!(chosen(&c), [3, 9], "and back");
+        c.step(true, How::Only, &shown);
+        assert_eq!(chosen(&c), [1], "from where the keys stood");
+    }
+
+    #[test]
     fn arrow_keys_stop_at_the_ends() {
         let shown = [1, 2].map(Id);
         let mut c = Chosen::default();
-        c.step(true, &shown);
+        c.step(true, How::Only, &shown);
         assert_eq!(chosen(&c), [1]);
-        c.step(true, &shown);
-        c.step(true, &shown);
+        c.step(true, How::Only, &shown);
+        c.step(true, How::Only, &shown);
         assert_eq!(chosen(&c), [2]);
-        c.step(false, &[]);
+        c.step(false, How::Only, &[]);
         assert_eq!(chosen(&c), [2]);
     }
 }

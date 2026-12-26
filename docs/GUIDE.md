@@ -138,6 +138,22 @@ It ends with 0 when it worked, 1 when a download failed or was refused, 2 when t
 The `.deb` puts it in your path. On Windows it lies in `%LOCALAPPDATA%\Programs\Zero Download Manager`, on a Mac in
 `Zero Download Manager.app/Contents/MacOS`. The AppImage doesn't offer it.
 
+## With the keyboard
+
+`Tab` and `Shift` `Tab` go through all buttons and fields, `Enter` or `Space` presses, the arrows move a slider. On a Mac it is `Cmd` for `Ctrl`.
+
+| Key | In the list of downloads | In the files of a server |
+|---|---|---|
+| `↑` `↓` | the row above or below | the same |
+| `Shift` with them, `Ctrl` `A` | several, or all | the same |
+| `Enter` | its page | opens the folder |
+| `Backspace` | | the folder above |
+| `F2` | | a new name |
+| `Delete` | asks whether to remove it | asks whether to delete it |
+| Menu key, or `Shift` `F10` | the menu, then `↑` `↓` and `Enter` | the same |
+
+`Ctrl` `V` adds the link you copied, `Ctrl` `N` opens **Add a link**, `Ctrl` `F` goes to the search, and `Esc` closes what lies on top.
+
 ## Settings
 
 Under **Downloads**: how many connections and downloads at once, a speed limit for everything together (in MB a second, empty for none), the
