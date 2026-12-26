@@ -109,6 +109,10 @@ pub enum Wrong {
 pub struct Book {
     pub folders: Vec<Folder>,
     pub people: Vec<Person>,
+    /// The last number that was given to anybody or anything. None comes a second time: an old right, or somebody who is
+    /// still connected, would belong to something new.
+    #[serde(default)]
+    last: u32,
 }
 
 fn is_a_login(login: &str) -> bool {
@@ -186,6 +190,12 @@ impl Book {
         self.people.iter().find(|p| p.id == id)
     }
 
+    fn number(&mut self) -> u32 {
+        let used = self.people.iter().map(|p| p.id).chain(self.folders.iter().map(|f| f.id));
+        self.last = used.max().unwrap_or(0).max(self.last) + 1;
+        self.last
+    }
+
     fn person_mut(&mut self, id: u32) -> Result<&mut Person, Wrong> {
         self.people.iter_mut().find(|p| p.id == id).ok_or(Wrong::NotFound)
     }
@@ -209,7 +219,7 @@ impl Book {
         if self.by_login(login).is_some() {
             return Err(Wrong::Taken);
         }
-        let id = self.people.iter().map(|p| p.id).max().unwrap_or(0) + 1;
+        let id = self.number();
         self.people.push(Person {
             id,
             login: login.into(),
@@ -241,9 +251,7 @@ impl Book {
         if self.folders.iter().any(|f| f.name.to_lowercase() == name.to_lowercase()) {
             return Err(Wrong::Taken);
         }
-        // Never a number that was used: an old right would open a new folder.
-        let used = self.people.iter().flat_map(|p| p.rights.keys()).chain(self.folders.iter().map(|f| &f.id));
-        let id = used.max().copied().unwrap_or(0) + 1;
+        let id = self.number();
         self.folders.push(Folder { id, name: name.into(), path: path.into() });
         Ok(id)
     }
@@ -356,6 +364,7 @@ mod tests {
         assert_eq!(book.limit(amer, false, Some(1)), Err(Wrong::LastOwner));
         book.remove_person(sara).unwrap();
         assert!(book.person(sara).is_none());
+        assert!(book.add_person("omar", "Omar").unwrap() > media, "no number comes twice");
     }
 
     #[test]

@@ -40,12 +40,25 @@ struct Line<'a> {
     from: Option<IpAddr>,
 }
 
+/// Wrong tries from one address.
+#[derive(Default)]
+struct Tries {
+    /// As whom. Who signs in as themselves only clears their own, or they could go on guessing for others.
+    by: Vec<(String, u32)>,
+    until: u64,
+}
+
+impl Tries {
+    fn is_full(&self) -> bool {
+        self.by.iter().map(|b| b.1).sum::<u32>() >= TRIES
+    }
+}
+
 pub struct House {
     own: PathBuf,
     book: RwLock<Arc<Book>>,
     shares: RwLock<HashMap<u32, Arc<Share>>>,
-    /// Wrong tries of an address, and until when they count.
-    tries: Mutex<HashMap<IpAddr, (u32, u64)>>,
+    tries: Mutex<HashMap<IpAddr, Tries>>,
     log: Mutex<()>,
 }
 
@@ -124,7 +137,12 @@ impl House {
             return Ok(share);
         }
         let share = Arc::new(Share::open(path, &self.own)?);
-        self.shares.write().unwrap_or_else(PoisonError::into_inner).insert(id, share.clone());
+        let mut shares = self.shares.write().unwrap_or_else(PoisonError::into_inner);
+        // The owner may have taken it away just now. The list changes only under this same lock.
+        if !self.book().folders.iter().any(|f| f.id == id && f.path == path) {
+            return Err(No::NotFound);
+        }
+        shares.insert(id, share.clone());
         Ok(share)
     }
 
@@ -148,25 +166,31 @@ impl House {
     /// before the first is counted, and each takes the processor.
     fn try_once<T>(&self, from: IpAddr, as_whom: &str, is: impl FnOnce() -> Option<T>) -> Result<T, Closed> {
         let address = network(from);
+        let shown: String = as_whom.chars().filter(|c| !c.is_control()).take(40).collect();
         let mut tries = hold(&self.tries);
         let time = now();
-        tries.retain(|_, (_, until)| *until > time);
-        if tries.get(&address).is_some_and(|(count, _)| *count >= TRIES) {
+        tries.retain(|_, t| t.until > time);
+        if tries.get(&address).is_some_and(Tries::is_full) {
             return Err(Closed::Wait);
         }
         if let Some(found) = is() {
-            tries.remove(&address);
+            if let Some(mine) = tries.get_mut(&address) {
+                mine.by.retain(|(whom, _)| *whom != shown);
+            }
             return Ok(found);
         }
         if tries.len() >= MOST {
             // Those that have to wait stay.
-            tries.retain(|_, (count, _)| *count >= TRIES);
+            tries.retain(|_, t| t.is_full());
         }
-        let (count, until) = tries.entry(address).or_insert((0, 0));
-        (*count, *until) = (*count + 1, time + WAIT);
-        let blocked = *count >= TRIES;
+        let mine = tries.entry(address).or_default();
+        mine.until = time + WAIT;
+        match mine.by.iter_mut().find(|(whom, _)| *whom == shown) {
+            Some((_, count)) => *count += 1,
+            None => mine.by.push((shown.clone(), 1)),
+        }
+        let blocked = mine.is_full();
         drop(tries);
-        let shown: String = as_whom.chars().filter(|c| !c.is_control()).take(40).collect();
         self.note(
             &shown,
             if blocked { "wrong sign-in, has to wait" } else { "wrong sign-in" },
@@ -530,6 +554,14 @@ mod tests {
         assert_eq!(network("::ffff:192.168.1.9".parse().unwrap()), HOME);
         let six = |a: &str| network(a.parse().unwrap());
         assert_eq!(six("2001:db8:1:2:3::1"), six("2001:db8:1:2:4::9"));
+        // Who has a password of their own can't use it to go on guessing for others.
+        let inside = "192.168.1.12".parse().unwrap();
+        for _ in 0..TRIES {
+            assert_eq!(house.sign_in("amer", "wrong", inside).err(), Some(Closed::Wrong));
+            let own = house.sign_in("omar", "correct horse", inside);
+            assert!(own.is_ok() || own.err() == Some(Closed::Wait));
+        }
+        assert_eq!(house.sign_in("amer", "correct horse", inside).err(), Some(Closed::Wait));
         // An invitation brings a computer in, and only until it is removed.
         let code = house.change(|b| b.invite(sara)).unwrap();
         let there = "192.168.1.11".parse().unwrap();
