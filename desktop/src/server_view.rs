@@ -244,7 +244,11 @@ fn way<'a>(app: &'a App, id: u32, live: &'a Live) -> Element<'a, AppMessage> {
     let press = |message| Some(AppMessage::Uploads(message));
     let new = ui.button(Button::Plain, Some(Icon::Plus), words::NEW_FOLDER, press(Upload::AskFolder(id)));
     let send = ui.button(Button::Plain, Some(Icon::Upload), words::UPLOAD, press(Upload::Pick(id)));
-    row![up, crumbs, again, new, send].spacing(gap::M).align_y(Alignment::Center).into()
+    // The top is only the list of shared folders.
+    let far = app.servers.get(id).is_some_and(|s| s.only_files) && live.folder != "/";
+    let far = far
+        .then(|| ui.button(Button::Plain, Some(Icon::Link), words::ADD_LINK_FAR, press(Upload::AskFar(id))));
+    row![up, crumbs, again].push(far).push(new).push(send).spacing(gap::M).align_y(Alignment::Center).into()
 }
 
 /// The menu of the chosen files.

@@ -92,14 +92,25 @@ ZDM Server: folders for several people, on a server of one's own.
     }
 
     /// Lets people in with a password for as long as the owner wants that.
-    async fn with_passwords(house: Arc<House>, at: SocketAddr, key: russh::keys::PrivateKey) {
+    async fn with_passwords(
+        house: Arc<House>,
+        downloads: Arc<Downloads>,
+        at: SocketAddr,
+        key: russh::keys::PrivateKey,
+    ) {
         let mut runs: Option<tokio::task::JoinHandle<io::Result<()>>> = None;
         loop {
             let (wanted, is) = (house.book().passwords, runs.as_ref().is_some_and(|r| !r.is_finished()));
             if wanted && !is {
                 match TcpListener::bind(at).await {
                     Ok(door) => {
-                        runs = Some(tokio::spawn(sftp::serve(house.clone(), door, key.clone(), true)))
+                        runs = Some(tokio::spawn(sftp::serve(
+                            house.clone(),
+                            downloads.clone(),
+                            door,
+                            key.clone(),
+                            true,
+                        )))
                     }
                     Err(why) => eprintln!("Nobody can connect with a password: {at}: {why}"),
                 }
@@ -126,7 +137,7 @@ ZDM Server: folders for several people, on a server of one's own.
         let door = TcpListener::bind(door).await?;
         println!("ZDM Server {} runs. Its key is {}", env!("CARGO_PKG_VERSION"), sftp::fingerprint(&key));
         println!("Its page: zdm-server page");
-        tokio::spawn(with_passwords(house.clone(), with_password, key.clone()));
+        tokio::spawn(with_passwords(house.clone(), downloads.clone(), with_password, key.clone()));
         let coming = downloads.clone();
         tokio::spawn(async move {
             loop {
@@ -147,7 +158,7 @@ ZDM Server: folders for several people, on a server of one's own.
         // What is dropped at the end also takes away what is only half there.
         let done = tokio::select! {
             done = axum::serve(page_door, web::router(shown)).into_future() => done,
-            done = sftp::serve(house, door, key, false) => done,
+            done = sftp::serve(house, downloads.clone(), door, key, false) => done,
             _ = end.recv() => Ok(()),
             _ = tokio::signal::ctrl_c() => Ok(()),
         };

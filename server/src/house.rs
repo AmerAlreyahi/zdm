@@ -180,7 +180,10 @@ impl House {
 
     pub fn deliver(&self, folder: u32, place: &str, name: &str, inside: &str) -> Result<String, No> {
         let new = self.share_of(folder)?.0.deliver(place, name, inside)?;
-        self.note("this server", "downloaded", &new, None);
+        let book = self.book();
+        let shared = book.folders.iter().find(|f| f.id == folder).map_or("", |f| &f.name);
+        let way: Vec<_> = [shared, inside, &new].into_iter().filter(|p| !p.is_empty()).collect();
+        self.note("this server", "downloaded", &way.join("/"), None);
         Ok(new)
     }
 
@@ -405,6 +408,19 @@ impl Guest {
         };
         let me = me.clone();
         same.then_some((book, me))
+    }
+
+    /// Where the server should put what it downloads for them: the number of the shared folder, and the way in it. For now
+    /// only its owner may let the server go and get something.
+    pub fn target(&self, path: &str) -> Result<(u32, String), No> {
+        let (book, me) = self.me().ok_or(No::NotAllowed)?;
+        if !me.owner {
+            return Err(No::NotAllowed);
+        }
+        let path = path.trim_matches('/');
+        let (name, inside) = path.split_once('/').unwrap_or((path, ""));
+        let folder = book.folders.iter().find(|f| f.name == name).ok_or(No::NotFound)?;
+        Ok((folder.id, inside.into()))
     }
 
     /// Shows that they are connected.

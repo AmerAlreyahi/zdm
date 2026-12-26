@@ -13,7 +13,7 @@ use crate::words;
 use percent_encoding::percent_decode_str;
 use url::Url;
 use zdm_servers::invite::{self, Invitation};
-use zdm_servers::{Protocol, is_a_name};
+use zdm_servers::{Problem, Protocol, is_a_name};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum With {
@@ -40,6 +40,26 @@ pub struct Draft {
     busy: bool,
     /// Why that didn't work.
     error: Option<String>,
+}
+
+/// A link a ZDM Server is to download by itself.
+pub struct Far {
+    id: u32,
+    folder: String,
+    links: String,
+    tonight: bool,
+    busy: bool,
+    error: Option<String>,
+}
+
+impl Far {
+    pub fn new(id: u32, folder: String) -> Self {
+        Self { id, folder, links: String::new(), tonight: false, busy: false, error: None }
+    }
+
+    fn is_ready(&self) -> bool {
+        !self.busy && crate::kinds::link(&self.links).is_some()
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -294,6 +314,28 @@ impl App {
                 self.close_dialog();
                 return self.begin_sync(id, delete);
             }
+            (Some(Dialog::Far(far)), Message::Link(link)) => (far.links, far.error) = (link, None),
+            (Some(Dialog::Far(far)), Message::Tonight(on)) => far.tonight = on,
+            (Some(Dialog::Far(far)), Message::Linked(Err(why))) => (far.busy, far.error) = (false, Some(why)),
+            (Some(Dialog::Far(_)), Message::Linked(Ok(()))) => {
+                self.close_dialog();
+                self.notice = Some(words::SENT_FAR.into());
+            }
+            (Some(Dialog::Far(far)), Message::Send) if far.is_ready() => {
+                far.busy = true;
+                let (id, links, folder, tonight) =
+                    (far.id, far.links.trim().to_string(), far.folder.clone(), far.tonight);
+                let link = self.open_place(id).map(|(link, _)| link);
+                let work = async move {
+                    let link = link.ok_or_else(|| words::DISCONNECTED.to_string())?;
+                    match link.send_links(links, folder, tonight).await {
+                        // What the server says is said to a person already.
+                        Err(Problem::Other(why)) => Err(why),
+                        done => done.map_err(|why| words::server_problem(&why)),
+                    }
+                };
+                return Task::perform(work, move |done| AppMessage::Dialog(number, Message::Linked(done)));
+            }
             (Some(Dialog::Import(_)), Message::Browse) => return self.choose_sites(number),
             (Some(Dialog::Import(import)), Message::Sites(Some(file))) => {
                 **import = crate::import::Import::read(file, &self.servers.all);
@@ -444,6 +486,34 @@ pub fn edit<'a>(app: &'a App, to: Say, draft: &'a Draft) -> Element<'a, AppMessa
     };
     let head = Head { icon: None, title: title.into(), sub: Some(sub.into()), close: words::CLOSE };
     ui.dialog(head, dim::DIALOG, AppMessage::CloseDialog, body)
+}
+
+pub fn far<'a>(app: &'a App, to: Say, far: &'a Far) -> Element<'a, AppMessage> {
+    let ui = app.ui;
+    let mut link = Field::new(&far.links, words::LINK_HINT, move |s| to.say(Message::Link(s)));
+    (link.id, link.icon, link.on_submit) = (Some(FIRST), Some(Icon::Link), Some(to.say(Message::Send)));
+    let when = ui.choice(vec![
+        (words::NOW.into(), !far.tonight, to.say(Message::Tonight(false))),
+        (words::TONIGHT.into(), far.tonight, to.say(Message::Tonight(true))),
+    ]);
+    let body = iced::widget::Column::new()
+        .push(ui.labelled(words::LINK, ui.field(link), Some(words::goes_to(&far.folder))))
+        .push(ui.labelled(words::START_WHEN, when, None))
+        .push(far.error.clone().map(|why| ui.notice(why, Tone::Warn)))
+        .spacing(gap::XL);
+    let press = if far.busy { words::SENDING } else { words::DOWNLOAD };
+    let answers = ui.answers(vec![
+        ui.button(Button::Plain, None, words::CANCEL, Some(AppMessage::CloseDialog)),
+        ui.button(Button::Main, None, press, far.is_ready().then(|| to.say(Message::Send))),
+    ]);
+    let name = app.servers.get(far.id).map_or("", |s| s.name.as_str());
+    let head = Head {
+        icon: None,
+        title: words::far_title(name),
+        sub: Some(words::FAR_SUB.into()),
+        close: words::CLOSE,
+    };
+    ui.dialog(head, dim::DIALOG, AppMessage::CloseDialog, vec![body.into(), answers])
 }
 
 /// The address turned out to be an invitation: nothing else has to be written.

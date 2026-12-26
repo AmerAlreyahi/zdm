@@ -17,9 +17,14 @@ use russh_sftp::protocol::{
     Status, StatusCode, Version,
 };
 use russh_sftp::server::StatusReply;
+use serde::Deserialize;
+use tokio::io::{
+    AsyncBufReadExt as _, AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _, BufReader,
+};
 use tokio::net::TcpListener;
 use tokio::sync::Semaphore;
 
+use crate::downloads::Downloads;
 use crate::house::{Guest, Here, House, Reading, Writing};
 use crate::share::{Entry, No, is_on_its_way};
 
@@ -62,7 +67,14 @@ pub fn fingerprint(key: &PrivateKey) -> String {
 }
 
 /// Lets people in until it is dropped. With `passwords` also those who have no key.
-pub async fn serve(house: Arc<House>, door: TcpListener, key: PrivateKey, passwords: bool) -> io::Result<()> {
+/// `downloads` lets the owner send links here.
+pub async fn serve(
+    house: Arc<House>,
+    downloads: Arc<Downloads>,
+    door: TcpListener,
+    key: PrivateKey,
+    passwords: bool,
+) -> io::Result<()> {
     let mut methods = vec![MethodKind::PublicKey];
     if passwords {
         methods.push(MethodKind::Password);
@@ -91,6 +103,7 @@ pub async fn serve(house: Arc<House>, door: TcpListener, key: PrivateKey, passwo
         let inside = Arc::new(AtomicBool::new(false));
         let one = Door {
             house: house.clone(),
+            downloads: downloads.clone(),
             from,
             passwords,
             inside: inside.clone(),
@@ -123,6 +136,7 @@ pub async fn serve(house: Arc<House>, door: TcpListener, key: PrivateKey, passwo
 /// One computer that knocks.
 struct Door {
     house: Arc<House>,
+    downloads: Arc<Downloads>,
     from: SocketAddr,
     passwords: bool,
     /// It has said who it is.
@@ -205,8 +219,13 @@ impl russh::server::Handler for Door {
         name: &str,
         session: &mut Session,
     ) -> Result<(), russh::Error> {
-        let channel = if name == "sftp" { self.channels.remove(&id) } else { None };
+        let channel = if matches!(name, "sftp" | ZDM) { self.channels.remove(&id) } else { None };
         match (channel, &self.guest) {
+            (Some(channel), Some(guest)) if name == ZDM => {
+                session.channel_success(id)?;
+                tokio::spawn(listen(channel.into_stream(), guest.clone(), self.downloads.clone()));
+                Ok(())
+            }
             (Some(channel), Some(guest)) => {
                 session.channel_success(id)?;
                 russh_sftp::server::run(channel.into_stream(), Files::new(guest.clone())).await;
@@ -228,6 +247,35 @@ impl russh::server::Handler for Door {
     ) -> Result<(), russh::Error> {
         session.channel_failure(id)
     }
+}
+
+/// What ZDM can ask for beside files: one line of JSON, and one as the answer.
+const ZDM: &str = "zdm";
+const LONGEST_ASK: u64 = 64 * 1024;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "kebab-case")]
+enum Ask {
+    /// Links, one on each line, into a folder as the person sees it.
+    Download { links: String, to: String, tonight: bool },
+}
+
+async fn listen(stream: impl AsyncRead + AsyncWrite + Unpin, guest: Guest, downloads: Arc<Downloads>) {
+    let (from, mut to) = tokio::io::split(stream);
+    let mut line = String::new();
+    let mut from = BufReader::new(from.take(LONGEST_ASK));
+    let Ok(Ok(_)) = tokio::time::timeout(PATIENCE, from.read_line(&mut line)).await else { return };
+    let done = match serde_json::from_str(&line) {
+        Ok(Ask::Download { links, to, tonight }) => match guest.target(&to) {
+            Ok((folder, inside)) => downloads.add(&links, folder, &inside, tonight).await,
+            Err(No::NotAllowed) => Err("Only the owner of this server can let it download something.".into()),
+            Err(_) => Err("Open one of the shared folders first.".into()),
+        },
+        Err(_) => Err("This server is older than your ZDM, or newer.".into()),
+    };
+    let answer = serde_json::json!({ "error": done.err() }).to_string() + "\n";
+    let _ = to.write_all(answer.as_bytes()).await;
+    let _ = to.shutdown().await;
 }
 
 enum Open {
@@ -561,6 +609,7 @@ mod tests {
     struct Place {
         dir: PathBuf,
         house: Arc<House>,
+        downloads: Arc<Downloads>,
         to: Address,
         key: String,
         sara: u32,
@@ -599,9 +648,10 @@ mod tests {
         let door = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = door.local_addr().unwrap().port();
         let public = own.public_key().to_openssh().unwrap();
-        let runs = tokio::spawn(serve(house.clone(), door, own, true));
+        let downloads = Downloads::open(house.clone()).unwrap();
+        let runs = tokio::spawn(serve(house.clone(), downloads.clone(), door, own, true));
         let to = Address { host: "127.0.0.1".into(), port, user: "sara".into(), ..Address::default() };
-        Place { dir, house, to, key: public, sara, photos, _runs: runs }
+        Place { dir, house, downloads, to, key: public, sara, photos, _runs: runs }
     }
 
     fn different(len: usize) -> Vec<u8> {
@@ -759,6 +809,35 @@ mod tests {
         let shelf = Shelf::default();
         shelf.put(on.to.clone(), Some(known), with, open);
         assert_eq!(names(&shelf, &on, "/").await, ["Media", "Photos"]);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn z39_only_the_owner_sends_links() {
+        let mut on = place("send").await;
+        let send = async |on: &Place, shelf: &Shelf, link: &str, to: &str| {
+            shelf.clone().send_links(on.to.clone(), link.into(), to.into(), true).await
+        };
+        let sara = sign_in(&on, password("correct horse")).await.unwrap();
+        let no = send(&on, &sara, "http://x.example/a", "/Photos").await;
+        assert!(matches!(&no, Err(Problem::Other(why)) if why.contains("Only the owner")), "{no:?}");
+        on.house.change(|b| b.set_password(1, Some("correct horse"))).unwrap();
+        on.to.user = "amer".into();
+        let amer = sign_in(&on, password("correct horse")).await.unwrap();
+        for (link, to) in [
+            ("http://x.example/a", "/"),
+            ("http://x.example/a", "/Gone"),
+            ("http://x.example/a", "/Media/gone"),
+            ("nonsense", "/Media"),
+            ("http://x.example/a", "/Media/../Secret"),
+        ] {
+            assert!(matches!(send(&on, &amer, link, to).await, Err(Problem::Other(_))), "{link} {to}");
+        }
+        assert!(on.downloads.list().is_empty());
+        // Nobody is there, and that is said at once.
+        let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+        send(&on, &amer, &format!("http://{free}/film.mkv"), "/Media/films").await.unwrap();
+        let list = on.downloads.list();
+        assert_eq!((list[0].name.as_str(), list[0].goes.as_str()), ("film.mkv", "Media / films"));
     }
 
     /// The programs of OpenSSH, as anybody has them.

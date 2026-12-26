@@ -709,6 +709,21 @@ pub fn stop_title(name: &str) -> String {
     format!("Stop {name}?")
 }
 
+pub const TONIGHT: &str = "Tonight";
+pub const SENDING: &str = "Sending…";
+pub const START_WHEN: &str = "Start";
+pub const ADD_LINK_FAR: &str = "Add a link";
+pub const FAR_SUB: &str = "The server gets the file by itself. Your computer can be off.";
+pub const SENT_FAR: &str = "Your server does the rest. Its page shows how far it is.";
+
+pub fn far_title(name: &str) -> String {
+    format!("Download to {name}")
+}
+
+pub fn goes_to(folder: &str) -> String {
+    format!("Goes to {folder}")
+}
+
 pub const INVITATION: &str = "Invitation";
 pub const INVITATION_SUB: &str = "This computer gets a key of its own for this server. You need no password, and the invitation works once.";
 pub const INVITATION_USED: &str = "This invitation was used already, or it is too old. Ask for a new one.";

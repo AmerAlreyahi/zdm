@@ -1424,6 +1424,24 @@ fn z36_an_invitation_is_all_one_needs() {
     let new = s.app.servers.all[1].clone();
     assert_eq!((new.host.as_str(), new.port, new.user.as_str()), ("home.example", 7422, "sara"));
     assert!(s.find(words::SYNC).is_some() && s.find(words::TERMINAL).is_none(), "it has only files");
+    // The server gets files by itself, into the folder that is shown.
+    let did = || std::mem::take(&mut *server.did.lock().unwrap());
+    did();
+    s.click(words::ADD_LINK_FAR);
+    s.write("nonsense");
+    s.key(Named::Enter);
+    assert!(did().is_empty() && s.app.dialog.is_some());
+    let number = s.app.dialog_number;
+    s.tell(Message::Dialog(number, Ask::Link("https://site.example/film.mkv".into())));
+    s.click(words::TONIGHT);
+    *server.fails.lock().unwrap() =
+        Some(("tonight".into(), zdm_servers::Problem::Other("Only the owner.".into())));
+    s.click(words::DOWNLOAD);
+    assert!(s.find("Only the owner.").is_some());
+    *server.fails.lock().unwrap() = None;
+    s.click(words::DOWNLOAD);
+    assert_eq!(did(), ["tonight https://site.example/film.mkv /var/www/studio-site"]);
+    assert!(s.app.dialog.is_none() && s.app.notice.as_deref() == Some(words::SENT_FAR));
     let Way::Key { file } = &new.way else { panic!("{new:?}") };
     assert!(new.key.is_some() && std::path::Path::new(file).exists());
     // The code itself is written down nowhere, and the key goes with the server.
