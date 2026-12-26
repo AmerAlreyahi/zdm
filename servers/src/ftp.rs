@@ -102,8 +102,15 @@ async fn stand(line: &mut Open, folder: &str) -> Result<String, Problem> {
     .await
 }
 
-/// Goes into the folder `name` of the one this connection stands in, and makes sure that it is there and nowhere else.
+/// Goes into the folder `name` of the one this connection stands in, if it still is a folder and not a link.
+///
+/// Some servers say only where one asked to go, not where one is. So it is also looked at right before. FTP can't do both in
+/// one step: whoever may write around this folder could still swap it in the moment between.
 async fn enter(line: &mut Open, around: &str, name: &str) -> Result<String, Problem> {
+    let there = in_time(look(line)).await?;
+    if !there.iter().any(|e| e.name == name && e.kind == Kind::Folder) {
+        return Err(changed());
+    }
     let is = format!("{}/{name}", around.trim_end_matches('/'));
     if stand(line, name).await? == is { Ok(is) } else { Err(changed()) }
 }
@@ -417,8 +424,8 @@ impl Ftp {
             Some(_) => {}
         }
         let (folder, name) = around(path);
-        // All on one connection that stands in the folder it empties, and names without a way: so a link that somebody
-        // puts in the place of a folder leads nowhere else.
+        // All on one connection that stands in the folder it empties, and names without a way. Where the server really goes
+        // into a folder, a link that is put in its place later leads nowhere else.
         let mut line = self.line().await?;
         let done = async {
             let base = stand(&mut line, folder).await?;
