@@ -17,6 +17,7 @@ mod one;
 mod parts;
 mod prefs;
 mod queues;
+mod rules;
 #[cfg(test)]
 mod sample;
 #[cfg(test)]

@@ -5,7 +5,7 @@ use zdm_ui_kit::{Button, Field, Icon, Kind, THEMES, Theme, dim, gap};
 
 use crate::app::{App, Message};
 use crate::prefs::Mode;
-use crate::{updates, words};
+use crate::{rules, updates, words};
 
 const IN_A_ROW: usize = 3;
 
@@ -161,6 +161,8 @@ fn downloads(app: &App) -> Element<'_, Message> {
         section(app, words::SPEED_TITLE, ui.card(speed.spacing(gap::PAGE)).into()),
         ui.rule(),
         section(app, words::SAVING, ui.card(saving.spacing(gap::PAGE)).into()),
+        ui.rule(),
+        section(app, words::RULES, ui.card(rules::list(app)).into()),
     ]
     .spacing(gap::PAGE)
     .into()

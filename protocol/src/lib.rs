@@ -133,6 +133,15 @@ pub struct Queue {
     pub at_once: u8,
 }
 
+/// What always counts for the downloads of one site and the sites below it. None leaves it as usual.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Rule {
+    pub site: String,
+    pub folder: Option<String>,
+    pub connections: Option<u8>,
+    pub queue: Option<u32>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -142,13 +151,21 @@ pub struct Settings {
     /// Bytes per second for everything together. 0 means no limit.
     pub down_limit: u64,
     pub queues: Vec<Queue>,
+    pub rules: Vec<Rule>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
         let night =
             Queue { id: 1, name: "Night".into(), from: 2 * 60, until: 7 * 60, days: 0b111_1111, at_once: 2 };
-        Self { folder: String::new(), connections: 8, at_once: 3, down_limit: 0, queues: vec![night] }
+        Self {
+            folder: String::new(),
+            connections: 8,
+            at_once: 3,
+            down_limit: 0,
+            queues: vec![night],
+            rules: Vec::new(),
+        }
     }
 }
 

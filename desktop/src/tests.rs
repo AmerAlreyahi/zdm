@@ -722,3 +722,46 @@ fn the_command_line_asks_through_the_door() {
     let new = s.app.get(Id(download)).unwrap();
     assert!(new.queue == Some(1) && new.path.starts_with("D:/There"), "{}", new.path);
 }
+
+#[test]
+fn a_rule_counts_for_all_ways_to_add() {
+    use crate::rules::Change;
+    let mut s = stage();
+    s.tell(Message::AskRule(None));
+    let number = s.app.dialog_number;
+    let change = |s: &mut Stage, change| s.tell(Message::Dialog(number, Ask::Rule(change)));
+    change(&mut s, Change::Site("https://images.nasa.gov/some/page".into()));
+    s.tell(Message::Dialog(number, Ask::Send));
+    assert!(s.app.dialog.is_some(), "a rule that says nothing");
+    change(&mut s, Change::Folder("Space".into()));
+    change(&mut s, Change::Connections(Some(3)));
+    change(&mut s, Change::Queue(Some(1)));
+    s.tell(Message::Dialog(number, Ask::Send));
+    assert!(s.app.dialog.is_none() && s.sample.settings().rules.len() == 1);
+
+    // The window for one link shows what the rule says, and forgets it with the link.
+    s.tell(Message::Pasted(Some("https://images.nasa.gov/a.mp4".into())));
+    let new = ready(&s.app).unwrap();
+    assert!(
+        new.folder.starts_with("C:/Users/me/Downloads") && new.folder.ends_with("Space"),
+        "{}",
+        new.folder
+    );
+    assert_eq!((new.connections, new.queue), (3, Some(1)));
+    s.tell(Message::Dialog(s.app.dialog_number, Ask::Link("https://other.example/b.zip".into())));
+    let new = ready(&s.app).unwrap();
+    assert_eq!((new.connections, new.queue), (8, None));
+    assert!(new.folder.contains("Archives"), "{}", new.folder);
+    s.tell(Message::CloseDialog);
+
+    // Many links: each by its own site, but what is chosen there counts more.
+    let before = s.app.list.len();
+    s.tell(Message::Pasted(Some("https://images.nasa.gov/a.mp4 https://other.example/b.zip".into())));
+    s.click("Add 2 downloads");
+    let paths: Vec<_> = s.app.list[before..].iter().map(|d| (d.path.contains("Space"), d.queue)).collect();
+    assert_eq!(paths, [(true, Some(1)), (false, None)]);
+
+    s.tell(Message::AskRule(Some(0)));
+    s.click(words::DELETE_RULE);
+    assert!(s.sample.settings().rules.is_empty() && s.app.dialog.is_none());
+}

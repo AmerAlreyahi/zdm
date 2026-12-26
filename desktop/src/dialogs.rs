@@ -4,14 +4,14 @@ use std::time::Duration;
 
 use iced::widget::{column, container, row};
 use iced::{Alignment, Element, Length, Task};
-use zdm_protocol::{Download, Id, New, Probe, Settings, State};
+use zdm_protocol::{Download, Id, New, Probe, Rule, Settings, State};
 use zdm_ui_kit::{Button, Field, Head, Icon, Kind, Tone, Ui, dim, gap};
 
 use crate::app::{App, Message as AppMessage};
 use crate::kinds::{Category, last_word, link};
 use crate::many::{self, Many};
 use crate::queues::{self, Change, Draft};
-use crate::{format, words};
+use crate::{format, rules, words};
 
 /// The field that gets the cursor when a dialog opens.
 pub const FIRST: &str = "first";
@@ -28,6 +28,7 @@ pub enum Dialog {
     },
     Queue(Draft),
     Many(Box<Many>),
+    Rule(rules::Draft),
     NewLink {
         id: Id,
         link: String,
@@ -51,6 +52,9 @@ pub struct Add {
     /// Counts the questions, so that a late answer to an older one is dropped.
     asked: u64,
     home: String,
+    settings: Settings,
+    /// The one of the site of this link.
+    rule: Option<Rule>,
     /// Each kind has a folder of its own.
     sort: bool,
     pub folder: String,
@@ -76,6 +80,7 @@ pub enum Message {
     In(Option<u32>),
     Queue(Change),
     Many(many::Change),
+    Rule(rules::Change),
     Checksum(String),
     Send,
     Added(Result<Id, String>),
@@ -124,6 +129,27 @@ impl Add {
 }
 
 impl Add {
+    /// The link may belong to a site with a rule. What the rule of another link set goes back to usual.
+    fn follow_rule(&mut self) {
+        let rule = rules::rule_for(&self.settings.rules, &self.link).cloned();
+        if rule == self.rule {
+            return;
+        }
+        let old = std::mem::replace(&mut self.rule, rule);
+        if old.and_then(|r| rules::folder_of(&r, &self.settings)).is_some_and(|folder| folder == self.folder)
+        {
+            self.folder.clone_from(&self.home);
+        }
+        let of = |f: fn(&Rule) -> Option<u32>| self.rule.as_ref().and_then(f);
+        self.queue = of(|r| r.queue).filter(|id| self.settings.queues.iter().any(|q| q.id == *id));
+        let usual = self.settings.connections;
+        self.connections =
+            self.rule.as_ref().and_then(|r| r.connections).unwrap_or(usual).clamp(1, MOST_CONNECTIONS);
+        if let Some(folder) = self.rule.as_ref().and_then(|r| rules::folder_of(r, &self.settings)) {
+            self.folder = folder;
+        }
+    }
+
     /// Put the file with others of its kind, unless somebody wrote a folder.
     fn sort_in(&mut self, name: &str) {
         if self.folder == self.home || self.folder == inside(&self.home, self.sort.then_some(self.category)) {
@@ -140,6 +166,8 @@ impl Dialog {
             answer: Answer::Nothing,
             asked: 0,
             home: settings.folder.clone(),
+            settings: settings.clone(),
+            rule: None,
             sort,
             folder: settings.folder.clone(),
             category: Category::Documents,
@@ -182,6 +210,14 @@ impl App {
                 _ => Task::none(),
             };
         }
+        if number == self.dialog_number && matches!(self.dialog, Some(Dialog::Rule(_))) {
+            match message {
+                Message::Rule(change) => return self.change_rule(number, change),
+                Message::Send => self.save_rule(),
+                _ => {}
+            }
+            return Task::none();
+        }
         let dialog = self.dialog.as_mut().filter(|_| number == self.dialog_number);
         match dialog {
             Some(Dialog::Add(add)) => match message {
@@ -196,6 +232,7 @@ impl App {
                         self.question = None;
                         return Task::none();
                     }
+                    add.follow_rule();
                     add.answer = Answer::Asking;
                     let url = add.link.trim().to_string();
                     let (engine, asked) = (self.engine.clone(), add.asked);
@@ -303,7 +340,7 @@ impl App {
                 _ => {}
             },
             // Answered above.
-            Some(Dialog::Many(_)) => {}
+            Some(Dialog::Many(_) | Dialog::Rule(_)) => {}
             None => self.late(message),
         }
         Task::none()
@@ -334,6 +371,7 @@ pub fn view<'a>(app: &'a App, dialog: &'a Dialog) -> Element<'a, AppMessage> {
         Dialog::Add(add) => add_view(app, to, add),
         Dialog::Queue(draft) => queues::view(app, to, draft),
         Dialog::Many(many) => many::view(app, to, many),
+        Dialog::Rule(draft) => rules::view(app, to, draft),
         Dialog::Remove { ids, finished, delete } => remove_view(app, to, ids, finished, *delete),
         Dialog::NewLink { id, link, busy, error } => {
             let ui = app.ui;

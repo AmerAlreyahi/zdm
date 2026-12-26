@@ -50,7 +50,7 @@ A free, open source download manager for Windows, macOS and Linux, written in Ru
 | 🔨 | Browser extension for Chrome, Edge and Firefox | Works in Chromium from this repository; the stores come with 0.2.0 |
 | ✅ | Many links at once, and queues with hours and days | Works |
 | ✅ | Command line: `zdm add <link> --wait` | Works |
-| 🔜 | Rules for sites | 0.2.0 |
+| ✅ | Rules for sites: always this folder, or this queue | Works |
 | 🔜 | Servers: SFTP, FTP, WebDAV, S3, sync and a terminal | 0.3.0 |
 | 🔜 | ZDM Server: one home for files, for ZerOS and Linux | 0.4.0 |
 | 🔜 | Arabic, signed installers, an outside security test | 1.0 |
