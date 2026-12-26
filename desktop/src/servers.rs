@@ -10,6 +10,7 @@ use zdm_protocol::door::Hidden;
 use zdm_protocol::{Download, Id, New, Problem as Waiting, Visit};
 use zdm_servers::health::{Container, Order, Reading, Space};
 use zdm_servers::shelf::On;
+use zdm_servers::sync::{self, Stamp};
 use zdm_servers::{Address, Entry, Kind, Problem, Protocol, Shelf, SignIn, Way as Progress, secret, shelf};
 use zdm_ui_kit::Press;
 
@@ -18,6 +19,7 @@ use crate::choose::{Chosen, How};
 use crate::console::Console;
 use crate::dialogs::{Dialog, FIRST};
 use crate::health::Health;
+use crate::sync::{Pair, Sync};
 use crate::uploads::Sending;
 use crate::{prefs, words};
 
@@ -53,6 +55,9 @@ pub struct Saved {
     pub remember: bool,
     /// The key of the server, once a person has said that it is the right one.
     pub key: Option<String>,
+    /// The folders that were compared last.
+    #[serde(default)]
+    pub pair: Option<Pair>,
 }
 
 impl Saved {
@@ -191,6 +196,52 @@ impl Link {
     order!(rename(from, path));
     order!(delete(path));
 
+    pub async fn root(self, folder: String) -> Result<String, Problem> {
+        match self {
+            Self::Real(shelf, to) => shelf.root(to, folder).await,
+            #[cfg(test)]
+            Self::Sample(_) => Ok(folder),
+        }
+    }
+
+    pub async fn delete_seen(
+        self,
+        folder: String,
+        files: Vec<(String, Stamp)>,
+        way: Arc<Progress>,
+    ) -> Result<(), Problem> {
+        match self {
+            Self::Real(shelf, to) => shelf.delete_seen(to, folder, files, way).await,
+            #[cfg(test)]
+            Self::Sample(server) => {
+                let names: Vec<_> = files.iter().map(|f| f.0.as_str()).collect();
+                server.does(&["delete_seen", &folder, &names.join(",")])
+            }
+        }
+    }
+
+    pub async fn upload_seen(
+        self,
+        file: PathBuf,
+        path: String,
+        seen: Option<Stamp>,
+        way: Arc<Progress>,
+    ) -> Result<(), Problem> {
+        match self {
+            Self::Real(shelf, to) => shelf.upload_seen(to, &file, &path, seen, &way).await,
+            #[cfg(test)]
+            Self::Sample(server) => server.does(&[if seen.is_some() { "replace" } else { "upload" }, &path]),
+        }
+    }
+
+    pub async fn fetch(self, file: sync::Wanted, way: Arc<Progress>) -> Result<(), Problem> {
+        match self {
+            Self::Real(shelf, to) => shelf.fetch(to, file, way).await,
+            #[cfg(test)]
+            Self::Sample(server) => server.does(&["fetch", &file.path, &file.inside]),
+        }
+    }
+
     pub async fn health(self) -> Result<Option<Reading>, Problem> {
         match self {
             Self::Real(shelf, to) => shelf.health(to).await,
@@ -267,6 +318,7 @@ pub enum Part {
     Status,
     Docker,
     Space,
+    Sync,
 }
 
 #[derive(Default)]
@@ -301,6 +353,7 @@ pub struct Servers {
     pub sending: HashMap<u32, Sending>,
     pub consoles: HashMap<u32, Console>,
     pub health: HashMap<u32, Health>,
+    pub sync: HashMap<u32, Sync>,
     /// Servers ZDM connects to by itself: they ask nobody anything.
     quiet: HashSet<u32>,
     /// Terminals that were ever opened.
@@ -447,6 +500,7 @@ impl Servers {
                 sending: HashMap::new(),
                 consoles: HashMap::new(),
                 health: HashMap::new(),
+                sync: HashMap::new(),
                 quiet: HashSet::new(),
                 opened: 0,
                 reach: Reach::Real,
@@ -467,6 +521,12 @@ impl Servers {
         matches!(self.live.get(&id), Some(Live { status: Status::Open(_), .. }))
     }
 
+    /// A number no question had before.
+    pub fn count(&mut self) -> u64 {
+        self.turns += 1;
+        self.turns
+    }
+
     fn next(&mut self, id: u32) -> &mut Live {
         self.turns += 1;
         let live = self.live.entry(id).or_default();
@@ -483,6 +543,7 @@ impl Servers {
     fn end_work(&mut self, id: u32) {
         self.consoles.remove(&id);
         self.health.remove(&id);
+        self.sync.remove(&id);
         if let Some(mut sending) = self.sending.remove(&id) {
             sending.stop();
         }
@@ -511,6 +572,15 @@ impl App {
         }
     }
 
+    /// Remembers which folders were compared.
+    pub fn keep_pair(&mut self, id: u32, pair: Pair) {
+        let Some(server) = self.servers.all.iter_mut().find(|s| s.id == id) else { return };
+        if server.pair.as_ref() != Some(&pair) {
+            server.pair = Some(pair);
+            self.keep_servers();
+        }
+    }
+
     /// Saves what was written in the dialog, and connects.
     pub fn save_server(&mut self, mut new: Saved, typed: Option<Hidden>) -> Task<AppMessage> {
         let id = new.id;
@@ -520,8 +590,9 @@ impl App {
         let remember = new.remember;
         if let Some(old) = self.servers.all.iter_mut().find(|s| s.id == id) {
             // The key belongs to the address.
-            new.key =
-                old.key.take().filter(|_| (old.kind, &old.host, old.port) == (new.kind, &new.host, new.port));
+            let same = (old.kind, &old.host, old.port) == (new.kind, &new.host, new.port);
+            new.key = old.key.take().filter(|_| same);
+            new.pair = old.pair.take().filter(|_| same);
             *old = new;
         } else {
             new.key = None;
@@ -909,6 +980,7 @@ mod tests {
             way: Way::Key { file: "~/.ssh/id".into() },
             remember: true,
             key: None,
+            pair: None,
         };
         // As the first version wrote it.
         let old = r#"[{"id":1,"name":"Home","host":"nas.example","port":22,"user":"me","way":{"with":"key","file":"~/.ssh/id"},"remember":true,"key":null}]"#;

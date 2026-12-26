@@ -149,6 +149,10 @@ impl App {
                         self.ask_docker(id)
                     }
                     Part::Space => self.show_space(id),
+                    Part::Sync => {
+                        self.show_sync(id);
+                        Task::none()
+                    }
                     Part::Files | Part::Terminal => Task::none(),
                 };
                 return Task::batch([let_go, begin]);

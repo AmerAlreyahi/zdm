@@ -4,7 +4,7 @@ use std::path::Path;
 
 /// Where the disk can't keep the mark, the file is still the person's.
 #[cfg(windows)]
-pub(crate) fn from_the_internet(file: &Path) {
+pub fn from_the_internet(file: &Path) {
     // A second stream of the same file. It goes along when the file is renamed.
     let mut stream = file.as_os_str().to_owned();
     stream.push(":Zone.Identifier");
@@ -12,7 +12,7 @@ pub(crate) fn from_the_internet(file: &Path) {
 }
 
 #[cfg(target_os = "macos")]
-pub(crate) fn from_the_internet(file: &Path) {
+pub fn from_the_internet(file: &Path) {
     let now =
         std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
     let mark = format!("0081;{now:x};Zero Download Manager;");
@@ -22,4 +22,4 @@ pub(crate) fn from_the_internet(file: &Path) {
 
 /// Linux has no such mark that programs heed.
 #[cfg(not(any(windows, target_os = "macos")))]
-pub(crate) fn from_the_internet(_: &Path) {}
+pub fn from_the_internet(_: &Path) {}

@@ -1246,3 +1246,96 @@ fn z23_zdm_connects_by_itself_when_downloads_wait() {
     s.tell(Message::Servers(crate::servers::Message::Connect(1)));
     assert!(s.find(words::KEY_CHANGED).is_some());
 }
+
+#[test]
+fn z24_a_sync_is_seen_before_it_happens() {
+    use crate::servers::Part;
+    use crate::sync::Message as Sync;
+    let (mut s, server) = with_a_server();
+    s.click(words::IT_MATCHES);
+    let did = || std::mem::take(&mut *server.did.lock().unwrap());
+    let on = "/var/www/studio-site";
+    let dir = std::env::temp_dir().join(format!("zdm-pair-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("content/news")).unwrap();
+    for (name, size) in [("new.txt", 3), ("content/news/a.md", 3), ("logs", 1), ("index.html", 13_000)] {
+        std::fs::write(dir.join(name), vec![b'x'; size]).unwrap();
+    }
+    let dir = dir.canonicalize().unwrap();
+    s.click(words::SYNC);
+    assert_eq!(s.app.servers.live[&1].part, Part::Sync);
+    let look = |s: &mut Stage| {
+        s.tell(Message::Sync(Sync::Look(1)));
+    };
+    look(&mut s);
+    assert!(s.app.servers.sync[&1].found.is_none(), "no folder here yet");
+    s.tell(Message::Sync(Sync::Here(1, dir.display().to_string())));
+    s.tell(Message::Sync(Sync::Delete(1)));
+    look(&mut s);
+    assert!(did().is_empty(), "looking changes nothing");
+    let acts = |s: &Stage| -> Vec<String> {
+        let found = s.app.servers.sync[&1].found.as_ref().unwrap();
+        found.changes.iter().map(|c| format!("{} {:?}", c.path, c.act)).collect()
+    };
+    // `logs` is a folder there that nobody can read, and `latest` a link: neither is touched.
+    assert_eq!(
+        acts(&s),
+        [
+            ".htaccess Delete",
+            "config.toml Delete",
+            "content/..\\news/first post.md Delete",
+            "content/about.md Delete",
+            "content/news/a.md Send",
+            "index.html Send",
+            "logs Keep",
+            "new.txt Send",
+            "styles.css Delete",
+        ]
+    );
+    // One is left out by hand; the one in the way can't be switched on.
+    let place = |s: &Stage, path: &str| {
+        let found = s.app.servers.sync[&1].found.as_ref().unwrap();
+        found.changes.iter().position(|c| c.path == path).unwrap()
+    };
+    for path in ["config.toml", "logs"] {
+        let at = place(&s, path);
+        s.tell(Message::Sync(Sync::Toggle(1, at)));
+    }
+    assert!(acts(&s).contains(&"config.toml Keep".into()) && acts(&s).contains(&"logs Keep".into()));
+    s.tell(Message::Sync(Sync::Go(1)));
+    assert!(did().is_empty(), "not without asking");
+    s.click(words::DELETE_NOTHING);
+    let all = did();
+    let is = [
+        format!("make_folder {on}/content/news"),
+        format!("upload {on}/content/news/a.md"),
+        format!("replace {on}/index.html"),
+        format!("upload {on}/new.txt"),
+    ];
+    assert_eq!(all, is);
+    // It looks again by itself. Now with deleting.
+    assert!(s.app.servers.sync[&1].found.is_some() && s.app.notice.is_none());
+    s.tell(Message::Sync(Sync::Go(1)));
+    s.click(&words::sync_and_delete(5));
+    let all = did();
+    assert_eq!(all[0], format!("delete_seen {on} .htaccess,config.toml,styles.css"));
+    assert_eq!(all.iter().filter(|d| d.starts_with("delete_seen")).count(), 3);
+    // Another folder: what was found no longer counts, and a late answer neither.
+    s.tell(Message::Sync(Sync::Here(1, "/somewhere/else".into())));
+    assert!(s.app.servers.sync[&1].found.is_none());
+    s.tell(Message::Sync(Sync::Go(1)));
+    assert!(did().is_empty() && s.app.dialog.is_none());
+    // The folders are remembered with the server.
+    let pair = s.app.servers.all[0].pair.clone().unwrap();
+    assert!(pair.here == dir.display().to_string() && pair.there == on && pair.delete);
+
+    // From the server: nothing is deleted here.
+    s.tell(Message::Sync(Sync::Here(1, dir.display().to_string())));
+    s.tell(Message::Sync(Sync::Down(1, true)));
+    look(&mut s);
+    assert!(acts(&s).iter().all(|a| !a.ends_with("Delete")), "{:?}", acts(&s));
+    s.tell(Message::Sync(Sync::Go(1)));
+    let all = did();
+    assert!(all.iter().all(|d| d.starts_with("fetch")) && !all.is_empty(), "{all:?}");
+    assert!(!all.iter().any(|d| d.contains("..")), "a name that leads out: {all:?}");
+    std::fs::remove_dir_all(dir).unwrap();
+}

@@ -60,8 +60,18 @@ store, ZDM asks again after each start.
 Links inside of a chosen folder are left out, because they can lead in circles.
 
 **Uploading:** drag files or folders from your file manager onto the list, or press **Upload**. ZDM asks before it replaces anything. A file
-gets its real name on the server only when it has arrived whole, so nobody there sees half of one. On Linux with Wayland dragging doesn't work
+gets its real name on the server only when it has arrived whole, so nobody there sees half of one. Over SSH it keeps the time it was changed. On Linux with Wayland dragging doesn't work
 yet; the button does.
+
+**Sync:** makes a folder on your computer and one on the server alike, in the direction you choose. Press **Look** first: ZDM shows every file it
+would send, delete or keep, and why. You can switch each one off. Nothing is touched until you press **Sync**.
+
+- A file that is newer in the place it would go to is kept, unless you switch it on.
+- Files that are only on the server are deleted only if you ask for it, and ZDM shows their names again before. Empty folders stay.
+- On your computer sync deletes nothing, and over FTPS it deletes nothing on the server either.
+- Links, folders ZDM can't read, and files that changed after the look are left alone. Only over FTPS a link to a folder can look like a folder:
+  what you send into it lands where the link leads.
+- WebDAV, S3 and FTPS servers only know when a file arrived there. If one is newer there and has the same size, ZDM takes it for the same file.
 
 **New folder, rename, delete:** the button above the list, and the right mouse button. What is deleted on a server is gone at once.
 

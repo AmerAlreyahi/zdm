@@ -1,4 +1,6 @@
 //! Against a real FTP server, that runs inside of the test and takes nobody without encryption.
+mod both;
+
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -198,6 +200,8 @@ async fn z29_uploads_and_changes() {
     let left: Vec<_> = std::fs::read_dir(&home).unwrap().map(|e| e.unwrap().file_name()).collect();
     assert_eq!(left.len(), 2, "{left:?}");
 
+    up("only there", false, Arc::default()).await.unwrap();
+    both::down_and_same(&shelf, &on.to, "/home", &on.dir.join("down"), "only there").await;
     let (to, at) = (on.to.clone(), |path: &str| format!("/home/{path}"));
     shelf.clone().make_new_folder(to.clone(), at("made")).await.unwrap();
     assert_eq!(shelf.clone().make_new_folder(to.clone(), at("made")).await, Err(Problem::Exists));

@@ -1,4 +1,6 @@
 //! Against a real S3 server, that runs inside of the test and checks the signature of every question.
+mod both;
+
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -191,6 +193,8 @@ async fn z28_uploads_and_changes() {
     assert_eq!(up("stopped", false, way).await, Err(Problem::Stopped));
     assert!(!photos.join("stopped").exists());
 
+    up("only there", false, Arc::default()).await.unwrap();
+    both::down_and_same(&shelf, &on.to, "/photos", &on.dir.join("down"), "only there").await;
     let (to, at) = (on.to.clone(), |path: &str| format!("/photos/{path}"));
     assert_eq!(shelf.clone().rename(to.clone(), at("small"), at("empty")).await, Err(Problem::Exists));
     shelf.clone().rename(to.clone(), at("small"), at("My films/moved & new")).await.unwrap();

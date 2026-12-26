@@ -3,7 +3,7 @@ use std::io::SeekFrom;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use russh_sftp::client::error::Error as SftpError;
 use russh_sftp::client::fs::Metadata;
@@ -12,13 +12,16 @@ use tokio::io::{AsyncReadExt as _, AsyncSeekExt as _, AsyncWriteExt as _};
 
 use crate::sftp::in_time;
 use crate::shelf::On;
+use crate::sync::Stamp;
 use crate::{Address, Problem, Sftp, Shelf, is_a_name};
 
 const PIECE: usize = 256 * 1024;
 /// After a break the last bytes are sent again: some of them may not have arrived.
 const AGAIN: u64 = 2 << 20;
 /// Tries in a row without getting further.
-const TRIES: u32 = 6;
+pub(crate) const TRIES: u32 = 6;
+/// How the name of a file ends that is still on its way.
+pub(crate) const PART: &str = ".zdmpart";
 /// How long a folder that is being emptied may go unchecked. Before every file would take twice as long.
 const ASK_AGAIN: Duration = Duration::from_millis(250);
 /// Folders inside of folders inside of folders.
@@ -35,12 +38,12 @@ fn missing(e: &SftpError) -> bool {
     matches!(e, SftpError::Status(s) if s.status_code == StatusCode::NoSuchFile)
 }
 
-fn local(e: &std::io::Error) -> Problem {
+pub(crate) fn local(e: &std::io::Error) -> Problem {
     Problem::Here(e.to_string())
 }
 
 /// A name nobody else uses, beside the file it becomes.
-fn part_name(path: &str) -> String {
+pub(crate) fn part_name(path: &str) -> String {
     use std::hash::{BuildHasher as _, RandomState};
     let (folder, name) = path.rsplit_once('/').unwrap_or(("", path));
     // Servers allow 255 bytes for a name.
@@ -48,7 +51,7 @@ fn part_name(path: &str) -> String {
     while !name.is_char_boundary(end) {
         end -= 1;
     }
-    format!("{folder}/.{}.{:016x}.zdmpart", &name[..end], RandomState::new().hash_one(path))
+    format!("{folder}/.{}.{:016x}{PART}", &name[..end], RandomState::new().hash_one(path))
 }
 
 /// The two steps `swap` is made of.
@@ -178,12 +181,13 @@ impl Sftp {
     async fn send(
         &self,
         file: &mut tokio::fs::File,
-        size: u64,
+        seen: &Seen,
         part: &str,
         who: Who,
         begun: &mut bool,
         way: &Way,
     ) -> Result<(), Problem> {
+        let size = seen.size;
         let mut to = in_time(async {
             if *begun {
                 return Ok(self.files.open_with_flags(part, OpenFlags::WRITE).await?);
@@ -228,6 +232,12 @@ impl Sftp {
                 // Where this isn't possible the file stays private.
                 let mode = Metadata { permissions: Some(mode & 0o777), ..Metadata::empty() };
                 let _ = to.set_metadata(mode).await;
+            }
+            // When it was changed goes along, so that it can be compared later.
+            let at = seen.changed.and_then(|at| at.duration_since(UNIX_EPOCH).ok());
+            if let Some(at) = at.and_then(|at| u32::try_from(at.as_secs()).ok()) {
+                let times = Metadata { atime: Some(at), mtime: Some(at), ..Metadata::empty() };
+                let _ = to.set_metadata(times).await;
             }
             let whole = to.metadata().await?.size;
             to.close().await.map_err(|e| Problem::Unreachable(e.to_string()))?;
@@ -296,13 +306,18 @@ impl Sftp {
         .await
     }
 
-    /// Whether a folder is still at its own path and not a link to another one.
-    async fn is_real(&self, folder: &str) -> Result<(), Problem> {
+    /// The path of a folder without a link in it.
+    pub(crate) async fn real(&self, folder: &str) -> Result<String, Problem> {
         let real = in_time(async { Ok(self.files.canonicalize(folder).await?) }).await?;
-        if real.to_string_lossy() == folder {
+        Ok(real.to_string_lossy().into_owned())
+    }
+
+    /// Whether a folder is still at its own path and not a link to another one.
+    pub(crate) async fn is_real(&self, folder: &str) -> Result<(), Problem> {
+        if self.real(folder).await? == folder {
             return Ok(());
         }
-        Err(Problem::Other("Somebody changed this folder while it was being deleted.".into()))
+        Err(Problem::Other("Somebody put a link in the place of this folder.".into()))
     }
 
     /// Deletes a file, or a folder with everything in it. A link goes, what it leads to stays.
@@ -364,6 +379,32 @@ async fn state(file: &tokio::fs::File) -> Result<(u64, Option<SystemTime>), Prob
 
 /// The steps of an upload, for each kind of server.
 impl On {
+    /// The file on the server is still the one ZDM saw. If it saw none, whoever sends one finds out by itself.
+    async fn is_as_seen(&self, path: &str, seen: Option<Stamp>) -> Result<(), Problem> {
+        let (folder, name) = path.rsplit_once('/').ok_or(Problem::NotFound)?;
+        let folder = if folder.is_empty() { "/" } else { folder };
+        let now = match self {
+            Self::Ssh(on) => {
+                on.is_real(folder).await?;
+                if seen.is_none() {
+                    return Ok(());
+                }
+                let about = in_time(async { Ok(on.files.symlink_metadata(path).await?) }).await?;
+                about
+                    .file_type()
+                    .is_file()
+                    .then(|| Stamp { size: about.size.unwrap_or(0), changed: about.mtime.map(i64::from) })
+            }
+            _ if seen.is_none() => return Ok(()),
+            _ => {
+                let (_, all) = self.look(Some(folder.into())).await?;
+                let file = all.into_iter().find(|e| e.name == name && e.kind == crate::Kind::File);
+                file.and_then(|e| Some(Stamp { size: e.size?, changed: e.changed }))
+            }
+        };
+        if now == seen { Ok(()) } else { Err(Problem::Other("It changed after ZDM looked.".into())) }
+    }
+
     async fn target(&self, path: &str, replace: bool) -> Result<Target, Problem> {
         match self {
             Self::Ssh(on) => on.target(path, replace).await,
@@ -384,7 +425,7 @@ impl On {
     ) -> Result<(), Problem> {
         let size = seen.size;
         match self {
-            Self::Ssh(on) => on.send(file, size, part, who, begun, way).await,
+            Self::Ssh(on) => on.send(file, seen, part, who, begun, way).await,
             Self::Dav(on) => on.send(file, size, part, begun, way).await,
             Self::Ftp(on) => on.send(file, size, part, begun, way).await,
             Self::S3(on) => on.send(file, seen, part, replace, way).await,
@@ -403,11 +444,19 @@ impl On {
 
     async fn discard(&self, part: &str) -> Result<(), Problem> {
         match self {
+            // There is never half of one, and what was there before stays.
+            Self::S3(_) => Ok(()),
+            _ => self.remove(part).await,
+        }
+    }
+
+    /// Deletes one file.
+    pub(crate) async fn remove(&self, part: &str) -> Result<(), Problem> {
+        match self {
             Self::Ssh(on) => in_time(async { Ok(on.files.remove_file(part).await?) }).await,
             Self::Dav(on) => on.delete(part).await,
             Self::Ftp(on) => on.remove_file(part).await,
-            // There is never half of one, and what was there before stays.
-            Self::S3(_) => Ok(()),
+            Self::S3(on) => on.delete(part).await,
         }
     }
 
@@ -440,6 +489,30 @@ impl Shelf {
         replace: bool,
         way: &Arc<Way>,
     ) -> Result<(), Problem> {
+        self.upload_over(to, file, path, replace, None, way).await
+    }
+
+    /// The same, but it only takes the place of the very file ZDM saw, or of none, and goes through no link on the server.
+    pub async fn upload_seen(
+        self,
+        to: Address,
+        file: &Path,
+        path: &str,
+        seen: Option<Stamp>,
+        way: &Arc<Way>,
+    ) -> Result<(), Problem> {
+        self.upload_over(to, file, path, seen.is_some(), Some(seen), way).await
+    }
+
+    async fn upload_over(
+        self,
+        to: Address,
+        file: &Path,
+        path: &str,
+        replace: bool,
+        there: Option<Option<Stamp>>,
+        way: &Arc<Way>,
+    ) -> Result<(), Problem> {
         if !path.rsplit('/').next().is_some_and(is_a_name) {
             return Err(Problem::Other("This name can’t be used.".into()));
         }
@@ -454,7 +527,14 @@ impl Shelf {
             return Err(Problem::Here("It was moved, or a link was put in its place.".into()));
         }
         let on = self.on(&to).await?;
+        if let Some(there) = there {
+            on.is_as_seen(path, there).await?;
+        }
         let target = on.target(path, replace).await?;
+        if there.is_some() && target.path != path {
+            // A link was put there after the question before.
+            return Err(Problem::Other("It changed after ZDM looked.".into()));
+        }
         let who = target.who.unwrap_or_else(|| like_here(&about));
         let part = on.part_name(&target.path);
         drop(on);
@@ -489,6 +569,10 @@ impl Shelf {
             // S3 has asked by itself, before the file could be seen there.
             if !matches!(on, On::S3(_)) {
                 seen.is_the_same().await?;
+                if let Some(there) = there {
+                    // It may have taken long to get here.
+                    on.is_as_seen(path, there).await?;
+                }
             }
             on.settle(&part, &target.path, replace).await
         };

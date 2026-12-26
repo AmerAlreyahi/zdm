@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use iced::Task;
 use iced::widget::operation::focus;
+use zdm_servers::sync::{Stamp, Wanted};
 use zdm_servers::{Problem, Way, is_a_name};
 
 use crate::app::{App, Message as AppMessage, Page};
@@ -29,12 +30,28 @@ pub enum Step {
         /// Something with this name is on the server already.
         there: bool,
     },
+    /// Takes the place of the very file that was seen, or of none.
+    Put {
+        file: PathBuf,
+        path: String,
+        size: u64,
+        seen: Option<Stamp>,
+    },
+    /// Files of one folder on the server, each only if it is still the one that was seen.
+    Delete {
+        folder: String,
+        files: Vec<(String, Stamp)>,
+    },
+    /// Comes from the server.
+    Get(Wanted),
 }
 
 impl Step {
     fn path(&self) -> &str {
         match self {
-            Self::Folder(path) | Self::File { path, .. } => path,
+            Self::Folder(path) | Self::File { path, .. } | Self::Put { path, .. } => path,
+            Self::Delete { folder, .. } => folder,
+            Self::Get(file) => &file.path,
         }
     }
 
@@ -43,7 +60,15 @@ impl Step {
     }
 
     pub fn size(&self) -> u64 {
-        if let Self::File { size, .. } = self { *size } else { 0 }
+        match self {
+            Self::File { size, .. } | Self::Put { size, .. } => *size,
+            Self::Get(file) => file.from.size,
+            Self::Folder(_) | Self::Delete { .. } => 0,
+        }
+    }
+
+    fn is_file(&self) -> bool {
+        matches!(self, Self::File { .. } | Self::Put { .. } | Self::Get(_))
     }
 
     pub fn is_there(&self) -> bool {
@@ -70,13 +95,14 @@ pub struct Sending {
     /// Files and bytes that are done, also those that failed.
     pub done: (usize, u64),
     pub failed: Vec<(String, Problem)>,
+    /// Two folders become alike. They are compared again afterwards.
+    pub sync: bool,
 }
 
 impl Sending {
     /// Which file it is, and how many there are.
     pub fn count(&self) -> (usize, usize) {
-        let is_file = |step: &&Step| matches!(step, Step::File { .. });
-        let left = std::iter::once(&self.now).chain(&self.next).filter(is_file).count();
+        let left = std::iter::once(&self.now).chain(&self.next).filter(|step| step.is_file()).count();
         let at = self.done.0 + 1;
         (at, at.max(self.done.0 + left))
     }
@@ -184,7 +210,7 @@ async fn plan(link: Link, chosen: Vec<PathBuf>, folder: String) -> Result<Plan, 
                 // The server says so again when a file is sent there.
                 Err(_) => {}
             },
-            Step::Folder(_) => {}
+            _ => {}
         }
     }
     Ok(plan)
@@ -222,7 +248,8 @@ impl App {
             return Task::none();
         }
         let Some(now) = steps.pop_front() else { return Task::none() };
-        let sending = Sending { now, next: steps, way: Arc::default(), done: (0, 0), failed: Vec::new() };
+        let sending =
+            Sending { now, next: steps, way: Arc::default(), done: (0, 0), failed: Vec::new(), sync: false };
         self.servers.sending.insert(id, sending);
         self.send_one(id)
     }
@@ -236,6 +263,9 @@ impl App {
             match step {
                 Step::Folder(path) => link.make_folder(path).await,
                 Step::File { file, path, there, .. } => link.upload(file, path, there, way).await,
+                Step::Put { file, path, seen, .. } => link.upload_seen(file, path, seen, way).await,
+                Step::Delete { folder, files } => link.delete_seen(folder, files, way).await,
+                Step::Get(file) => link.fetch(file, way).await,
             }
         };
         Task::perform(work, move |sent| say(Message::Sent(id, sent)))
@@ -243,7 +273,7 @@ impl App {
 
     fn sent_one(&mut self, id: u32, answer: Result<(), Problem>) -> Task<AppMessage> {
         let Some(sending) = self.servers.sending.get_mut(&id) else { return Task::none() };
-        let file = matches!(sending.now, Step::File { .. });
+        let file = sending.now.is_file();
         sending.done = (sending.done.0 + usize::from(file), sending.done.1 + sending.now.size());
         let mut over = sending.next.is_empty();
         if let Err(problem) = answer {
@@ -257,14 +287,18 @@ impl App {
             return self.send_one(id);
         }
         if let Some(sending) = self.servers.sending.remove(&id) {
-            let left = sending.next.iter().filter(|s| matches!(s, Step::File { .. })).count();
+            let left = sending.next.iter().filter(|s| s.is_file()).count();
             if let Some((name, problem)) = sending.failed.first() {
-                let why = if *problem == Problem::Stopped {
-                    words::UPLOAD_STOPPED.into()
-                } else {
-                    words::not_sent(name, sending.failed.len() + left, &words::server_problem(problem))
-                };
-                self.notice = Some(why);
+                let (count, why) = (sending.failed.len() + left, words::server_problem(problem));
+                self.notice = Some(match problem {
+                    Problem::Stopped if sending.sync => words::SYNC_STOPPED.into(),
+                    Problem::Stopped => words::UPLOAD_STOPPED.into(),
+                    _ if sending.sync => words::not_synced(name, count, &why),
+                    _ => words::not_sent(name, count, &why),
+                });
+            }
+            if sending.sync {
+                return Task::batch([self.look_at_server(id), self.look_for_sync(id)]);
             }
         }
         self.look_at_server(id)

@@ -73,7 +73,7 @@ impl On {
         }
     }
 
-    async fn look(&self, folder: Option<String>) -> Result<(String, Vec<Entry>), Problem> {
+    pub(crate) async fn look(&self, folder: Option<String>) -> Result<(String, Vec<Entry>), Problem> {
         let folder = match (folder, self) {
             (Some(folder), _) => folder,
             (None, Self::Ssh(on)) => on.home().await?,
@@ -90,7 +90,7 @@ impl On {
         Ok((folder, all))
     }
 
-    async fn read(&self, path: &str, from: u64) -> Result<Found, Problem> {
+    pub(crate) async fn read(&self, path: &str, from: u64) -> Result<Found, Problem> {
         match self {
             Self::Ssh(on) => {
                 let (file, size, changed) = on.read(path, from).await?;

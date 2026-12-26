@@ -29,6 +29,11 @@ These are conditions for release, not wishes. Reporting a problem: [SECURITY.md]
   somewhere else. FTP has no question that tells for sure, so ZDM doesn't try.
 - Where a server can't move over another file, the old one steps aside first and goes only when the new one is in its place. Whatever breaks, a
   whole file is left.
+- Sync deletes and replaces only files a person has seen in the list, each only if it still has the same size and time, never a folder, and nothing on this
+  computer. Where it isn't certain that a file is missing here (a link, a folder that can't be read), its namesake there stays. An empty folder
+  here deletes nothing: its disk may just not be there. Files that come here can't leave the chosen folder, by a name or through a link, and
+  get the mark of files from the internet. An FTP server may call a link to a folder a folder: files that are sent into it land where it
+  leads. ZDM can't tell, so it only replaces files that were in the list. S3 can only be asked before the sending begins: what changes there meanwhile is replaced.
 - S3: the secret key is never sent, only signatures made with it, and always over https.
 - A certificate the system doesn't vouch for is shown to a person before the password is sent. Only this very certificate counts from then on.
 - Names of folders and containers never become a part of a command on a server: the command reads them as a line. Containers must also

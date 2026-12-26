@@ -13,6 +13,8 @@ mod run;
 mod store;
 
 pub use engine::{Engine, Tuning};
+/// Marks a file that ZDM brought here without the engine.
+pub use mark::from_the_internet;
 /// One plain file name out of whatever a server sent.
 pub use names::safe as safe_name;
 #[doc(hidden)]

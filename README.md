@@ -25,7 +25,7 @@ A free, open source download manager for Windows, macOS and Linux, written in Ru
 
 - **Fast.** A file arrives in up to 16 parts at once. A connection that finishes early helps the slowest one.
 - **Hard to break.** Pause it, lose the connection, or restart the computer: it goes on where it stopped.
-- **Honest about your files.** It never overwrites one, never mixes two versions of a file, and can check the SHA-256 at the end.
+- **Honest about your files.** It never overwrites one unasked, never mixes two versions of a file, and can check the SHA-256 at the end.
 - **Light.** One program. Nothing is drawn and no processor time is used while nothing runs.
 - **Yours.** No account, no ads, no tracking. [What ZDM knows about you](docs/PRIVACY.md) fits on one page.
 
@@ -36,6 +36,8 @@ A free, open source download manager for Windows, macOS and Linux, written in Ru
 | <img src="docs/images/one-download.png" alt="The page of one download: eight parts, 68 percent in a ring, and the whole file as small squares"> | <img src="docs/images/pieces.png" alt="The summary at the bottom of the window, showing which pieces of the file are here"> |
 | **Several at once, in a light theme** | **Paste a link, and ZDM finds the file** |
 | <img src="docs/images/light.png" alt="Three chosen downloads with a right-click menu, in the light theme Mist"> | <img src="docs/images/add-a-link.png" alt="The Add a link dialog with the found file, the folder and the number of connections"> |
+| **The files on your server** | **Sync: see what would change first** |
+| <img src="docs/images/server.png" alt="The files of a server, with tabs for sync, terminal, status, Docker and space used"> | <img src="docs/images/sync.png" alt="The Sync page: files that would be sent, deleted or kept, and why"> |
 
 18 themes come with it, dark and light, all checked for readable text.
 
@@ -52,8 +54,9 @@ A free, open source download manager for Windows, macOS and Linux, written in Ru
 | ✅ | Command line: `zdm add <link> --wait` | Works |
 | ✅ | Rules for sites: always this folder, or this queue | Works |
 | ✅ | Servers over SSH: download, upload by dragging in, rename and delete, a terminal, status and Docker | 0.1.0 |
+| ✅ | Sync of a folder with one on a server. You see what would change first | 0.1.0 |
 | ✅ | WebDAV, for Nextcloud and storage boxes, S3, and FTP with encryption | 0.1.0 |
-| 🔜 | Servers: sync, and import from FileZilla | 0.3.0 |
+| 🔜 | Import servers from FileZilla | 0.3.0 |
 | 🔜 | ZDM Server: one home for files, for ZerOS and Linux | 0.4.0 |
 | 🔜 | Arabic, signed installers, an outside security test | 1.0 |
 

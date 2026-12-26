@@ -13,7 +13,7 @@ pub mod secret;
 mod sftp;
 pub mod shelf;
 mod shell;
-
+pub mod sync;
 mod xml;
 
 pub use change::Way;
