@@ -390,7 +390,7 @@
     {
      "id": "Z-33",
      "title": "The server's page in the browser",
-     "status": "todo",
+     "status": "in-progress",
      "depends": [
       "Z-32"
      ]
@@ -641,6 +641,10 @@
  ],
  "archive": [],
  "changelog": [
+  {
+   "date": "2026-12-26",
+   "change": "ZDM Server is a program with a page: folders, people, log and settings. Downloads on the server, ZDM's side of an invitation, and the packages follow."
+  },
   {
    "date": "2026-12-26",
    "change": "ZDM Server begins: shared folders with no way out, people and rights, and SFTP for ZDM and FileZilla. Without its page and packages nobody can use it yet."

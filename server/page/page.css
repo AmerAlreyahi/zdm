@@ -1,0 +1,24 @@
+/* What the approved screens set in place, and what a page needs that is used and not only looked at. */
+body{margin:0}
+.app .side{padding-top:14px}
+.brand{padding:6px 12px 14px}.brand img{width:26px;height:26px}
+.app.srv .body{min-height:100vh}
+.win .li{padding-inline:14px}
+.person{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:16px}
+.half{display:flex;gap:12px}.half>*{flex:1;min-width:0}
+.gap6{gap:6px}.gap16{gap:16px}
+.top{align-items:flex-start}.grow1{flex:1;min-width:0}
+.box{border:1px solid var(--line);border-radius:var(--r);padding:0 14px}
+.under{margin-top:6px!important}
+.title{font-size:19px;line-height:26px}
+.words{overflow-wrap:anywhere}
+.empty{align-items:center;text-align:center;padding:48px 20px}
+dialog{border:0;padding:16px;background:none;color:inherit;width:min(640px,100%);max-width:100%;max-height:100%}
+dialog::backdrop{background:rgba(0,0,0,.55)}
+.toast{position:fixed;inset-block-end:20px;inset-inline-end:20px;max-width:420px;z-index:9}
+.app select.fld,.app input.date{appearance:auto;font:400 13px/20px var(--sans)}
+button.nm{all:unset;display:flex;align-items:center;gap:11px;cursor:pointer}
+button.nav{border:0;background:none;font:500 13px var(--sans);text-align:start;cursor:pointer;width:100%}
+.crumb button{all:unset;cursor:pointer;color:var(--fg-2)}
+@media(max-width:1080px){.person{grid-template-columns:1fr}}
+@media(max-width:760px){.half{flex-direction:column}.app .side .sp{display:none}}

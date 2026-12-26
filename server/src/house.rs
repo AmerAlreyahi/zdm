@@ -67,6 +67,32 @@ pub struct House {
     parts: Mutex<HashMap<String, u32>>,
     /// Held while one of them is written to, and alone while it gets its name: nothing is written after that.
     naming: RwLock<()>,
+    /// Who is connected right now.
+    here: Mutex<Vec<Connected>>,
+}
+
+/// Somebody who is connected.
+#[derive(Clone, Debug, Serialize)]
+pub struct Connected {
+    #[serde(skip)]
+    number: u64,
+    pub person: u32,
+    pub from: IpAddr,
+    /// Seconds since 1970.
+    pub since: u64,
+    pub password: bool,
+}
+
+/// They are here until this is dropped.
+pub struct Here {
+    house: Arc<House>,
+    number: u64,
+}
+
+impl Drop for Here {
+    fn drop(&mut self) {
+        hold(&self.house.here).retain(|c| c.number != self.number);
+    }
 }
 
 fn hold<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -99,6 +125,7 @@ impl House {
             log: Mutex::default(),
             parts: Mutex::default(),
             naming: RwLock::default(),
+            here: Mutex::default(),
         };
         house.take(book);
         Ok(Arc::new(house))
@@ -131,6 +158,46 @@ impl House {
         book.save(&self.own.join("people.json")).map_err(|_| Wrong::NotSaved)?;
         self.take(Arc::new(book));
         Ok(done)
+    }
+
+    pub fn here(&self) -> Vec<Connected> {
+        hold(&self.here).clone()
+    }
+
+    /// Bytes that are left where this folder lies, and all there are. None if it can't be reached.
+    pub fn room(&self, id: u32) -> Option<(u64, u64)> {
+        let book = self.book();
+        let folder = book.folders.iter().find(|f| f.id == id)?;
+        self.the_share(id, &folder.path).ok()?.room().ok()
+    }
+
+    /// What is long enough in the bins.
+    pub fn empty_bins(&self) {
+        let all: Vec<_> =
+            self.shares.read().unwrap_or_else(PoisonError::into_inner).values().cloned().collect();
+        for share in all {
+            if let Err(why) = share.empty_bin() {
+                eprintln!("A bin can't be emptied: {why:?}");
+            }
+        }
+    }
+
+    /// The last lines of the log, the newest first.
+    pub fn log(&self, most: usize) -> Vec<serde_json::Value> {
+        use std::io::{Seek as _, SeekFrom};
+        /// Enough for some thousand lines.
+        const END: u64 = 1 << 20;
+        let read = || -> std::io::Result<Vec<u8>> {
+            let mut file = File::open(self.own.join("log.jsonl"))?;
+            let from = file.metadata()?.len().saturating_sub(END);
+            file.seek(SeekFrom::Start(from))?;
+            let mut bytes = Vec::new();
+            file.take(END).read_to_end(&mut bytes)?;
+            Ok(bytes)
+        };
+        let bytes = read().unwrap_or_default();
+        // The first may be half a line.
+        bytes.rsplit(|b| *b == b'\n').filter_map(|l| serde_json::from_slice(l).ok()).take(most).collect()
     }
 
     /// Shares a folder, if it is one that may be shared.
@@ -222,7 +289,7 @@ impl House {
     pub fn sign_in(self: &Arc<Self>, login: &str, password: &str, from: IpAddr) -> Result<Guest, Closed> {
         let book = self.book();
         self.try_once(from, login, || {
-            let person = book.by_login(login).filter(|p| !p.is_over(now()));
+            let person = book.by_login(login).filter(|p| book.passwords && !p.is_over(now()));
             let sealed = person.and_then(Book::sealed);
             let good = fits(password, sealed);
             person.zip(sealed).filter(|_| good).map(|(p, sealed)| (p.clone(), By::Password(sealed.into())))
@@ -295,11 +362,20 @@ impl Guest {
         let book = self.house.book();
         let me = book.person(self.id).filter(|p| !p.is_over(now()))?;
         let same = match &self.by {
-            By::Password(sealed) => Book::sealed(me) == Some(sealed),
+            By::Password(sealed) => book.passwords && Book::sealed(me) == Some(sealed),
             By::Key(key) => me.devices.iter().any(|d| d.key == *key),
         };
         let me = me.clone();
         same.then_some((book, me))
+    }
+
+    /// Shows that they are connected.
+    pub fn arrive(&self) -> Here {
+        let mut here = hold(&self.house.here);
+        let number = here.iter().map(|c| c.number).max().unwrap_or(0) + 1;
+        let password = matches!(self.by, By::Password(_));
+        here.push(Connected { number, person: self.id, from: self.from, since: now(), password });
+        Here { house: self.house.clone(), number }
     }
 
     pub fn is_here(&self) -> bool {
@@ -591,6 +667,7 @@ mod tests {
         for person in people {
             house.change(|b| b.set_password(person, Some("correct horse"))).unwrap();
         }
+        house.change(|b| b.let_passwords(true)).unwrap();
         let folders =
             [("Media", "media"), ("Photos", "photos")].map(|(n, p)| house.share(n, &dir.join(p)).unwrap());
         house.change(|b| b.allow(people[1], folders[0], Some(Right::Read))).unwrap();

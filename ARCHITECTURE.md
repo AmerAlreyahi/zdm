@@ -32,7 +32,7 @@ zdm/
   ui-kit/      colours, fonts, buttons, tables
   desktop/     ZDM window and tray          -> zdm-desktop
   server/      ZDM Server: the Docker image for ZerOS. The same engine and service, people and folders,
-               and its web page (TypeScript, shares styles with the extension)
+               and its web page (plain JavaScript, no build, the styles of the design)
   cli/         command line and MCP         -> zdm
   extension/   browser extension, TypeScript, own package and tests
   design/      approved screens and tokens
