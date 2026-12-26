@@ -12,7 +12,7 @@ use crate::app::Message;
 pub type Found = Vec<(Id, Option<Handle>)>;
 
 // ponytail: the newest ones only, 16 KB each. Ask for the visible rows instead if long lists should show more.
-const MOST: usize = 300;
+pub const MOST: usize = 300;
 
 #[derive(Default)]
 pub struct Icons {

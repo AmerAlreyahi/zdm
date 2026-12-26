@@ -38,6 +38,9 @@ pub fn size(bytes: u64) -> String {
 
 /// "4.0 of 5.9 GB"
 pub fn size_of(done: u64, all: u64) -> String {
+    if done == all {
+        return size(all);
+    }
     let (_, unit) = scaled(all);
     let part = done as f64 / 1000_f64.powi(unit as i32);
     words::of(&number(part, unit), &size(all))
@@ -176,6 +179,7 @@ mod tests {
         }
         assert_eq!(size_of(4_012_000_000, 5_900_000_000), "4.0 of 5.9 GB");
         assert_eq!(size_of(6_660_000, 18_000_000), "6.7 of 18 MB");
+        assert_eq!(size_of(6, 6), "1 KB", "whole is whole, however small");
     }
 
     #[test]

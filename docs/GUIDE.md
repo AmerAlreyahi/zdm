@@ -36,6 +36,21 @@ A queue is a group in the list whose downloads only run in its hours. **Night** 
 | **Checksum doesn't match** | The file isn't the one the site described. Resume fetches it again; if it stays wrong, don't open it |
 | **No answer** | ZDM tried several times. Check the connection, then press resume |
 
+## On the command line
+
+`zdm` asks the ZDM that is running, and starts it if there is none.
+
+```
+zdm add https://site.example/file.zip --wait      ends when the file is here, and prints where
+zdm add <link> --to <folder> --queue Night
+zdm list                                          --json for programs
+zdm pause 3        zdm resume                     one by its number, or all
+```
+
+It ends with 0 when it worked, 1 when a download failed or was refused, 2 when the command isn't right, 3 when ZDM can't be reached.
+The `.deb` puts it in your path. On Windows it lies in `%LOCALAPPDATA%\Programs\Zero Download Manager`, on a Mac in
+`Zero Download Manager.app/Contents/MacOS`. The AppImage doesn't offer it.
+
 ## Settings
 
 Under **Downloads**: how many connections and downloads at once, a speed limit for everything together (in MB a second, empty for none), the

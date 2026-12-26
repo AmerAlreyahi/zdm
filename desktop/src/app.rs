@@ -1,5 +1,5 @@
 //! What the window knows and how it answers.
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -86,6 +86,9 @@ pub enum Message {
     Tray(bool),
     Update(updates::Message),
     Icons(icons::Found),
+    /// Somebody came back to the window: are the finished files still there?
+    Focused,
+    Missing(Vec<Id>),
     /// Through the private door.
     Asked(Ask, Reply),
     Taken(Reply, Result<Id, String>),
@@ -221,6 +224,8 @@ pub struct App {
     pub limit: String,
     pub updates: Updates,
     pub icons: Icons,
+    /// Finished files that are no longer where they were.
+    pub missing: HashSet<Id>,
     pub size: Size,
     window: Option<window::Id>,
     held: Modifiers,
@@ -285,6 +290,7 @@ impl App {
             limit: String::new(),
             updates: Updates::new(),
             icons: Icons::default(),
+            missing: HashSet::new(),
             size: Size::new(dim::WINDOW.0, dim::WINDOW.1),
             window: None,
             held: Modifiers::empty(),
@@ -466,6 +472,26 @@ impl App {
         match what {
             // The door answers this itself.
             Ask::Prove => Task::none(),
+            Ask::List => {
+                reply.say(Answer::Downloads { downloads: self.engine.list() });
+                Task::none()
+            }
+            Ask::Pause { download } | Ask::Resume { download } => {
+                let id = download.map(Id);
+                if id.is_some_and(|id| !self.engine.list().iter().any(|d| d.id == id)) {
+                    reply.say(Answer::no("unknown-download", words::NO_SUCH_DOWNLOAD));
+                    return Task::none();
+                }
+                match (matches!(what, Ask::Pause { .. }), id) {
+                    (true, Some(id)) => self.engine.pause(id),
+                    (true, None) => self.engine.pause_all(),
+                    (false, Some(id)) => self.engine.resume(id),
+                    (false, None) => self.engine.resume_all(),
+                }
+                reply.say(Answer::Ok);
+                self.look_again();
+                Task::none()
+            }
             Ask::Quit => {
                 reply.say(Answer::Ok);
                 self.update(Message::Quit)
@@ -486,9 +512,20 @@ impl App {
                 }
                 Task::none()
             }
-            Ask::Add { url, name, referrer, cookies, user_agent } => {
+            Ask::Add { url, name, referrer, cookies, user_agent, folder, queue } => {
                 let visit = Visit { referrer, user_agent, cookies: cookies.map(|c| c.0) };
-                let new = self.as_the_browser_says(url, name, visit);
+                let mut new = self.as_the_browser_says(url, name, visit);
+                if let Some(folder) = folder {
+                    new.folder = folder;
+                }
+                if let Some(name) = queue {
+                    let same = |q: &&zdm_protocol::Queue| q.name.to_lowercase() == name.to_lowercase();
+                    let Some(queue) = self.settings.queues.iter().find(same) else {
+                        reply.say(Answer::no("no-queue", words::no_queue(&name)));
+                        return Task::none();
+                    };
+                    new.queue = Some(queue.id);
+                }
                 let (engine, reply) = (self.engine.clone(), reply.clone());
                 Task::perform(engine.add(new), move |taken| Message::Taken(reply.clone(), taken))
             }
@@ -569,6 +606,8 @@ impl App {
                 | Message::Held(_)
                 | Message::Key(_)
                 | Message::Icons(_)
+                | Message::Focused
+                | Message::Missing(_)
                 | Message::Dialog(..)
         );
         if !beside_the_menu {
@@ -584,6 +623,16 @@ impl App {
                 return self.icons.look(&self.list);
             }
             Message::Icons(found) => self.icons.found(found),
+            Message::Focused => {
+                let done = self.list.iter().rev().filter(|d| d.state == State::Done);
+                let done: Vec<_> = done.take(icons::MOST).map(|d| (d.id, d.path.clone())).collect();
+                // A drive may be slow or asleep.
+                let look = async {
+                    tokio::task::spawn_blocking(move || system::missing(done)).await.unwrap_or_default()
+                };
+                return Task::perform(look, Message::Missing);
+            }
+            Message::Missing(ids) => self.missing = ids.into_iter().collect(),
             Message::Opened(id) => {
                 self.window = Some(id);
                 return window::scale_factor(id).map(Message::Scaled);
@@ -952,6 +1001,7 @@ pub fn heard(event: Event, status: event::Status, id: window::Id) -> Option<Mess
         Event::Window(window::Event::Resized(size)) => Some(Message::Resized(size)),
         Event::Window(window::Event::Rescaled(scale)) => Some(Message::Scaled(scale)),
         Event::Window(window::Event::CloseRequested) => Some(Message::Close),
+        Event::Window(window::Event::Focused) => Some(Message::Focused),
         // Keys that are let go in another window are never heard here.
         Event::Window(window::Event::Unfocused) => Some(Message::Held(Modifiers::empty())),
         Event::Keyboard(keyboard::Event::ModifiersChanged(held)) => Some(Message::Held(held)),

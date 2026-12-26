@@ -5894,6 +5894,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "zdm-cli"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "zdm-door",
+ "zdm-protocol",
+]
+
+[[package]]
 name = "zdm-core"
 version = "0.1.0"
 dependencies = [
@@ -5928,9 +5937,21 @@ dependencies = [
  "wgpu",
  "winresource",
  "zdm-core",
+ "zdm-door",
  "zdm-protocol",
  "zdm-ui-kit",
  "zdm-update",
+]
+
+[[package]]
+name = "zdm-door"
+version = "0.1.0"
+dependencies = [
+ "dirs",
+ "serde",
+ "serde_json",
+ "tokio",
+ "zdm-protocol",
 ]
 
 [[package]]

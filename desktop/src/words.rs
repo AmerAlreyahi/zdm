@@ -70,6 +70,10 @@ pub const OPEN: &str = "Open";
 // To the browser and other starts
 pub const IS_CLOSING: &str = "ZDM is closing.";
 pub const NOT_UNDERSTOOD: &str = "ZDM didn’t understand that. Is it an older version?";
+pub const NO_SUCH_DOWNLOAD: &str = "There is no download with this number.";
+pub fn no_queue(name: &str) -> String {
+    format!("There is no queue called “{name}”.")
+}
 pub const NOT_RUNNING: &str = "ZDM isn’t running.";
 // Many links
 pub const ADD_MANY_SHORT: &str = "Add many";
@@ -190,6 +194,7 @@ pub const STATE: &str = "State";
 pub const ADDED: &str = "Added";
 pub const PAUSED: &str = "Paused";
 pub const HERE: &str = "Here";
+pub const NOT_THERE: &str = "Moved or deleted";
 pub const CHECKED: &str = "Checked";
 pub const UNKNOWN_SIZE: &str = "Unknown size";
 pub const EMPTY_TITLE: &str = "No downloads yet";

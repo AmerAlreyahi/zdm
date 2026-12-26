@@ -31,6 +31,7 @@ UninstallDisplayIcon={app}\{#Exe}
 
 [Files]
 Source: "..\..\target\release\{#Exe}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\target\release\zdm.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 
 [Tasks]

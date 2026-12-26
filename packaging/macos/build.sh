@@ -9,7 +9,7 @@ for s in 16 32 128 256; do sips -z $s $s "$root/assets/icons/zdm.png" --out "$ic
 iconutil -c icns "$icons" -o "$work/zdm.icns"
 for arch in aarch64 x86_64; do
   app="$work/$arch/Zero Download Manager.app"; mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-  cp "$root/target/$arch-apple-darwin/release/zdm-desktop" "$app/Contents/MacOS/"
+  cp "$root/target/$arch-apple-darwin/release/zdm-desktop" "$root/target/$arch-apple-darwin/release/zdm" "$app/Contents/MacOS/"
   cp "$work/zdm.icns" "$root/LICENSE" "$app/Contents/Resources/"
   cat > "$app/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -28,6 +28,7 @@ for arch in aarch64 x86_64; do
 </dict></plist>
 EOF
   # Not Apple's signature, only the one without which newer Macs start nothing.
+  codesign --force --sign - "$app/Contents/MacOS/zdm"
   codesign --force --sign - "$app"
   tar -czf "$out/ZDM-$version-macos-$arch.tar.gz" -C "$work/$arch" "Zero Download Manager.app"
   ln -s /Applications "$work/$arch/Applications"
