@@ -8,7 +8,7 @@ use std::fs::File;
 use std::io::{Read as _, Write as _};
 use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt as _;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -124,15 +124,6 @@ fn way(path: &str) -> Result<&str, No> {
     if path.is_empty() || path.split('/').all(is_a_name) { Ok(path) } else { Err(No::Name) }
 }
 
-/// The folder something is in, and its name there.
-fn parts(path: &str) -> Result<(&str, &str), No> {
-    let path = way(path)?;
-    if path.is_empty() {
-        return Err(No::Name);
-    }
-    Ok(path.rsplit_once('/').unwrap_or(("", path)))
-}
-
 fn open_in(folder: impl AsFd, path: &str, flags: OFlags) -> Result<OwnedFd, No> {
     let path = if path.is_empty() { "." } else { path };
     let resolve = ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS | ResolveFlags::NO_MAGICLINKS;
@@ -201,7 +192,8 @@ impl Share {
     /// Opens a folder the owner has chosen. `own` is where ZDM Server keeps its own things.
     pub fn open(folder: &Path, own: &Path) -> Result<Self, No> {
         let real = std::fs::canonicalize(folder)?;
-        let own = std::fs::canonicalize(own).unwrap_or_else(|_| PathBuf::from(own));
+        // It has to be there, or nobody can tell whether it lies in the shared folder.
+        let own = std::fs::canonicalize(own)?;
         if !may_be_shared(&real, &own) {
             return Err(No::Forbidden);
         }
@@ -209,11 +201,35 @@ impl Share {
     }
 
     fn hold(real: &Path) -> Result<Self, No> {
-        let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
-        let root = openat(rustix::fs::CWD, real, flags, Mode::empty())?;
+        // The very path that was judged: no step of it may have become a link since.
+        let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC;
+        let resolve = ResolveFlags::NO_SYMLINKS | ResolveFlags::NO_MAGICLINKS;
+        let root = openat2(rustix::fs::CWD, real, flags, Mode::empty(), resolve)?;
         // Before Linux 5.6 there is no such promise, and then nothing is shared.
         open_in(&root, "", OFlags::RDONLY | OFlags::DIRECTORY)?;
         Ok(Self { root })
+    }
+
+    /// A way somebody has asked for. It never leads into the bin, whatever that is called: disks of Windows know one folder
+    /// by several names, such as `ZDM-BI~1`.
+    fn way<'a>(&self, path: &'a str) -> Result<&'a str, No> {
+        let path = way(path)?;
+        let first = path.split('/').next().unwrap_or_default();
+        let look =
+            |name: &str| statat(&self.root, name, AtFlags::SYMLINK_NOFOLLOW).map(|a| (a.st_dev, a.st_ino));
+        match (look(BIN), look(first)) {
+            (Ok(bin), Ok(this)) if bin == this => Err(No::Name),
+            _ => Ok(path),
+        }
+    }
+
+    /// The folder something is in, and its name there.
+    fn parts<'a>(&self, path: &'a str) -> Result<(&'a str, &'a str), No> {
+        let path = self.way(path)?;
+        if path.is_empty() {
+            return Err(No::Name);
+        }
+        Ok(path.rsplit_once('/').unwrap_or(("", path)))
     }
 
     fn folder(&self, path: &str) -> Result<OwnedFd, No> {
@@ -222,7 +238,7 @@ impl Share {
 
     /// What is in a folder, folders first. Links, devices and what is ours are not shown.
     pub fn list(&self, path: &str) -> Result<Vec<Entry>, No> {
-        let folder = self.folder(way(path)?)?;
+        let folder = self.folder(self.way(path)?)?;
         let mut all = Vec::new();
         for one in Dir::read_from(&folder)? {
             let one = one?;
@@ -242,9 +258,9 @@ impl Share {
 
     /// Opens a file to be read.
     pub fn read(&self, path: &str) -> Result<(File, Entry), No> {
-        let (_, name) = parts(path)?;
+        let (_, name) = self.parts(path)?;
         // Without waiting: a pipe with this name would hold it up forever.
-        let file = open_in(&self.root, way(path)?, OFlags::RDONLY | OFlags::NONBLOCK | OFlags::NOCTTY)?;
+        let file = open_in(&self.root, self.way(path)?, OFlags::RDONLY | OFlags::NONBLOCK | OFlags::NOCTTY)?;
         let about = fstat(&file)?;
         if !is_file(&about) {
             return Err(No::Kind);
@@ -253,13 +269,13 @@ impl Share {
     }
 
     pub fn make_folder(&self, path: &str) -> Result<(), No> {
-        let (folder, name) = parts(path)?;
+        let (folder, name) = self.parts(path)?;
         Ok(mkdirat(self.folder(folder)?, name, Mode::from_raw_mode(0o755))?)
     }
 
     /// Begins a file. Nobody sees it before it is whole.
     pub fn write(&self, path: &str) -> Result<Incoming<'_>, No> {
-        let (folder, name) = parts(path)?;
+        let (folder, name) = self.parts(path)?;
         let folder = self.folder(folder)?;
         let part = format!(".{}{PART}", number());
         let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC;
@@ -277,7 +293,7 @@ impl Share {
 
     /// Another name or another folder. It never takes the place of something.
     pub fn rename(&self, from: &str, to: &str) -> Result<(), No> {
-        let ((from, old), (to, new)) = (parts(from)?, parts(to)?);
+        let ((from, old), (to, new)) = (self.parts(from)?, self.parts(to)?);
         let (from, to) = (self.folder(from)?, self.folder(to)?);
         // A link or a device isn't shown, so it can't be moved either.
         let about = statat(&from, old, AtFlags::SYMLINK_NOFOLLOW)?;
@@ -297,7 +313,7 @@ impl Share {
 
     /// Into the bin, from where it can come back for 30 days.
     pub fn delete(&self, path: &str) -> Result<(), No> {
-        let (folder, name) = parts(path)?;
+        let (folder, name) = self.parts(path)?;
         let folder = self.folder(folder)?;
         let about = statat(&folder, name, AtFlags::SYMLINK_NOFOLLOW)?;
         if !is_file(&about) && !is_folder(&about) {
@@ -314,7 +330,7 @@ impl Share {
         let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC;
         let from = format!("{id}.from");
         let mut note = File::from(openat(&bin, &from, flags, Mode::from_raw_mode(0o600))?);
-        note.write_all(way(path)?.as_bytes())?;
+        note.write_all(self.way(path)?.as_bytes())?;
         if let Err(e) = renameat_with(folder, name, &bin, &id, RenameFlags::NOREPLACE) {
             let _ = unlinkat(&bin, &from, AtFlags::empty());
             return Err(e.into());
@@ -351,7 +367,7 @@ impl Share {
     /// Back to where it was. If something else is there by now, it stays in the bin.
     pub fn restore(&self, id: &str) -> Result<String, No> {
         let one = self.deleted()?.into_iter().find(|d| d.id == id).ok_or(No::NotFound)?;
-        let (folder, name) = parts(&one.path)?;
+        let (folder, name) = self.parts(&one.path)?;
         let bin = self.folder(BIN)?;
         renameat_with(&bin, id, self.folder(folder)?, name, RenameFlags::NOREPLACE)?;
         let _ = unlinkat(&bin, format!("{id}.from"), AtFlags::empty());
@@ -437,6 +453,7 @@ impl Drop for Incoming<'_> {
 #[cfg(test)]
 mod tests {
     use std::os::unix::fs::{PermissionsExt as _, symlink};
+    use std::path::PathBuf;
     use std::sync::atomic::AtomicBool;
     use std::time::Instant;
 
@@ -630,6 +647,17 @@ mod tests {
     }
 
     #[test]
+    fn z31_only_the_very_folder_that_was_judged() {
+        let (on, _) = Place::new("judged");
+        let real = on.0.canonicalize().unwrap();
+        symlink("out", on.0.join("link")).unwrap();
+        std::fs::create_dir(on.0.join("out/b")).unwrap();
+        assert_eq!(Share::hold(&real.join("link")).err(), Some(No::Kind));
+        assert_eq!(Share::hold(&real.join("link/b")).err(), Some(No::Kind), "a link on the way");
+        assert!(Share::hold(&real.join("out/b")).is_ok());
+    }
+
+    #[test]
     fn z31_what_may_be_shared() {
         let own = Path::new("/srv/zdm");
         for good in
@@ -659,7 +687,16 @@ mod tests {
         }
         let link = std::env::temp_dir().join(format!("zdm-share-etc-{}", std::process::id()));
         symlink("/etc", &link).unwrap();
-        assert_eq!(Share::open(&link, own).err(), Some(No::Forbidden), "a link is what it leads to");
+        assert_eq!(
+            Share::open(&link, &std::env::temp_dir()).err(),
+            Some(No::Forbidden),
+            "a link is what it leads to"
+        );
+        assert_eq!(
+            Share::open(&link, &link.join("not there")).err(),
+            Some(No::NotFound),
+            "without its own folder"
+        );
         std::fs::remove_file(link).unwrap();
     }
 }
