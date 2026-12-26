@@ -22,7 +22,8 @@ It runs from now on, also after a restart, as a user of its own that may do noth
 [This recipe](../packaging/zeros/docker-compose.yml) works on a PC and on a Raspberry Pi, from the first release on. Before you start it, add a
 line under `volumes` for each folder you want to share: ZDM Server sees nothing else. On the page they are called `/shares/…`.
 
-The page lies behind the sign-in of ZerOS. It also asks for its key, once in each browser. The key stands in the log of the app.
+The page lies behind the sign-in of ZerOS. It also asks for its key, once in each browser. The key stands in the file `page_key` in the folder
+`AppData/zdm-server`, which you can open in the file manager, or run `docker exec zdm-server zdm-server page`.
 
 **With plain Docker** nothing stands before the page. Write `"127.0.0.1:7420:7420"` for its port, and open it through SSH as below.
 

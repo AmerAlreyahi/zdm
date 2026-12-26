@@ -11,7 +11,8 @@ sudo install -d -o 1000 -g 1000 "$work/AppData/zdm-server" "$work/Downloads" "$w
 sed -e "s|/DATA/|$work/|; s|image: .*|image: $image|; s|container_name: .*|container_name: $name|" "$here/docker-compose.yml" > "$work/docker-compose.yml"
 compose up -d
 for _ in $(seq 50); do curl -fsS -o /dev/null http://127.0.0.1:7420/ 2>/dev/null && break; sleep .2; done
-key=$(compose logs --no-log-prefix | sed -n 's/^The key of the page: //p'); [ ${#key} -ge 32 ]
+key=$(compose exec -T zdm-server /usr/bin/zdm-server page | sed -n 's/^The key of the page: //p'); [ ${#key} -ge 32 ]
+[ "$(sudo cat "$work/AppData/zdm-server/page_key")" = "$key" ]; refused grep -q "$key" <(compose logs)
 refused curl -fsS http://127.0.0.1:7420/api/all
 page do '{"what":"add-person","name":"Amer","login":"amer","rights":[]}'
 page do '{"what":"share","name":"Media","path":"/shares/Media"}'

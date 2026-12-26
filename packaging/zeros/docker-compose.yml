@@ -1,5 +1,5 @@
-# ZDM Server on ZerOS. The page (7420) lies behind the sign-in of ZerOS; its key stands in the log of the app and is asked for once in
-# each browser. Ports 7422 and 7423 are encrypted and check by themselves who comes.
+# ZDM Server on ZerOS. The page (7420) lies behind the sign-in of ZerOS and asks for its key once in each browser. The key stands in
+# /DATA/AppData/zdm-server/page_key. Ports 7422 and 7423 are encrypted and check by themselves who comes.
 name: zdm-server
 services:
   zdm-server:

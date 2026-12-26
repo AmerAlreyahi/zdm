@@ -95,10 +95,7 @@ ZDM Server: folders for several people, on a server of one's own.
             ));
         }
         let house = House::open(&own)?;
-        tokio::runtime::Builder::new_multi_thread()
-            .enable_all()
-            .build()?
-            .block_on(run(house, own, page, behind))
+        tokio::runtime::Builder::new_multi_thread().enable_all().build()?.block_on(run(house, own, page))
     }
 
     /// Lets people in with a password for as long as the owner wants that.
@@ -131,7 +128,7 @@ ZDM Server: folders for several people, on a server of one's own.
         }
     }
 
-    async fn run(house: Arc<House>, own: PathBuf, page: SocketAddr, behind: bool) -> io::Result<()> {
+    async fn run(house: Arc<House>, own: PathBuf, page: SocketAddr) -> io::Result<()> {
         let key = sftp::key(&own)?;
         let (door, with_password) = (at("ZDM_DOOR", "0.0.0.0:7422")?, at("ZDM_SFTP", "0.0.0.0:7423")?);
         let downloads = Downloads::open(house.clone())?;
@@ -146,12 +143,11 @@ ZDM Server: folders for several people, on a server of one's own.
         let page_door = TcpListener::bind(page).await?;
         let door = TcpListener::bind(door).await?;
         println!("ZDM Server {} runs. Its key is {}", env!("CARGO_PKG_VERSION"), sftp::fingerprint(&key));
-        if behind {
-            // Only who looks after this server can read its log. In a container there is no other way to see it.
-            println!("The key of the page: {}", shown.key);
-        } else {
-            println!("Its page: zdm-server page");
-        }
+        // Never the key itself: logs are copied and sent around.
+        println!(
+            "Its page asks for a key: `zdm-server page` shows it, and it stands in {}",
+            own.join("page_key").display()
+        );
         tokio::spawn(with_passwords(house.clone(), downloads.clone(), with_password, key.clone()));
         let coming = downloads.clone();
         tokio::spawn(async move {
