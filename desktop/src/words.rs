@@ -709,6 +709,14 @@ pub fn stop_title(name: &str) -> String {
     format!("Stop {name}?")
 }
 
+pub const INVITATION: &str = "Invitation";
+pub const INVITATION_SUB: &str = "This computer gets a key of its own for this server. You need no password, and the invitation works once.";
+pub const INVITATION_USED: &str = "This invitation was used already, or it is too old. Ask for a new one.";
+
+pub fn invited_to(host: &str, user: &str) -> String {
+    format!("To {host}, as {user}")
+}
+
 pub const IMPORT: &str = "From FileZilla";
 pub const IMPORT_TITLE: &str = "Bring in FileZilla’s sites";
 pub const IMPORT_SUB: &str =

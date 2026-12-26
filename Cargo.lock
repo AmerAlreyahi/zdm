@@ -9148,6 +9148,7 @@ dependencies = [
  "chrono",
  "dirs",
  "file_icon_provider",
+ "gethostname",
  "iced",
  "iced_test",
  "ksni",

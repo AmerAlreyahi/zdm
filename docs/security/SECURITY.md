@@ -19,6 +19,8 @@ These are conditions for release, not wishes. Reporting a problem: [SECURITY.md]
 10. The page always needs its key, which stands in a file only the server's own user can read. It is only on the server itself, unless somebody says
     that https and another sign-in stand before it, as in ZerOS; the key is needed there too, since nobody can prove that a question came that way. What people are called is shown as text, never as part of the page, and nothing from elsewhere
     runs in it. Passwords and invitations are shown once and never again.
+11. An invitation carries the fingerprint of its server, and ZDM says nothing secret before that fits. The key of a computer is made there, lies in a
+    file only that person can read, never leaves it, and is deleted with the server.
 
 ## Everywhere
 

@@ -21,6 +21,7 @@ serde.workspace = true
 serde_json.workspace = true
 chrono.workspace = true
 dirs.workspace = true
+gethostname = "1.1"
 url.workspace = true
 percent-encoding.workspace = true
 rfd.workspace = true

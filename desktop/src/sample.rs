@@ -359,6 +359,8 @@ impl Server {
                 self.heard.lock().unwrap().push(words.0.clone());
                 if words.0 == self.password { Ok(()) } else { Err(Problem::Refused) }
             }
+            // One ZDM has made by itself.
+            SignIn::Key { words: None, file } if std::fs::read(file).is_ok_and(|k| k == b"key") => Ok(()),
             SignIn::Key { words: None, .. } => Err(Problem::KeyLocked { wrong: false }),
             SignIn::Key { words: Some(words), .. } if words.0 != self.password => {
                 Err(Problem::KeyLocked { wrong: true })

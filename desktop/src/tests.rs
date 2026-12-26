@@ -1394,3 +1394,40 @@ fn z26_sites_of_filezilla_come_along() {
     assert!(s.find("6 are here already").is_some());
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn z36_an_invitation_is_all_one_needs() {
+    use crate::servers::Way;
+    let (mut s, server) = with_a_server();
+    s.click(words::IT_MATCHES);
+    let words_of = |code: char| {
+        let (code, finger) = (code.to_string().repeat(40), "A".repeat(43));
+        format!("zdm1-{code}@home.example:7422#{finger}?sara")
+    };
+    let paste = |s: &mut Stage, words: String| {
+        s.click(words::SERVERS);
+        s.click(words::ADD_SERVER);
+        let number = s.app.dialog_number;
+        s.tell(Message::Dialog(number, Ask::Server(crate::server_dialogs::Change::Host(words))));
+    };
+    // One that was used says so, and leaves nothing behind.
+    *server.fails.lock().unwrap() = Some(("accept".into(), zdm_servers::Problem::Refused));
+    paste(&mut s, words_of('a'));
+    assert!(s.find("To home.example, as sara").is_some() && s.find(words::USER_NAME).is_none());
+    s.click(words::CONNECT);
+    assert!(s.find(words::INVITATION_USED).is_some() && s.app.servers.all.len() == 1);
+    s.key(Named::Escape);
+    *server.fails.lock().unwrap() = None;
+    paste(&mut s, words_of('b'));
+    s.key(Named::Enter);
+    assert!(s.app.dialog.is_none() && s.app.servers.is_open(2), "connected, with no more questions");
+    let new = s.app.servers.all[1].clone();
+    assert_eq!((new.host.as_str(), new.port, new.user.as_str()), ("home.example", 7422, "sara"));
+    assert!(s.find(words::SYNC).is_some() && s.find(words::TERMINAL).is_none(), "it has only files");
+    let Way::Key { file } = &new.way else { panic!("{new:?}") };
+    assert!(new.key.is_some() && std::path::Path::new(file).exists());
+    // The code itself is written down nowhere, and the key goes with the server.
+    assert!(!format!("{:?}", s.app.servers.all).contains("bbbb"));
+    drop(s.app.remove_server(2));
+    assert!(!std::path::Path::new(file).exists());
+}

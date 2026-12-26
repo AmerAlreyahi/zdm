@@ -1,6 +1,6 @@
 //! The servers somebody has saved: signing in, and walking through their folders.
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use iced::widget::operation::{RelativeOffset, focus, snap_to};
@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use zdm_protocol::door::Hidden;
 use zdm_protocol::{Download, Id, New, Problem as Waiting, Visit};
 use zdm_servers::health::{Container, Order, Reading, Space};
+use zdm_servers::invite::{self, Invitation};
 use zdm_servers::shelf::On;
 use zdm_servers::sync::{self, Stamp};
 use zdm_servers::{Address, Entry, Kind, Problem, Protocol, Shelf, SignIn, Way as Progress, secret, shelf};
@@ -26,6 +27,8 @@ use crate::{prefs, words};
 /// The name of the list of files, to scroll in it.
 pub const FILES: &str = "files";
 pub const SSH_PORT: u16 = 22;
+/// The folder with the keys ZDM has made for this computer.
+const KEYS: &str = "keys";
 
 /// How somebody signs in. The password itself is never here.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -58,6 +61,9 @@ pub struct Saved {
     /// The folders that were compared last.
     #[serde(default)]
     pub pair: Option<Pair>,
+    /// A ZDM Server: it has files, and no shell.
+    #[serde(default)]
+    pub only_files: bool,
 }
 
 impl Saved {
@@ -143,6 +149,24 @@ impl Reach {
             }
             #[cfg(test)]
             Self::Sample(server) => server.connect(known.as_deref(), &with).map(|()| Opened::Sample(server)),
+        }
+    }
+
+    async fn accept(self, with: Invitation, file: PathBuf) -> Result<String, Problem> {
+        match self {
+            Self::Real => {
+                let computer = gethostname::gethostname().to_string_lossy().into_owned();
+                invite::accept(with, &file, &computer).await
+            }
+            #[cfg(test)]
+            Self::Sample(server) => {
+                server.does(&["accept", &with.to.host, &with.to.user])?;
+                if let Some(folder) = file.parent() {
+                    std::fs::create_dir_all(folder).unwrap();
+                }
+                std::fs::write(&file, "key").unwrap();
+                Ok(server.key.lock().unwrap().clone())
+            }
         }
     }
 
@@ -377,6 +401,8 @@ pub enum Message {
     Ask(Option<u32>),
     /// The sites of FileZilla.
     Import,
+    /// What came of an invitation: where the server is, its key, and the one of this computer.
+    Invited(Result<Box<Saved>, Problem>),
     Connect(u32),
     Found(u32, u64, Option<Hidden>),
     Answered(u32, u64, Result<Opened, Problem>),
@@ -619,6 +645,7 @@ impl App {
             // The key belongs to the address.
             let same = (old.kind, &old.host, old.port) == (new.kind, &new.host, new.port);
             new.key = old.key.take().filter(|_| same);
+            new.only_files = old.only_files && same;
             new.pair = old.pair.take().filter(|_| same);
             *old = new;
         } else {
@@ -679,9 +706,49 @@ impl App {
         self.connect_server(id)
     }
 
+    /// Shows an invitation to its server, with a new key for this computer.
+    pub fn take_invitation(&mut self, with: Invitation, name: String) -> Task<AppMessage> {
+        let Some(keys) = prefs::folder().map(|f| f.join(KEYS)) else { return Task::none() };
+        // A new one for each: the server knows this computer by it.
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+        let file = keys.join(format!("{}-{}", with.to.user, now.as_millis()));
+        let to = with.to.clone();
+        let work = self.servers.reach.clone().accept(with, file.clone());
+        Task::perform(work, move |key| {
+            say(Message::Invited(key.map(|key| {
+                let name = if name.is_empty() { to.host.clone() } else { name };
+                Box::new(Saved {
+                    id: 0,
+                    name,
+                    kind: to.kind,
+                    host: to.host,
+                    port: to.port,
+                    user: to.user,
+                    start: to.start,
+                    way: Way::Key { file: file.display().to_string() },
+                    remember: true,
+                    key: Some(key),
+                    pair: None,
+                    only_files: true,
+                })
+            })))
+        })
+    }
+
+    /// The key ZDM made for a server goes with it. Those of the person stay.
+    fn forget_key(&self, gone: &Saved) {
+        let Way::Key { file } = &gone.way else { return };
+        let mine = prefs::folder().is_some_and(|f| Path::new(file).parent() == Some(f.join(KEYS).as_path()));
+        let used = self.servers.all.iter().any(|s| s.way == gone.way);
+        if mine && !used {
+            let _ = std::fs::remove_file(file);
+        }
+    }
+
     pub fn remove_server(&mut self, id: u32) -> Task<AppMessage> {
         let Some(place) = self.servers.all.iter().position(|s| s.id == id) else { return Task::none() };
         let gone = self.servers.all.remove(place);
+        self.forget_key(&gone);
         self.servers.end_work(id);
         self.servers.live.remove(&id);
         self.keep_servers();
@@ -886,6 +953,28 @@ impl App {
                 return focus(FIRST);
             }
             Message::Import => return self.import_sites(),
+            // Also when the dialog was closed meanwhile: the invitation is used, and nobody could come in again.
+            Message::Invited(Ok(mut server)) => {
+                let id = self.servers.all.iter().map(|s| s.id).max().unwrap_or(0) + 1;
+                server.id = id;
+                self.servers.all.push(*server);
+                self.keep_servers();
+                if matches!(self.dialog, Some(Dialog::Server(_))) {
+                    self.close_dialog();
+                }
+                self.page = Page::Server(id);
+                return self.connect_server(id);
+            }
+            Message::Invited(Err(why)) => {
+                let why = match why {
+                    Problem::Refused => words::INVITATION_USED.into(),
+                    why => words::server_problem(&why),
+                };
+                match &mut self.dialog {
+                    Some(Dialog::Server(draft)) => draft.refuse(why),
+                    _ => self.notice = Some(why),
+                }
+            }
             Message::Connect(id) => {
                 self.servers.quiet.remove(&id);
                 self.page = Page::Server(id);
@@ -1009,6 +1098,7 @@ mod tests {
             remember: true,
             key: None,
             pair: None,
+            only_files: false,
         };
         // As the first version wrote it.
         let old = r#"[{"id":1,"name":"Home","host":"nas.example","port":22,"user":"me","way":{"with":"key","file":"~/.ssh/id"},"remember":true,"key":null}]"#;

@@ -222,14 +222,16 @@ fn host_of(headers: &HeaderMap) -> String {
 }
 
 /// All ZDM needs to come in, in one line: the code, where the server is, and by what it knows that it is the right one.
-fn invitation(page: &Page, code: &str, host: &str) -> String {
-    let host = match page.house.book().address.as_str() {
+fn invitation(page: &Page, person: u32, code: &str, host: &str) -> String {
+    let book = page.house.book();
+    let login = book.person(person).map_or("", |p| p.login.as_str());
+    let host = match book.address.as_str() {
         "" => host.to_string(),
         address => address.to_string(),
     };
     let host = if host.parse::<IpAddr>().is_ok_and(|ip| ip.is_ipv6()) { format!("[{host}]") } else { host };
     let finger = page.fingerprint.trim_start_matches("SHA256:");
-    format!("{code}@{host}:{}#{finger}", page.port)
+    format!("{code}@{host}:{}#{finger}?{login}", page.port)
 }
 
 fn follow(page: &Page, order: Order, host: &str) -> Result<Done, Refused> {
@@ -252,7 +254,7 @@ fn follow(page: &Page, order: Order, host: &str) -> Result<Done, Refused> {
         }
         Order::Invite { person } => {
             let code = house.change(|b| b.invite(person)).map_err(wrong)?;
-            Ok(Done { code: Some(invitation(page, &code, host)), ..Done::default() })
+            Ok(Done { code: Some(invitation(page, person, &code, host)), ..Done::default() })
         }
         Order::Password { person, on: true } => {
             let password = house.change(|b| b.make_password(person)).map_err(wrong)?;
@@ -370,7 +372,7 @@ mod tests {
         assert!(code == 409 && house.book().people.len() == 2);
         let code = good(json!({ "what": "invite", "person": sara })).await["code"].clone();
         let code = code.as_str().unwrap();
-        assert!(code.starts_with("zdm1-") && code.ends_with("@nas.local:7422#abc"), "{code}");
+        assert!(code.starts_with("zdm1-") && code.ends_with("@nas.local:7422#abc?sara"), "{code}");
         good(json!({ "what": "server", "name": "Home", "address": "nas.example" })).await;
         let again = good(json!({ "what": "invite", "person": sara })).await["code"].clone();
         assert!(again.as_str().unwrap().contains("@nas.example:7422#"));

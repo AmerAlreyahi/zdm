@@ -96,6 +96,7 @@ fn saved(site: &Site) -> Option<Saved> {
         remember: true,
         key: None,
         pair: None,
+        only_files: false,
     })
 }
 

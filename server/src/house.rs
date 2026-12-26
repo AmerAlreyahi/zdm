@@ -412,8 +412,13 @@ impl Guest {
         if path.trim_matches('/').is_empty() {
             let (book, me) = self.me().ok_or(No::NotAllowed)?;
             let mine = book.folders.iter().filter(|f| me.right(f.id).is_some());
-            let mut all: Vec<_> =
-                mine.map(|f| Entry { name: f.name.clone(), is_folder: true, size: 0, changed: 0 }).collect();
+            let mut all: Vec<_> = mine
+                .map(|f| {
+                    let now = self.house.the_share(f.id, &f.path).and_then(|share| share.about(""));
+                    let changed = now.map_or(0, |about| about.changed);
+                    Entry { name: f.name.clone(), is_folder: true, size: 0, changed }
+                })
+                .collect();
             all.sort_by_key(|e| e.name.to_lowercase());
             return Ok(all);
         }
