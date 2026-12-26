@@ -60,10 +60,18 @@ fn open(file: &Path) -> Result<Vec<Site>, String> {
     filezilla::read(&xml).map_err(|_| words::NOT_FILEZILLA.into())
 }
 
+/// A file on another computer, or a device.
+fn is_far(file: &str) -> bool {
+    file.trim_start().replace('\\', "/").starts_with("//")
+}
+
 fn saved(site: &Site) -> Option<Saved> {
     let kind = site.kind()?;
-    let place = place_of(kind, &site.host, site.port, &site.start)?;
+    // An address with http:// would send the password in the open.
+    let place = place_of(kind, &site.host, site.port, &site.start).filter(|p| p.kind == kind)?;
     let way = match &site.key_file {
+        // Windows signs in to another computer by itself when a file there is opened. The list may come from anybody.
+        Some(file) if kind == Protocol::Sftp && is_far(file) => return None,
         Some(file) if kind == Protocol::Sftp => Way::Key { file: file.clone() },
         _ => Way::Password,
     };
@@ -214,6 +222,11 @@ pub const SITES: &str = r#"<FileZilla3><Servers>
 <Server><Host>key.example.org</Host><Port>22</Port><Protocol>1</Protocol><User>root</User><Keyfile>/home/me/.ssh/id</Keyfile>
   <Logontype>5</Logontype><Name></Name></Server>
 <Server><Host>open.example.org</Host><Port>21</Port><Protocol>6</Protocol><User>x</User><Name>Open</Name></Server>
+<Server><Host>http://bare.example.org</Host><Port>80</Port><Protocol>9</Protocol><User>x</User><Name>Bare</Name></Server>
+<Server><Host>far.example.org</Host><Port>22</Port><Protocol>1</Protocol><User>x</User><Keyfile>\/far.example.org/share/id</Keyfile>
+  <Logontype>5</Logontype><Name>Far</Name></Server>
+<Server><Host>nas.example</Host><Port>22</Port><Protocol>1</Protocol><User>me</User><Pass encoding="base64">d3Jvbmc=</Pass>
+  <Logontype>1</Logontype><Name>Mine with another folder</Name><RemoteDir>1 0 3 etc</RemoteDir></Server>
 <Server><Host>evil.example.org/../ x</Host><Port>22</Port><Protocol>1</Protocol><User>x</User><Name>Bad</Name></Server>
 </Servers></FileZilla3>"#;
 

@@ -1361,9 +1361,13 @@ fn z26_sites_of_filezilla_come_along() {
     choose(&mut s, &dir.join("other.xml"));
     assert!(s.find("This isn’t a file with FileZilla’s sites").is_some());
     choose(&mut s, &file);
-    assert!(s.find("4 sites can be added").is_some());
-    assert!(s.find("1 is here already").is_some() && s.find("2 can’t be added").is_some());
-    s.click(&words::add_servers(4));
+    assert!(s.find("5 sites can be added").is_some());
+    assert!(s.find("1 is here already").is_some() && s.find("4 can’t be added").is_some());
+    let mine = || server.kept.lock().unwrap().get("me@nas.example:22").map(|w| w.0.clone());
+    let before = mine();
+    assert_eq!(before.as_deref(), Some("right"));
+    s.click(&words::add_servers(5));
+    assert_eq!(mine(), before, "the password somebody wrote here stays");
     let all: Vec<_> = s.app.servers.all[1..]
         .iter()
         .map(|a| (a.id, a.name.as_str(), a.kind, a.host.as_str(), a.port, a.start.as_str()))
@@ -1375,6 +1379,7 @@ fn z26_sites_of_filezilla_come_along() {
             (3, "Web", Protocol::Ftps, "web.example.org", 21, ""),
             (4, "Cloud", Protocol::Dav, "cloud.example.org", 443, "/dav"),
             (5, "key.example.org", Protocol::Sftp, "key.example.org", 22, ""),
+            (6, "Mine with another folder", Protocol::Sftp, "nas.example", 22, "/etc"),
         ]
     );
     assert!(s.app.servers.all[1..].iter().all(|a| a.key.is_none()), "each key is still to be seen");
@@ -1386,6 +1391,6 @@ fn z26_sites_of_filezilla_come_along() {
     // A second time there is nothing left to add.
     s.click(words::IMPORT);
     choose(&mut s, &file);
-    assert!(s.find("5 are here already").is_some());
+    assert!(s.find("6 are here already").is_some());
     std::fs::remove_dir_all(dir).unwrap();
 }

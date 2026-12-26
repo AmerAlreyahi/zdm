@@ -578,10 +578,13 @@ impl App {
     pub fn add_servers(&mut self, all: Vec<(Saved, Option<Hidden>)>) -> Task<AppMessage> {
         let (mut tasks, count) = (Vec::new(), all.len());
         let mut id = self.servers.all.iter().map(|s| s.id).max().unwrap_or(0);
+        // What a person has written here counts more than what stands in a file.
+        let used: HashSet<String> = self.servers.all.iter().filter_map(Saved::secret).collect();
         for (mut server, words) in all {
             id += 1;
             server.id = id;
             if let (Some(name), Some(words)) = (server.secret(), words)
+                && !used.contains(&name)
                 && !self.servers.typed.contains_key(&name)
             {
                 self.servers.typed.insert(name.clone(), (words.clone(), false));
