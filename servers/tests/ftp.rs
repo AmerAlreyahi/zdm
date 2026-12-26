@@ -207,6 +207,9 @@ async fn z29_uploads_and_changes() {
     // Deep, with files at each step and names that look like others.
     std::fs::create_dir_all(home.join("My films/deep/deeper/deep")).unwrap();
     std::fs::create_dir_all(home.join("My films/other one")).unwrap();
+    // One whose name looks like an option, with a namesake of ours in it, and a hidden one.
+    std::fs::create_dir_all(home.join("My films/deep/-a/deeper")).unwrap();
+    std::fs::create_dir_all(home.join("My films/deep/.hidden/x")).unwrap();
     for file in ["My films/a", "My films/deep/b c", "My films/deep/deeper/deep/d", "My films/other one/e"] {
         std::fs::write(home.join(file), "x").unwrap();
     }
