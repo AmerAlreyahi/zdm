@@ -1,3 +1,5 @@
 //! ZDM Server: one place for files, and who may see what. It runs on Linux only.
 #![cfg(target_os = "linux")]
+pub mod house;
+pub mod people;
 pub mod share;

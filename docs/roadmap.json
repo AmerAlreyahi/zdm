@@ -377,12 +377,12 @@
     {
      "id": "Z-31",
      "title": "Shared folders with no way out",
-     "status": "todo"
+     "status": "done"
     },
     {
      "id": "Z-32",
      "title": "People, folders and rights",
-     "status": "todo",
+     "status": "in-progress",
      "depends": [
       "Z-31"
      ]

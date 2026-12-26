@@ -9,6 +9,7 @@ use std::io::{Read as _, Write as _};
 use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt as _;
 use std::path::Path;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -109,7 +110,7 @@ fn number() -> String {
 }
 
 /// A name that can be told to people, and isn't one of ours. Some disks don't tell `.ZDM-BIN` from `.zdm-bin`.
-fn is_a_name(name: &str) -> bool {
+pub(crate) fn is_a_name(name: &str) -> bool {
     let small = name.to_ascii_lowercase();
     !matches!(name, "" | "." | "..")
         && name.len() <= 255
@@ -188,13 +189,22 @@ fn may_be_shared(real: &Path, own: &Path) -> bool {
         && !own.starts_with(real)
 }
 
+/// Tests have only the folder for temporary things, which can't be shared: there it counts as `/srv`.
+fn judged(path: &Path) -> std::borrow::Cow<'_, Path> {
+    #[cfg(test)]
+    if let Ok(inside) = path.strip_prefix(std::env::temp_dir()) {
+        return Path::new("/srv").join(inside).into();
+    }
+    path.into()
+}
+
 impl Share {
     /// Opens a folder the owner has chosen. `own` is where ZDM Server keeps its own things.
     pub fn open(folder: &Path, own: &Path) -> Result<Self, No> {
         let real = std::fs::canonicalize(folder)?;
         // It has to be there, or nobody can tell whether it lies in the shared folder.
         let own = std::fs::canonicalize(own)?;
-        if !may_be_shared(&real, &own) {
+        if !may_be_shared(&judged(&real), &judged(&own)) {
             return Err(No::Forbidden);
         }
         Self::hold(&real)
@@ -274,14 +284,14 @@ impl Share {
     }
 
     /// Begins a file. Nobody sees it before it is whole.
-    pub fn write(&self, path: &str) -> Result<Incoming<'_>, No> {
+    pub fn write(self: &Arc<Self>, path: &str) -> Result<Incoming, No> {
         let (folder, name) = self.parts(path)?;
         let folder = self.folder(folder)?;
         let part = format!(".{}{PART}", number());
         let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC;
         let file = openat(&folder, &part, flags, Mode::from_raw_mode(0o600))?;
         Ok(Incoming {
-            share: self,
+            share: self.clone(),
             path: path.into(),
             name: name.into(),
             file: File::from(file),
@@ -396,8 +406,8 @@ impl Share {
 }
 
 /// A file on its way. Without `finish` nothing of it stays.
-pub struct Incoming<'a> {
-    share: &'a Share,
+pub struct Incoming {
+    share: Arc<Share>,
     path: String,
     name: String,
     pub file: File,
@@ -408,7 +418,7 @@ pub struct Incoming<'a> {
     holds_old: bool,
 }
 
-impl Incoming<'_> {
+impl Incoming {
     /// It is whole and gets its name. With `replace` the file from before goes to the bin.
     pub fn finish(mut self, replace: bool) -> Result<(), No> {
         fchmod(&self.file, Mode::from_raw_mode(0o644))?;
@@ -441,7 +451,7 @@ impl Incoming<'_> {
     }
 }
 
-impl Drop for Incoming<'_> {
+impl Drop for Incoming {
     fn drop(&mut self) {
         // After `finish` nothing has this name any more.
         if !self.holds_old {
@@ -463,7 +473,7 @@ mod tests {
 
     impl Place {
         /// `in` is shared, `out` is not.
-        fn new(name: &str) -> (Self, Share) {
+        fn new(name: &str) -> (Self, Arc<Share>) {
             let dir = std::env::temp_dir().join(format!("zdm-share-{name}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(dir.join("in/a/deep")).unwrap();
@@ -471,7 +481,7 @@ mod tests {
             std::fs::write(dir.join("in/a/file"), "inside").unwrap();
             std::fs::write(dir.join("out/file"), "secret").unwrap();
             let share = Share::hold(&dir.join("in").canonicalize().unwrap()).unwrap();
-            (Self(dir), share)
+            (Self(dir), Arc::new(share))
         }
 
         fn has(&self, path: &str) -> bool {
@@ -491,7 +501,7 @@ mod tests {
         Ok(words)
     }
 
-    fn put(share: &Share, path: &str, words: &str, replace: bool) -> Result<(), No> {
+    fn put(share: &Arc<Share>, path: &str, words: &str, replace: bool) -> Result<(), No> {
         let mut file = share.write(path)?;
         file.file.write_all(words.as_bytes())?;
         file.finish(replace)

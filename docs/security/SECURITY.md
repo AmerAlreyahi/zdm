@@ -4,7 +4,7 @@ These are conditions for release, not wishes. Reporting a problem: [SECURITY.md]
 
 ## Shared folders (ZDM Server)
 
-1. Rights are checked on the server, for every request, for each person and folder. A new person gets nothing until the owner gives it.
+1. Rights are checked on the server, for every request and every piece of a file, for each person and folder. Whoever is removed is out at once. A new person gets nothing until the owner gives it.
 2. Nothing leads out of a shared folder: Linux itself follows every way from an open handle and refuses links and ways out in the same step
    (`openat2`, Linux 5.6 or newer; on an older one nothing is shared). A test changes folders for links as fast as it can while files are
    read and written, and must find no way out. Without the protection the same test finds one at once.
@@ -13,6 +13,8 @@ These are conditions for release, not wishes. Reporting a problem: [SECURITY.md]
 5. Only ordinary permissions can be set from outside, never run-as-owner.
 6. The log says who read, wrote and deleted what. Nobody can erase it from outside.
 7. Without ZerOS, the server's page asks for a second step at sign-in, and slows down wrong passwords.
+8. Passwords are kept only as Argon2id, invitations only as their trace, and one works once and for a week. After five wrong tries an address
+   waits for an hour. Nobody is told whether a name exists.
 
 ## Everywhere
 
