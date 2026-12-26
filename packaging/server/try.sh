@@ -6,7 +6,7 @@ set -euo pipefail
 say() { echo "== $*"; }
 # `!` before a command doesn't end the script when the command works after all.
 refused() { if "$@" >/dev/null 2>&1; then echo "This should have been refused: $*" >&2; exit 1; fi; }
-page() { curl -fsS -H "x-zdm-key: $key" -H 'content-type: application/json' "http://127.0.0.1:7420/api/$1" ${2:+-d "$2"}; }
+page() { curl --fail-with-body -sS -H "x-zdm-key: $key" -H 'content-type: application/json' "http://127.0.0.1:7420/api/$1" ${2:+-d "$2"}; }
 field() { python3 -c "import json,sys; print(json.load(sys.stdin)$1)"; }
 wait_for() { for _ in $(seq 50); do curl -fsS -o /dev/null http://127.0.0.1:7420/ 2>/dev/null && return; sleep .2; done; journalctl -u zdm-server --no-pager | tail -30; exit 1; }
 

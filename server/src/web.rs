@@ -269,6 +269,9 @@ fn words(why: Refused) -> &'static str {
         }
         Refused::Folder(No::NotFound | No::Kind) => "There is no such folder.",
         Refused::Folder(No::NotAllowed) => "ZDM Server may not open this folder.",
+        Refused::Folder(No::Unsafe) => {
+            "This Linux can’t keep a shared folder closed. It has to be 5.6 or newer, and nothing may switch off openat2."
+        }
         Refused::Folder(_) => "This folder can’t be opened.",
     }
 }
