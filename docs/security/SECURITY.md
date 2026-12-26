@@ -23,6 +23,7 @@ These are conditions for release, not wishes. Reporting a problem: [SECURITY.md]
   before it uses an address without https. It never signs in to such a one by itself: in another network anybody could answer.
   Such a connection also ends when it breaks, after five quiet minutes, or when this computer gets another address, and only a person can
   begin it again. What remains: without https nothing can prove who answers. That is why ZDM warns.
+- A certificate the system doesn't vouch for is shown to a person before the password is sent. Only this very certificate counts from then on.
 - Names of folders and containers never become a part of a command on a server: the command reads them as a line. Containers must also
   follow Docker's own rule for names.
 - A password goes only into the usual sign-in or one hidden question, and once. Nothing is signed or believed with SHA-1.

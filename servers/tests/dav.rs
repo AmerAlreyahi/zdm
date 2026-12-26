@@ -7,6 +7,8 @@ use std::time::Duration;
 use dav_server::{DavHandler, body::Body, localfs::LocalFs};
 use hyper::{Request, Response, body::Incoming, server::conn::http1, service::service_fn};
 use hyper_util::rt::TokioIo;
+use sha2::{Digest as _, Sha256};
+use tokio_rustls::TlsAcceptor;
 use zdm_core::{Engine, New, State, Visit};
 use zdm_protocol::door::Hidden;
 use zdm_servers::shelf::{self, On};
@@ -32,6 +34,24 @@ impl Drop for Nas {
 
 /// `elsewhere` sends everybody to another address.
 async fn nas(elsewhere: Option<String>) -> Nas {
+    nas_with(elsewhere, None).await
+}
+
+/// A certificate as a NAS makes it for itself.
+fn own_certificate() -> (TlsAcceptor, String) {
+    let made = rcgen::generate_simple_self_signed(["nas".to_string()]).unwrap();
+    let print =
+        Sha256::digest(made.cert.der()).iter().map(|b| format!("{b:02X}")).collect::<Vec<_>>().join(":");
+    let key = made.signing_key.serialize_der().try_into().unwrap();
+    let crypto = Arc::new(tokio_rustls::rustls::crypto::aws_lc_rs::default_provider());
+    let config = tokio_rustls::rustls::ServerConfig::builder_with_provider(crypto);
+    let config = config.with_safe_default_protocol_versions().unwrap().with_no_client_auth();
+    let config = config.with_single_cert(vec![made.cert.der().clone()], key).unwrap();
+    (TlsAcceptor::from(Arc::new(config)), print)
+}
+
+async fn nas_with(elsewhere: Option<String>, tls: Option<TlsAcceptor>) -> Nas {
+    let kind = if tls.is_some() { Protocol::Dav } else { Protocol::OpenDav };
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let n = NEXT.fetch_add(1, Ordering::Relaxed);
     let dir = std::env::temp_dir().join(format!("zdm-dav-{}-{n}", std::process::id()));
@@ -49,8 +69,8 @@ async fn nas(elsewhere: Option<String>) -> Nas {
     let (ears, scissors) = (heard.clone(), cuts.clone());
     tokio::spawn(async move {
         while let Ok((stream, _)) = door.accept().await {
-            let (handler, ears, elsewhere, scissors) =
-                (handler.clone(), ears.clone(), elsewhere.clone(), scissors.clone());
+            let (handler, ears, elsewhere, scissors, tls) =
+                (handler.clone(), ears.clone(), elsewhere.clone(), scissors.clone(), tls.clone());
             let answer = service_fn(move |ask: Request<Incoming>| {
                 let (handler, ears, elsewhere) = (handler.clone(), ears.clone(), elsewhere.clone());
                 async move {
@@ -69,6 +89,12 @@ async fn nas(elsewhere: Option<String>) -> Nas {
             });
             let cut = scissors.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1)).is_ok();
             tokio::spawn(async move {
+                if let Some(tls) = tls {
+                    if let Ok(stream) = tls.accept(stream).await {
+                        let _ = http1::Builder::new().serve_connection(TokioIo::new(stream), answer).await;
+                    }
+                    return;
+                }
                 let work = http1::Builder::new().serve_connection(TokioIo::new(stream), answer);
                 if cut {
                     let _ = tokio::time::timeout(Duration::from_millis(40), work).await;
@@ -78,13 +104,7 @@ async fn nas(elsewhere: Option<String>) -> Nas {
             });
         }
     });
-    let to = Address {
-        kind: Protocol::OpenDav,
-        host: "127.0.0.1".into(),
-        port,
-        user: "me".into(),
-        start: "/dav/home/".into(),
-    };
+    let to = Address { kind, host: "127.0.0.1".into(), port, user: "me".into(), start: "/dav/home/".into() };
     Nas { dir, to, heard, cuts }
 }
 
@@ -269,4 +289,25 @@ async fn z27_in_the_open_nothing_is_said_again_after_a_break() {
     };
     assert!(std::fs::read(&done.path).unwrap() == different(2_000_000));
     engine.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn z27_a_certificate_nobody_vouches_for() {
+    let (tls, print) = own_certificate();
+    let on = nas_with(None, Some(tls)).await;
+    let ask = |known: Option<String>| {
+        let to = on.to.clone();
+        async move { shelf::connect(&to, known.as_deref(), &password("right")).await }
+    };
+    let Problem::NewKey { key, fingerprint } = ask(None).await.unwrap_err() else { panic!("not asked") };
+    assert_eq!((key.as_str(), fingerprint.as_str()), (print.as_str(), print.as_str()));
+    let other = own_certificate().1;
+    let changed = ask(Some(other.clone())).await.unwrap_err();
+    assert_eq!(changed, Problem::KeyChanged { before: other, key: print.clone(), fingerprint: print });
+    assert!(on.heard.lock().unwrap().is_empty(), "nothing is said before a person has");
+    // What a person has said yes to is good, also for a name that isn't in it.
+    let open = ask(Some(key.clone())).await.unwrap();
+    let shelf = Shelf::default();
+    shelf.put(on.to.clone(), Some(key), password("right"), open);
+    assert_eq!(shelf.look(on.to.clone(), None).await.unwrap().1.len(), 2);
 }

@@ -16,6 +16,9 @@ keyring.workspace = true
 serde.workspace = true
 reqwest.workspace = true
 quick-xml.workspace = true
+rustls.workspace = true
+rustls-platform-verifier.workspace = true
+sha2.workspace = true
 futures-util.workspace = true
 httpdate.workspace = true
 russh.workspace = true
@@ -28,6 +31,8 @@ tokio.workspace = true
 dav-server = { version = "0.12", default-features = false, features = ["localfs"] }
 hyper = { version = "1", features = ["server", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12"] }
 
 [lints]
 workspace = true

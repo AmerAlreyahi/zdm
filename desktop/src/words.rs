@@ -589,6 +589,10 @@ pub const NOT_FORGOTTEN: &str = "The password store didn’t answer. A password 
 pub const SERVERS_LOST: &str =
     "The list of servers can’t be read. The old file was put aside, and the list begins empty.";
 pub const TRUST: &str = "Is this the right server?";
+pub const CERT_NEW: &str = "Is this your own server?";
+pub const CERT_WHERE: &str = "Your NAS shows the SHA-256 fingerprint of its certificate in its settings. ZDM remembers it, and warns you if it ever changes. Nothing was sent.";
+pub const CERT_YES: &str = "It is mine, and it matches";
+pub const CERT_CHANGED: &str = "This server’s certificate has changed";
 pub const TRUST_WHERE: &str = "Whoever runs the server can tell you its fingerprint. ZDM remembers it, and warns you if it ever changes.";
 pub const IT_MATCHES: &str = "It matches, connect";
 pub const KEY_CHANGED: &str = "This server’s key has changed";
@@ -610,6 +614,12 @@ pub fn connected_as(user: &str, host: &str) -> String {
 
 pub fn sign_in_to(name: &str) -> String {
     format!("Sign in to {name}")
+}
+
+pub fn cert_sub(host: &str) -> String {
+    format!(
+        "Nobody vouches for the certificate of {host}. That is usual for a NAS at home. On the internet it is a sign that somebody stands between you and it."
+    )
 }
 
 pub fn trust_sub(host: &str) -> String {

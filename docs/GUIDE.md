@@ -32,6 +32,9 @@ ZDM opens servers you can reach over SSH, such as a NAS, a web server or a Linux
 that when you add one, and write the whole address they show in their settings, such as `https://nas.example.org/dav`. Files, downloads and uploads
 work the same there; a terminal, status and Docker need SSH.
 
+Many a NAS has made its certificate itself. Then ZDM shows the fingerprint and asks once whether it is yours. For a server on the internet the
+answer should be no: there it means that somebody may stand between you and it.
+
 1. Press **Servers**, then **Add a server**. Write its address and your user name.
 2. Choose how you sign in: a password, a key file, or the SSH agent of your computer.
 3. The first time, ZDM shows the fingerprint of the server. Compare it with the one from whoever runs the server, then press **It matches,
