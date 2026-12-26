@@ -3,7 +3,8 @@
 const KEY = "zdm-page-key";
 // On the server itself the key goes with the tab: another program could take this port once the server has ended.
 // Elsewhere https and another sign-in stand before the page, and the browser remembers it.
-const store = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname) ? sessionStorage : localStorage;
+const HERE = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+const store = HERE ? sessionStorage : localStorage;
 // The key stands behind the # of the address, which no browser sends anywhere. It leaves the address at once.
 if (location.hash.length > 20) {
   store.setItem(KEY, location.hash.slice(1));
@@ -201,12 +202,16 @@ const addPerson = () => {
     h(".ft", {}, button("Cancel", () => box.close()), button("Make the invitation", add, { kind: "pri" })));
 };
 
+// Opened on the server itself or through a tunnel, the page can't tell how others reach the server.
+const lost = () => HERE && !state.address && h("p.sm.warn", {}, "This address only works on the server itself. First write in the settings how people reach it.");
+
 const invite = async (person) => {
   const done = await order({ what: "invite", person: person.id });
   if (!done) return;
   const gets = state.folders.filter((f) => !person.owner && rightOf(person, f)).map((f) => `${f.name} ${rightOf(person, f) === "read" ? "to read" : "to read and write"}`);
   const box = dialog(`Send this to ${person.name}`, person.owner ? "The owner sees everything." : gets.length ? `${person.name} gets ${and(gets)}.` : `${person.name} sees nothing yet.`,
     h(".col.gap6", {}, h("span.sm.f2", {}, "For ZDM: paste it in Servers, Add a server"), h(".code", {}, h("span.words", {}, done.code), copy(done.code)), h("span.xs.f3", {}, "Works once, for 7 days. Send it so that nobody else reads it.")),
+    lost(),
     h(".ft", {}, button("Done", () => box.close(), { kind: "pri" })));
 };
 
@@ -216,6 +221,7 @@ const givePassword = async (person) => {
   const row = (label, words) => h(".li", {}, h(".x", {}, h("p", {}, label)), h("span.mono.sm.words", {}, words), copy(words));
   const box = dialog(`For ${person.name}’s FileZilla`, "The password is shown only now.",
     h(".box", {}, row("Host", `sftp://${state.address || location.hostname}`), row("Port", String(state.sftpPort)), row("User", person.login), row("Password", done.password)),
+    lost(),
     !state.passwords && h("p.sm.warn", {}, "FileZilla can’t connect yet: switch it on in the settings."),
     h(".ft", {}, button("Done", () => box.close(), { kind: "pri" })));
 };
