@@ -2,7 +2,7 @@
 use std::io::SeekFrom;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use russh_sftp::client::error::Error as SftpError;
 use russh_sftp::client::fs::Metadata;
@@ -17,6 +17,8 @@ const PIECE: usize = 256 * 1024;
 const AGAIN: u64 = 2 << 20;
 /// Tries in a row without getting further.
 const TRIES: u32 = 6;
+/// How long a folder that is being emptied may go unchecked. Before every file would take twice as long.
+const ASK_AGAIN: Duration = Duration::from_millis(250);
 /// Folders inside of folders inside of folders.
 const DEEPEST: usize = 64;
 
@@ -270,13 +272,18 @@ impl Sftp {
                 return Err(Problem::Other("There are too many folders inside of each other.".into()));
             }
             // Somebody may have put a link in its place since it was seen: it would lead to files that are not meant.
-            // Asked before and after looking into it. SFTP can't check and delete in one step: whoever may write in this
-            // very folder could still swap it in the moment between the last question and a file.
+            // Asked before and after looking into it, and again and again while it is emptied. SFTP can't check and delete
+            // in one step: whoever may write around this very folder could still swap it between two questions.
             self.is_real(&folder).await?;
             let entries = self.list(&folder).await?;
             self.is_real(&folder).await?;
             left.push((folder.clone(), true, deep));
+            let mut asked = Instant::now();
             for entry in entries {
+                if asked.elapsed() >= ASK_AGAIN {
+                    self.is_real(&folder).await?;
+                    asked = Instant::now();
+                }
                 let inside = format!("{folder}/{}", entry.name);
                 if entry.kind == crate::Kind::Folder {
                     left.push((inside, false, deep + 1));
