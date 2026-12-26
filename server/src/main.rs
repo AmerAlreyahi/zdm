@@ -39,7 +39,8 @@ ZDM Server: folders for several people, on a server of one's own.
   ZDM_PAGE              where its page is (127.0.0.1:7420)
   ZDM_DOOR              where ZDM connects (0.0.0.0:7422)
   ZDM_SFTP              where FileZilla connects, once it is switched on (0.0.0.0:7423)
-  ZDM_BEHIND_SIGN_IN=1  another sign-in stands before the page, as in ZerOS";
+  ZDM_BEHIND_SIGN_IN=1  the page may be elsewhere than on this computer, because something with https and a
+                        sign-in stands before it, as in ZerOS. Its key is still needed, once in each browser";
 
     fn at(name: &str, usual: &str) -> io::Result<SocketAddr> {
         let words = std::env::var(name).unwrap_or_else(|_| usual.into());
@@ -56,12 +57,16 @@ ZDM Server: folders for several people, on a server of one's own.
                 println!("zdm-server {}", env!("CARGO_PKG_VERSION"));
                 return Ok(());
             }
-            Some("page") if behind => {
-                println!("http://{page}/");
-                return Ok(());
-            }
             Some("page") => {
-                println!("http://{page}/#{}", web::page_key(&own)?);
+                let key = web::page_key(&own)?;
+                println!(
+                    "{}",
+                    if behind {
+                        format!("The key of the page: {key}")
+                    } else {
+                        format!("http://{page}/#{key}")
+                    }
+                );
                 return Ok(());
             }
             Some(_) => {
@@ -76,10 +81,7 @@ ZDM Server: folders for several people, on a server of one's own.
             ));
         }
         let house = House::open(&own)?;
-        tokio::runtime::Builder::new_multi_thread()
-            .enable_all()
-            .build()?
-            .block_on(run(house, own, page, behind))
+        tokio::runtime::Builder::new_multi_thread().enable_all().build()?.block_on(run(house, own, page))
     }
 
     /// Lets people in with a password for as long as the owner wants that.
@@ -101,13 +103,12 @@ ZDM Server: folders for several people, on a server of one's own.
         }
     }
 
-    async fn run(house: Arc<House>, own: PathBuf, page: SocketAddr, behind: bool) -> io::Result<()> {
+    async fn run(house: Arc<House>, own: PathBuf, page: SocketAddr) -> io::Result<()> {
         let key = sftp::key(&own)?;
         let (door, with_password) = (at("ZDM_DOOR", "0.0.0.0:7422")?, at("ZDM_SFTP", "0.0.0.0:7423")?);
-        let page_key = if behind { None } else { Some(web::page_key(&own)?) };
         let shown = web::Page {
             house: house.clone(),
-            key: page_key,
+            key: web::page_key(&own)?,
             port: door.port(),
             sftp_port: with_password.port(),
             fingerprint: sftp::fingerprint(&key),

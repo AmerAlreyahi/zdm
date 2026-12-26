@@ -1,5 +1,5 @@
-//! The page of the server, for its owner. It is only ever reached through a sign-in: that of ZerOS, or the key that stands
-//! in the address the program shows when it starts.
+//! The page of the server, for its owner. It always needs its key, which the program shows on the server itself. A sign-in
+//! before the page, such as that of ZerOS, comes on top: whether a question really came through it can't be seen here.
 use std::net::{IpAddr, Ipv4Addr};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -26,8 +26,7 @@ const KEY: &str = "x-zdm-key";
 /// What the page has to know about how the server runs.
 pub struct Page {
     pub house: Arc<House>,
-    /// None where another sign-in stands before the page.
-    pub key: Option<String>,
+    pub key: String,
     pub port: u16,
     pub sftp_port: u16,
     pub fingerprint: String,
@@ -103,13 +102,11 @@ fn same(a: &str, b: &str) -> bool {
 /// Another page in the same browser can't send this header, so it can't order anything here either.
 async fn only_with_key(State(page): State<Arc<Page>>, request: Request, next: Next) -> Response {
     let said = request.headers().get(KEY).and_then(|v| v.to_str().ok());
-    let good = match (&page.key, said) {
-        (Some(key), Some(said)) => same(key, said),
-        // The sign-in before the page has asked already.
-        (None, Some(_)) => true,
-        (_, None) => false,
-    };
-    if good { next.run(request).await } else { StatusCode::UNAUTHORIZED.into_response() }
+    if said.is_some_and(|said| same(&page.key, said)) {
+        next.run(request).await
+    } else {
+        StatusCode::UNAUTHORIZED.into_response()
+    }
 }
 
 async fn aside<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Result<T, StatusCode> {
@@ -148,7 +145,7 @@ fn everything(page: &Page) -> Value {
     json!({
         "name": book.name, "address": book.address, "folders": folders, "people": people, "here": house.here(),
         "passwords": book.passwords, "port": page.port, "sftpPort": page.sftp_port,
-        "fingerprint": page.fingerprint, "version": env!("CARGO_PKG_VERSION"), "behind": page.key.is_none(),
+        "fingerprint": page.fingerprint, "version": env!("CARGO_PKG_VERSION"),
     })
 }
 
@@ -293,14 +290,14 @@ mod tests {
         }
     }
 
-    async fn place(name: &str, key: Option<&str>) -> (Place, Arc<House>, u16) {
+    async fn place(name: &str) -> (Place, Arc<House>, u16) {
         let dir = std::env::temp_dir().join(format!("zdm-page-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("films")).unwrap();
         let house = House::open(&dir.join("own")).unwrap();
         let page = Page {
             house: house.clone(),
-            key: key.map(Into::into),
+            key: "right".into(),
             port: 7422,
             sftp_port: 7423,
             fingerprint: "SHA256:abc".into(),
@@ -330,7 +327,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn z33_only_with_the_key() {
-        let (_on, house, port) = place("key", Some("right")).await;
+        let (_on, house, port) = place("key").await;
         let add = json!({ "what": "add-person", "name": "Evil", "login": "evil", "rights": [] }).to_string();
         for key in ["", "x-zdm-key: wrong\r\n", "x-zdm-key: righ\r\n", "Cookie: x-zdm-key=right\r\n"] {
             for path in ["GET /api/all", "GET /api/log", "POST /api/do"] {
@@ -341,15 +338,11 @@ mod tests {
         assert!(house.book().people.is_empty());
         let (code, page) = ask(port, "GET / HTTP/1.1\r\nHost: x", "").await;
         assert!(code == 200 && page.contains("frame-ancestors 'none'") && page.contains("no-store"));
-        // Behind another sign-in the header is still needed: a page from elsewhere can't send it.
-        let (_on, _, port) = place("behind", None).await;
-        assert_eq!(ask(port, "GET /api/all HTTP/1.1\r\nHost: x", "").await.0, 401);
-        assert_eq!(ask(port, "GET /api/all HTTP/1.1\r\nHost: x\r\nx-zdm-key: page", "").await.0, 200);
     }
 
     #[tokio::test(flavor = "multi_thread")]
     async fn z33_what_the_owner_does() {
-        let (on, house, port) = place("owner", Some("right")).await;
+        let (on, house, port) = place("owner").await;
         let good = async |body: Value| {
             let (code, answer) = order(port, body.clone()).await;
             assert_eq!(code, 200, "{body} {answer}");

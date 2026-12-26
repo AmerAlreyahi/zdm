@@ -3,10 +3,10 @@
 const KEY = "zdm-page-key";
 // The key stands behind the # of the address, which no browser sends anywhere. It leaves the address at once.
 if (location.hash.length > 20) {
-  sessionStorage.setItem(KEY, location.hash.slice(1));
+  localStorage.setItem(KEY, location.hash.slice(1));
   history.replaceState(null, "", "/");
 }
-const key = () => sessionStorage.getItem(KEY) ?? "page";
+const key = () => localStorage.getItem(KEY) ?? "";
 
 const ICONS = {
   home: "M4 11l8-7 8 7v9h-5v-6H9v6H4z",
@@ -333,7 +333,17 @@ const first = () => {
 };
 
 const locked = () => {
-  put(h(".ov", {}, h(".dlg", {}, h("h1.h2", {}, "This page is locked"), h("p.f2", {}, "On the server, run this, and open the address it shows:"), h(".code", {}, h("span", {}, "sudo zdm-server page"), copy("sudo zdm-server page")))));
+  const words = "sudo zdm-server page";
+  const input = h("input", { type: "password", autocomplete: "off", spellcheck: "false" });
+  const open = (e) => {
+    e.preventDefault();
+    // Also when somebody pastes the whole address.
+    localStorage.setItem(KEY, input.value.trim().split("#").at(-1).split(" ").at(-1));
+    show();
+  };
+  const wrong = key() && h("p.sm.warn", { role: "alert" }, "The key isn’t right.");
+  put(h(".ov", {}, h("form.dlg", { onsubmit: open }, h("h1.h2", {}, "This page is locked"), h("p.f2", {}, "On the server, run this. It shows the key:"), h(".code", {}, h("span", {}, words), copy(words)), field("Key", input, "This browser remembers it."), wrong, h(".ft", {}, h("button.btn.pri", {}, "Open")))));
+  input.focus();
 };
 
 const theme = matchMedia("(prefers-color-scheme: light)");
