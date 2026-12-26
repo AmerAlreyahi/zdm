@@ -38,6 +38,9 @@ impl Site {
 
 /// `1 0 3 var 3 www` is /var/www: the system, a beginning, then each folder after its length.
 fn folder(words: &str) -> Option<String> {
+    if words == "1 0" {
+        return Some("/".into());
+    }
     let rest = words.strip_prefix("1 0 ").or_else(|| words.strip_prefix("0 0 "))?;
     let (mut path, mut rest) = (String::new(), rest);
     while !rest.is_empty() {
@@ -157,6 +160,7 @@ mod tests {
     #[test]
     fn z26_folders_of_filezilla() {
         assert_eq!(folder("1 0 4 home 2 me").as_deref(), Some("/home/me"));
+        assert_eq!(folder("1 0").as_deref(), Some("/"));
         assert_eq!(folder("1 0 4 a  b").as_deref(), Some("/a  b"));
         for bad in ["", "1 0 9 home", "1 0 2 ..", "1 0 x home", "1 0 3 a/b", "8 0 2 C:"] {
             assert_eq!(folder(bad), None, "{bad}");
