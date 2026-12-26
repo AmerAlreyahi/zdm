@@ -4,8 +4,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
+use zdm_core::{Engine, New, State, Visit};
 use zdm_protocol::door::Hidden;
-use zdm_servers::{Address, Kind, Problem, Sftp, SignIn};
+use zdm_servers::{Address, Kind, Problem, Sftp, Shelf, SignIn, shelf};
 
 const SSHD: &str = "/usr/sbin/sshd";
 
@@ -56,22 +57,42 @@ async fn start(name: &str) -> Option<Running> {
          Subsystem sftp internal-sftp\n"
     );
     std::fs::write(dir.join("config"), config).unwrap();
-    let mut sshd = Command::new(SSHD);
-    sshd.args(["-D", "-e", "-f"]).arg(dir.join("config")).stderr(Stdio::null());
-    let sshd = sshd.spawn().unwrap();
+    let sshd = run(&dir);
     let user = String::from_utf8(Command::new("id").arg("-un").output().unwrap().stdout).unwrap();
     let to = Address { host: "localhost".into(), port, user: user.trim().into() };
     let running = Running { sshd, dir, to };
-    for _ in 0..100 {
-        if tokio::net::TcpStream::connect(("127.0.0.1", port)).await.is_ok() {
-            return Some(running);
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    panic!("sshd did not start");
+    running.answers().await;
+    Some(running)
+}
+
+fn run(dir: &Path) -> Child {
+    let mut sshd = Command::new(SSHD);
+    sshd.args(["-D", "-e", "-f"]).arg(dir.join("config")).stderr(Stdio::null()).spawn().unwrap()
 }
 
 impl Running {
+    async fn answers(&self) {
+        for _ in 0..100 {
+            if tokio::net::TcpStream::connect(("127.0.0.1", self.to.port)).await.is_ok() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("sshd did not start");
+    }
+
+    /// The server with everything it runs goes away for a moment and comes back.
+    async fn falls_over(&mut self) {
+        // Each connection is a process of its own; they are found by the folder of this test in their parent.
+        let children = Command::new("pkill").args(["-KILL", "-P", &self.sshd.id().to_string()]).status();
+        assert!(children.unwrap().success(), "nobody was connected");
+        let _ = self.sshd.kill();
+        let _ = self.sshd.wait();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        self.sshd = run(&self.dir);
+        self.answers().await;
+    }
+
     fn key(&self, name: &str, words: Option<&str>) -> SignIn {
         let file = self.dir.join(name).display().to_string();
         SignIn::Key { file, words: words.map(|w| Hidden(w.into())) }
@@ -82,7 +103,7 @@ impl Running {
     }
 
     async fn problem(&self, with: &SignIn) -> Problem {
-        Sftp::connect(&self.to, Some(&self.host("host_ed25519")), with).await.err().expect("signed in")
+        Sftp::connect(&self.to, Some(&self.host("host_ed25519")), with).await.expect_err("signed in")
     }
 }
 
@@ -130,4 +151,53 @@ async fn z22_agent() {
     add("stranger");
     add("mine_rsa");
     Sftp::connect(&on.to, Some(&on.host("host_rsa")), &SignIn::Agent).await.unwrap().close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn z23_a_download_survives_a_server_that_falls_over() {
+    let Some(mut on) = start("fall").await else { return };
+    // Different everywhere, so that a piece in the wrong place shows.
+    let file: Vec<u8> =
+        (0u32..12_000_000).flat_map(|i| i.wrapping_mul(2_654_435_761).to_le_bytes()).collect();
+    std::fs::write(on.dir.join("files/big ü.bin"), &file).unwrap();
+    let (shelf, key, with) = (Shelf::default(), on.host("host_ed25519"), on.key("mine", None));
+    let open = Sftp::connect(&on.to, Some(&key), &with).await.unwrap();
+    shelf.put(on.to.clone(), key, with, std::sync::Arc::new(open));
+
+    let engine = Engine::open(&on.dir.join("engine"), std::sync::Arc::new(shelf.clone())).unwrap();
+    // Slow enough to be in the middle when the server goes.
+    let settings = zdm_core::Settings { down_limit: 24_000_000, ..engine.settings() };
+    engine.set_settings(settings);
+    let new = New {
+        url: shelf::link(&on.to, &on.dir.join("files/big ü.bin").display().to_string()),
+        name: String::new(),
+        folder: on.dir.join("here").display().to_string(),
+        connections: 8,
+        start_at: None,
+        queue: None,
+        sha256: None,
+        visit: Visit::default(),
+    };
+    let id = engine.add(new).await.unwrap();
+    let mut fell = false;
+    let done = loop {
+        let d = engine.list().into_iter().find(|d| d.id == id).unwrap();
+        if matches!(d.state, State::Done | State::NeedsYou) {
+            break d;
+        }
+        if d.done > 10_000_000 && !fell {
+            fell = true;
+            on.falls_over().await;
+            engine.set_settings(zdm_core::Settings { down_limit: 0, ..engine.settings() });
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
+    assert!(fell && done.state == State::Done, "{:?}", done.problem);
+    assert!(done.name == "big ü.bin" && done.parts.len() >= 8, "{} {}", done.name, done.parts.len());
+    assert!(std::fs::read(&done.path).unwrap() == file, "the file differs");
+    // Looking works again as well, until somebody disconnects.
+    assert!(shelf.clone().look(on.to.clone(), None).await.is_ok());
+    shelf.clone().take(on.to.clone()).await;
+    assert!(matches!(shelf.look(on.to.clone(), None).await, Err(Problem::Unreachable(_))));
+    engine.close().await;
 }

@@ -11,7 +11,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let folder = std::path::absolute(folder)?;
     // Its own list, so it doesn't pick up or change the app's.
-    let engine = Engine::open(&folder.join(".zdm-get"))?;
+    let engine = Engine::open_with(&folder.join(".zdm-get"), zdm_core::Tuning::default())?;
     let new = New {
         url,
         name: String::new(),

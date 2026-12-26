@@ -765,3 +765,228 @@ fn a_rule_counts_for_all_ways_to_add() {
     s.click(words::DELETE_RULE);
     assert!(s.sample.settings().rules.is_empty() && s.app.dialog.is_none());
 }
+
+/// A window that has one server, reached without a network.
+fn with_a_server() -> (Stage, std::sync::Arc<crate::sample::Server>) {
+    let server = std::sync::Arc::new(crate::sample::Server {
+        key: std::sync::Mutex::new("first".into()),
+        password: "right".into(),
+        ..Default::default()
+    });
+    let mut s = stage();
+    s.app.servers.reach = crate::servers::Reach::Sample(server.clone());
+    s.click(words::SERVERS);
+    s.click(words::ADD_SERVER);
+    s.click("files.example.org");
+    s.write("nas.example");
+    let say = |change| Message::Dialog(s.app.dialog_number, Ask::Server(change));
+    let (user, password) = (
+        say(crate::server_dialogs::Change::User("me".into())),
+        say(crate::server_dialogs::Change::Password(zdm_protocol::door::Hidden("right".into()))),
+    );
+    s.tell(user);
+    s.tell(password);
+    s.click(words::CONNECT);
+    (s, server)
+}
+
+#[test]
+fn z22_a_new_server_is_checked_then_opened() {
+    let (mut s, server) = with_a_server();
+    assert!(s.find("SHA256:first").is_some(), "the fingerprint");
+    assert!(server.heard.lock().unwrap().is_empty(), "nothing said before the check");
+    s.click(words::IT_MATCHES);
+    assert!(s.app.dialog.is_none() && s.app.servers.is_open(1));
+    assert_eq!(*server.heard.lock().unwrap(), ["right"]);
+    assert_eq!(server.kept.lock().unwrap().keys().collect::<Vec<_>>(), ["me@nas.example:22"]);
+    // Double click opens a folder, the button goes back, and a closed one leaves everything as it was.
+    assert!(s.find("index.html").is_some());
+    s.click("assets");
+    s.down();
+    s.up();
+    assert_eq!(s.app.servers.live[&1].folder, "/var/www/studio-site/assets");
+    assert!(s.find(words::EMPTY_FOLDER).is_some());
+    s.click("studio-site");
+    s.click("logs");
+    s.down();
+    s.up();
+    let live = &s.app.servers.live[&1];
+    assert!(live.folder.ends_with("studio-site") && live.trouble.is_some() && !live.entries.is_empty());
+    // The sign-in is known now: nobody is asked again.
+    s.click(words::DISCONNECT);
+    assert!(!s.app.servers.is_open(1));
+    s.click(words::CONNECT);
+    assert!(s.app.servers.is_open(1) && s.app.dialog.is_none());
+}
+
+#[test]
+fn z22_a_changed_key_and_a_changed_password() {
+    let (mut s, server) = with_a_server();
+    s.click(words::IT_MATCHES);
+    s.click(words::DISCONNECT);
+    server.heard.lock().unwrap().clear();
+    *server.key.lock().unwrap() = "second".into();
+    s.click(words::CONNECT);
+    assert!(s.find("SHA256:first").is_some() && s.find("SHA256:second").is_some());
+    s.click(words::DONT_CONNECT);
+    assert!(!s.app.servers.is_open(1) && server.heard.lock().unwrap().is_empty());
+    assert_eq!(s.app.servers.all[0].key.as_deref(), Some("first"), "not believed");
+
+    // The old key again, and a password that is no longer right.
+    *server.key.lock().unwrap() = "first".into();
+    s.app.servers.all[0].user = "you".into();
+    s.click(words::TRY_AGAIN);
+    assert!(s.find(&words::sign_in_to("nas.example")).is_some(), "asked for the one of another user");
+    s.write("wrong");
+    s.key(Named::Enter);
+    assert!(s.find(words::NOT_ACCEPTED).is_some());
+    s.write("right");
+    s.key(Named::Enter);
+    assert!(s.app.servers.is_open(1));
+
+    // Another address is another server: neither the key nor the password goes there.
+    server.heard.lock().unwrap().clear();
+    s.click(words::EDIT);
+    let host = crate::server_dialogs::Change::Host("other.example".into());
+    s.tell(Message::Dialog(s.app.dialog_number, Ask::Server(host)));
+    s.click(words::CONNECT);
+    assert!(s.app.servers.all[0].key.is_none() && server.heard.lock().unwrap().is_empty());
+}
+
+#[test]
+fn z22_removing_a_server_forgets_its_password() {
+    let (mut s, server) = with_a_server();
+    s.click(words::IT_MATCHES);
+    s.click(words::EDIT);
+    s.click(words::REMOVE_SERVER);
+    s.click(words::REMOVE_SERVER);
+    assert!(s.app.servers.all.is_empty() && server.kept.lock().unwrap().is_empty());
+    assert!(s.find(words::NO_SERVERS).is_some());
+}
+
+#[test]
+fn z22_what_is_forgotten_is_gone_from_the_store() {
+    use crate::server_dialogs::Change;
+    let (mut s, server) = with_a_server();
+    s.click(words::IT_MATCHES);
+    let kept = || server.kept.lock().unwrap().keys().cloned().collect::<Vec<_>>();
+    assert_eq!(kept(), ["me@nas.example:22"]);
+    let edit = |s: &mut Stage, change| {
+        s.click(words::EDIT);
+        s.tell(Message::Dialog(s.app.dialog_number, Ask::Server(change)));
+        s.click(words::CONNECT);
+    };
+    // "Remember it" off: it still works now, but nothing stays. The next look shows it as it was left.
+    edit(&mut s, Change::Remember(false));
+    assert!(s.app.servers.is_open(1) && kept().is_empty(), "{:?}", kept());
+    edit(&mut s, Change::Name("NAS".into()));
+    assert!(s.app.servers.is_open(1) && kept().is_empty(), "an edit of the name brought it back");
+    edit(&mut s, Change::Remember(true));
+    assert_eq!(kept(), ["me@nas.example:22"]);
+    // A slow store that is done only after the person has changed their mind.
+    edit(&mut s, Change::Remember(false));
+    let (name, late) = ("me@nas.example:22".to_string(), zdm_protocol::door::Hidden("right".into()));
+    server.kept.lock().unwrap().insert(name.clone(), late);
+    s.tell(Message::Servers(crate::servers::Message::Kept(name, true)));
+    assert!(kept().is_empty(), "it came back");
+    edit(&mut s, Change::Remember(true));
+    assert_eq!(kept(), ["me@nas.example:22"]);
+    // Another address leaves nothing of the old one behind.
+    edit(&mut s, Change::Host("other.example".into()));
+    assert!(kept().is_empty(), "{:?}", kept());
+}
+
+#[test]
+fn z22_a_late_answer_never_reaches_another_server() {
+    use crate::server_dialogs::Change;
+    use crate::servers::{Message as About, Reach};
+    let mut s = stage();
+    let server = crate::sample::Server { key: std::sync::Mutex::new("old".into()), ..Default::default() };
+    s.app.servers.reach = Reach::Sample(std::sync::Arc::new(server));
+    let add = |s: &mut Stage, host: &str| {
+        s.tell(Message::Servers(About::Ask(None)));
+        let typed = zdm_protocol::door::Hidden("secret".into());
+        for change in [Change::Host(host.into()), Change::User("me".into()), Change::Password(typed)] {
+            s.tell(Message::Dialog(s.app.dialog_number, Ask::Server(change)));
+        }
+        s.begin(Message::Dialog(s.app.dialog_number, Ask::Send))
+    };
+    // The answer of the first is still on the way when it is removed and another one takes its number.
+    let late = add(&mut s, "old.example");
+    s.tell(Message::Servers(About::Ask(Some(1))));
+    s.click(words::REMOVE_SERVER);
+    s.click(words::REMOVE_SERVER);
+    let _waits = add(&mut s, "new.example");
+    assert_eq!(s.app.servers.all[0].id, 1, "the same number");
+    s.run(late);
+    assert!(s.app.dialog.is_none(), "the key of the old server is offered for the new one");
+}
+
+#[test]
+fn z23_files_and_folders_of_a_server_are_downloaded() {
+    let (mut s, _) = with_a_server();
+    s.click(words::IT_MATCHES);
+    let before = s.app.list.len();
+    s.click("index.html");
+    s.hold(Modifiers::COMMAND);
+    s.click("content");
+    s.hold(Modifiers::empty());
+    s.click("Download 2");
+    let new: Vec<_> =
+        s.app.list[before..].iter().map(|d| (d.url.as_str(), d.path.replace('\\', "/"))).collect();
+    let on = "sftp://me@nas.example:22/var/www/studio-site";
+    let urls: Vec<_> = new.iter().map(|(url, _)| url.strip_prefix(on).unwrap()).collect();
+    assert_eq!(urls, ["/index.html", "/content/about.md", "/content/..%5Cnews/first%20post.md"]);
+    // A folder stays together, and its names can't lead out of it on any system.
+    let paths: Vec<_> = new.iter().map(|(_, path)| path.rsplit_once("Downloads/").unwrap().1).collect();
+    assert_eq!(paths, ["Documents/index.html", "content/about.md", "content/_news/first post.md"]);
+    assert_eq!(s.app.notice.as_deref(), Some("3 downloads added. One folder can’t be read."));
+
+    // Right-click has the same, and an empty folder is said to be empty.
+    s.right_click("assets");
+    s.click(words::DOWNLOAD);
+    assert_eq!(s.app.notice.as_deref(), Some("There are no files in there."));
+}
+
+#[test]
+fn z23_a_page_can_not_reach_for_files_on_a_server() {
+    use zdm_protocol::door::{Answer, Ask, Link};
+    let (mut s, _) = with_a_server();
+    s.click(words::IT_MATCHES);
+    let before = s.app.list.len();
+    let url = || "sftp://me@nas.example:22/etc/shadow".to_string();
+    let one = Ask::Add {
+        url: url(),
+        name: None,
+        referrer: None,
+        cookies: None,
+        user_agent: None,
+        folder: None,
+        queue: None,
+    };
+    for ask in [one, Ask::AddMany { links: vec![Link { url: url(), name: None }], page: None }] {
+        let (reply, mut said) = crate::door::Reply::new();
+        s.tell(Message::Asked(ask, reply));
+        assert!(matches!(said.try_recv().unwrap(), Answer::No { .. } | Answer::Count { count: 0 }));
+    }
+    s.tell(Message::Pasted(Some(url())));
+    assert!(s.app.dialog.is_none() && s.app.list.len() == before);
+}
+
+#[test]
+fn z23_what_waited_for_a_server_goes_on_when_it_opens() {
+    let (mut s, _) = with_a_server();
+    let stuck = |id: u64, url: &str| (Id(id), url.to_string());
+    let (mine, other) = (stuck(1, "sftp://me@nas.example:22/a.iso"), stuck(2, "sftp://me@other:22/b.iso"));
+    for (id, url) in [&mine, &other] {
+        s.sample.edit(*id, |d| {
+            let why = Some(zdm_protocol::Problem::SignIn);
+            (d.url, d.state, d.problem) = (url.clone(), State::NeedsYou, why);
+        });
+    }
+    s.tell(Message::Tick);
+    assert_eq!(s.get(1).state, State::NeedsYou);
+    s.click(words::IT_MATCHES);
+    assert_ne!(s.get(1).state, State::NeedsYou);
+    assert_eq!(s.get(2).state, State::NeedsYou, "on another server");
+}

@@ -74,9 +74,10 @@ pub fn link(words: &str) -> Option<Url> {
     web.then_some(url)
 }
 
-/// The site a link really goes to. Letters that only look like others are written out (xn--…).
+/// The site or server a link really goes to. Letters that only look like others are written out (xn--…).
 pub fn host(url: &str) -> String {
-    link(url).and_then(|url| url.host_str().map(str::to_string)).unwrap_or_default()
+    let server = || Url::parse(url).ok().filter(|u| u.scheme() == "sftp");
+    link(url).or_else(server).and_then(|url| url.host_str().map(str::to_string)).unwrap_or_default()
 }
 
 /// The address of the site of a page, without the page.
@@ -109,6 +110,7 @@ mod tests {
             (r"https://bad.example\@good.example/f", "bad.example"),
             ("https://good.example@bad.example/f", "bad.example"),
             ("HTTPS://EXAMPLE.com/a.iso", "example.com"),
+            ("sftp://me@nas.example:22/a", "nas.example"),
             ("https://ex\u{0430}mple.com/", "xn--exmple-4nf.com"),
         ];
         for (url, site) in sites {
@@ -119,6 +121,7 @@ mod tests {
             "https://",
             "file:///etc/passwd",
             "javascript:alert(1)",
+            "sftp://me@nas.example:22/a",
             "example.com",
             "https://a.b/c d",
             "https://good.example\n.bad.example/",

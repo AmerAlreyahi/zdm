@@ -22,6 +22,9 @@ mod rules;
 mod sample;
 #[cfg(test)]
 mod screens;
+mod server_dialogs;
+mod server_view;
+mod servers;
 #[cfg(test)]
 mod stage;
 mod summary;
@@ -59,7 +62,9 @@ fn hourly() -> Message {
 
 fn boot() -> (App, Task<Message>) {
     // Runs inside of tokio, which the engine needs.
-    let mut app = App::new(engine::open(), prefs::folder().map(|f| f.join("window.json")));
+    let shelf = zdm_servers::Shelf::default();
+    let mut app = App::new(engine::open(shelf.clone()), prefs::folder().map(|f| f.join("window.json")));
+    app.servers.shelf = shelf;
     let alone = app.broken.is_none();
     if alone {
         door::live();

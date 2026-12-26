@@ -5,8 +5,10 @@
 mod keys;
 pub mod secret;
 mod sftp;
+pub mod shelf;
 
 pub use sftp::Sftp;
+pub use shelf::Shelf;
 use zdm_protocol::door::Hidden;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -70,6 +72,8 @@ pub enum Kind {
 /// One line in a folder of a server.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
+    /// As the server has it, for asking the server. Never a path on this computer: `..\x` and `C:\x` are honest names
+    /// on Linux and lead out of a folder on Windows. What is saved here goes through the engine, which cleans its name.
     pub name: String,
     pub kind: Kind,
     pub size: Option<u64>,
@@ -79,7 +83,7 @@ pub struct Entry {
     pub mode: Option<u32>,
 }
 
-/// Whether this can be the name of something inside of a folder, here and on the server.
+/// Whether this can be the name of something inside of a folder on the server.
 fn is_a_name(name: &str) -> bool {
     !matches!(name, "" | "." | "..") && !name.contains(['/', '\0'])
 }

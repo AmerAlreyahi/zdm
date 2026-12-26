@@ -55,6 +55,12 @@ icons! {
     Timer "timer" "M12 8v5l3 2M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16M9 2h6",
     Trash "trash" "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13",
     Warn "warn" "M12 4l9.500 16h-19zM12 10v4M12 17h.01",
+    Server "server" "M4 4h16v7H4zM4 13h16v7H4zM8 7.500h.01M8 16.500h.01",
+    Key "key" "M3 7h18v10H3zM7 11h.01M11 11h.01M15 11h.01M8 14h8",
+    Power "power" "M12 3v9M7 6a8 8 0 1 0 10 0",
+    Lock "lock" "M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3",
+    Up "up" "M6 15l6-6 6 6",
+    User "user" "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8M4 21c0-5 4-7 8-7s8 2 8 7",
     Wifi "wifi" "M3 9c5-5 13-5 18 0M6 13c3-3 9-3 12 0M9 16.500c2-2 4-2 6 0M12 20h.01",
 }
 

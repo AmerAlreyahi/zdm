@@ -319,7 +319,7 @@
     {
      "id": "Z-22",
      "title": "Servers, sign-in and server keys",
-     "status": "todo"
+     "status": "done"
     },
     {
      "id": "Z-23",
@@ -635,6 +635,10 @@
  ],
  "archive": [],
  "changelog": [
+  {
+   "date": "2026-12-26",
+   "change": "Servers over SSH work: sign-in, checked keys, folders and downloads. They come with 0.1.0. Upload and the other kinds follow in 0.3.0."
+  },
   {
    "date": "2026-12-26",
    "change": "Proof done: a terminal in Iced works. Work on servers begins."

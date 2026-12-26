@@ -1,6 +1,7 @@
 //! Files over SSH.
 use std::borrow::Cow;
 use std::future::Future;
+use std::io::SeekFrom;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -9,7 +10,9 @@ use russh::keys::{Algorithm, PublicKey, PublicKeyOrCertificate};
 use russh::{Disconnect, Preferred};
 use russh_sftp::client::SftpSession;
 use russh_sftp::client::error::Error as SftpError;
+use russh_sftp::client::fs::File;
 use russh_sftp::protocol::StatusCode;
+use tokio::io::AsyncSeekExt as _;
 
 use crate::{Address, Entry, Kind, Problem, SignIn, is_a_name, keys};
 
@@ -71,6 +74,12 @@ pub struct Sftp {
     files: SftpSession,
 }
 
+impl std::fmt::Debug for Sftp {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Sftp")
+    }
+}
+
 impl Sftp {
     /// `known` is the key remembered for this server. Without it, or with another one, nothing is sent and the answer
     /// is `NewKey` or `KeyChanged`.
@@ -95,10 +104,12 @@ impl Sftp {
         let host = to.host.trim_start_matches('[').trim_end_matches(']');
         let mut ssh = in_time(client::connect(Arc::new(config), (host, to.port), guard)).await?;
         in_time(keys::sign_in(&mut ssh, &to.user, with)).await?;
+        // Asked for ahead of time, for each part of each file. What is behind the end of a part comes for nothing.
+        let config = russh_sftp::client::Config { max_concurrent_reads: 4, ..Default::default() };
         let files = in_time(async {
             let channel = ssh.channel_open_session().await?;
             channel.request_subsystem(true, "sftp").await?;
-            Ok(SftpSession::new(channel.into_stream()).await?)
+            Ok(SftpSession::new_with_config(channel.into_stream(), config).await?)
         })
         .await?;
         Ok(Self { ssh, files })
@@ -142,7 +153,21 @@ impl Sftp {
         !self.ssh.is_closed()
     }
 
-    pub async fn close(self) {
+    /// Opens a file to be read from `from` on, with its size and when it was changed.
+    pub async fn read(&self, path: &str, from: u64) -> Result<(File, Option<u64>, Option<u32>), Problem> {
+        in_time(async {
+            let mut file = self.files.open(path).await?;
+            let about = file.metadata().await?;
+            if about.is_dir() {
+                return Err(Problem::Other("This is a folder.".into()));
+            }
+            file.seek(SeekFrom::Start(from)).await.map_err(|e| Problem::Unreachable(e.to_string()))?;
+            Ok((file, about.size, about.mtime))
+        })
+        .await
+    }
+
+    pub async fn close(&self) {
         let _ = self.files.close().await;
         let _ = self.ssh.disconnect(Disconnect::ByApplication, "", "").await;
     }

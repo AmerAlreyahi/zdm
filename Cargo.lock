@@ -7557,6 +7557,7 @@ dependencies = [
 name = "zdm-core"
 version = "0.1.0"
 dependencies = [
+ "bytes",
  "chrono",
  "fs4",
  "httpdate",
@@ -7590,6 +7591,7 @@ dependencies = [
  "zdm-core",
  "zdm-door",
  "zdm-protocol",
+ "zdm-servers",
  "zdm-ui-kit",
  "zdm-update",
 ]
@@ -7618,9 +7620,12 @@ version = "0.1.0"
 dependencies = [
  "dirs",
  "keyring",
+ "percent-encoding",
  "russh",
  "russh-sftp",
  "tokio",
+ "url",
+ "zdm-core",
  "zdm-protocol",
 ]
 

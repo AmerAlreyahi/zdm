@@ -10,11 +10,12 @@ use zdm_ui_kit::{FONTS, Press, SANS};
 use zdm_update::{Kind, Release};
 
 use crate::app::{App, Filter, Message, Page, Tab};
-use crate::dialogs::Message as Ask;
+use crate::dialogs::{Dialog, Message as Ask};
 use crate::engine::Engine;
 use crate::kinds::Category;
 use crate::prefs::{Dock, Mode};
 use crate::sample::{self, Sample};
+use crate::servers::{self, Link, Live, Saved, Status, Way};
 use crate::updates::State;
 use crate::{look, many};
 
@@ -153,6 +154,51 @@ fn pictures() {
         tell(&mut broken, Message::Mode(if light { Mode::Light } else { Mode::Dark }));
         draw(&broken, &name("NoEngine"));
         draw(&app(Sample::empty(), at(760.0), light), &name("Empty"));
+
+        let mut on = app(Sample::new(), at(870.0), light);
+        tell(&mut on, Message::Go(Page::Servers));
+        draw(&on, &name("ServersNone"));
+        let saved = |id, name: &str, host: &str, user: &str| Saved {
+            id,
+            name: name.into(),
+            host: host.into(),
+            port: 22,
+            user: user.into(),
+            way: Way::Password,
+            remember: true,
+            key: None,
+        };
+        on.servers.all = vec![
+            saved(1, "Studio server", "files.studio.example", "user"),
+            saved(2, "Home NAS", "nas.home.example", "amer"),
+            saved(3, "Backups", "backup.example", "backups"),
+            saved(4, "Old hosting", "old.example", "web12"),
+        ];
+        let live = |status| Live { status, ..Live::default() };
+        let server = Arc::new(sample::Server::default());
+        let (folder, entries) = server.look(None).unwrap();
+        let mut open = Live { folder, entries, ..live(Status::Open(Link::Sample(server))) };
+        open.chosen.only(Id(5));
+        on.servers.live.insert(1, open);
+        on.servers.live.insert(2, live(Status::Opening));
+        on.servers.live.insert(4, live(Status::Failed(crate::words::NEEDS_PASSWORD.into())));
+        draw(&on, &name("Servers"));
+        tell(&mut on, Message::Go(Page::Server(1)));
+        draw(&on, &name("ServerFiles"));
+        tell(&mut on, Message::Go(Page::Server(4)));
+        draw(&on, &name("ServerFailed"));
+        tell(&mut on, Message::Servers(servers::Message::Ask(None)));
+        draw(&on, &name("ServerAdd"));
+        tell(&mut on, Message::Servers(servers::Message::Ask(Some(1))));
+        draw(&on, &name("ServerEdit"));
+        let print = |c: &str| format!("SHA256:{}", c.repeat(21));
+        let trust = |before| Dialog::Trust { id: 1, key: "k".into(), fingerprint: print("x7"), before };
+        on.open_dialog(trust(None));
+        draw(&on, &name("ServerTrust"));
+        on.open_dialog(trust(Some(print("aB"))));
+        draw(&on, &name("ServerTrustChanged"));
+        on.open_dialog(Dialog::sign_in(4, true, true));
+        draw(&on, &name("ServerSignIn"));
 
         let mut other = app(Sample::new(), at(1500.0), light);
         tell(&mut other, Message::Go(Page::Settings));

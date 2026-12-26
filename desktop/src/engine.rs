@@ -2,6 +2,7 @@
 use std::sync::Arc;
 
 use zdm_protocol::{Download, Id, New, Probe, Settings};
+use zdm_servers::Shelf;
 
 #[cfg(test)]
 use crate::sample::Sample;
@@ -37,9 +38,9 @@ fn off<T>() -> Result<T, String> {
 }
 
 /// Called inside of tokio. The error is in words for a person.
-pub fn open() -> Result<Engine, String> {
+pub fn open(servers: Shelf) -> Result<Engine, String> {
     let dir = prefs::folder().ok_or(words::NO_ENGINE)?;
-    said(zdm_core::Engine::open(&dir)).map(Engine::Real)
+    said(zdm_core::Engine::open(&dir, Arc::new(servers))).map(Engine::Real)
 }
 
 impl Engine {
