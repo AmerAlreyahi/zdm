@@ -224,6 +224,10 @@ impl Dav {
             .user_agent(concat!("ZDM/", env!("CARGO_PKG_VERSION")))
             .connect_timeout(Duration::from_secs(20))
             .read_timeout(Duration::from_secs(60));
+        if to.kind == Protocol::OpenDav {
+            // A proxy of the system would read the password, and lead past the address that is watched.
+            http = http.no_proxy();
+        }
         if let Some(watch) = &watch {
             http = http.resolve(&host, watch.peer);
         }
