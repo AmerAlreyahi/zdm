@@ -308,6 +308,17 @@ impl Share {
         if is_file(&fstat(&file)?) { Ok(File::from(file)) } else { Err(No::Kind) }
     }
 
+    /// Whether the open file still has this name. Once it has its real one, or another took its place, it isn't on its way.
+    pub fn is_still(&self, path: &str, file: &File) -> bool {
+        let same = || -> Result<bool, No> {
+            let (folder, name) = self.parts(path)?;
+            let (there, here) =
+                (statat(self.folder(folder)?, name, AtFlags::SYMLINK_NOFOLLOW)?, fstat(file)?);
+            Ok((there.st_dev, there.st_ino) == (here.st_dev, here.st_ino))
+        };
+        same().unwrap_or(false)
+    }
+
     /// Throws away what ZDM has begun to send. Half a file isn't worth a place in the bin.
     pub fn discard(&self, path: &str) -> Result<(), No> {
         let (folder, name) = self.parts(path)?;

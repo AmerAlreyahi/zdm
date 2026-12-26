@@ -63,6 +63,10 @@ pub struct House {
     shares: RwLock<HashMap<u32, Arc<Share>>>,
     tries: Mutex<HashMap<IpAddr, Tries>>,
     log: Mutex<()>,
+    /// Who began the files that ZDM is sending. After a restart nobody knows, and then more rights are needed.
+    parts: Mutex<HashMap<String, u32>>,
+    /// Held while one of them is written to, and alone while it gets its name: nothing is written after that.
+    naming: RwLock<()>,
 }
 
 fn hold<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -93,6 +97,8 @@ impl House {
             shares: RwLock::default(),
             tries: Mutex::default(),
             log: Mutex::default(),
+            parts: Mutex::default(),
+            naming: RwLock::default(),
         };
         house.take(book);
         Ok(Arc::new(house))
@@ -355,20 +361,43 @@ impl Guest {
         share.about(inside)
     }
 
+    /// Whether this is a half file they have begun themselves.
+    fn is_mine(&self, path: &str) -> bool {
+        is_on_its_way(path) && hold(&self.house.parts).get(path.trim_matches('/')) == Some(&self.id)
+    }
+
+    /// To give one's own half file a name adds something. Everything else takes something away.
+    fn need_for(&self, path: &str) -> Need {
+        if self.is_mine(path) { Need::Add } else { Need::Change }
+    }
+
     /// The file ZDM is sending, new or from before a break. It gives it its name afterwards.
     pub fn part(&self, path: &str, new: bool) -> Result<Writing, No> {
-        let (share, inside) = self.may(path, Need::Add)?;
-        let file = On::Part(share.part(inside, new)?);
-        Ok(Writing { file, guest: self.clone(), path: path.into(), need: Need::Add })
+        let need = if new { Need::Add } else { self.need_for(path) };
+        let (share, inside) = self.may(path, need)?;
+        let file = On::Part(share.part(inside, new)?, share.clone());
+        if new {
+            let mut parts = hold(&self.house.parts);
+            if parts.len() >= MOST {
+                parts.clear();
+            }
+            parts.insert(path.trim_matches('/').into(), self.id);
+        }
+        Ok(Writing { file, guest: self.clone(), path: path.into(), need })
     }
 
     pub fn set_changed(&self, path: &str, at: std::time::SystemTime) -> Result<(), No> {
-        let (share, inside) = self.may(path, Need::Add)?;
-        share.set_changed(inside, at)
+        let (share, inside) = self.may(path, self.need_for(path))?;
+        share.set_changed(inside, at)?;
+        self.note("changed the time of", path);
+        Ok(())
     }
 
     /// Begins a file. With `replace` one that is there goes to the bin once the new one is whole.
     pub fn write(&self, path: &str, replace: bool) -> Result<Writing, No> {
+        if is_on_its_way(path) {
+            return Err(No::Name);
+        }
         let need = if replace { Need::Change } else { Need::Add };
         let (share, inside) = self.may(path, need)?;
         let file = On::Whole(share.write(inside)?);
@@ -376,6 +405,9 @@ impl Guest {
     }
 
     pub fn make_folder(&self, path: &str) -> Result<(), No> {
+        if is_on_its_way(path) {
+            return Err(No::Name);
+        }
         let (share, inside) = self.may(path, Need::Add)?;
         share.make_folder(inside)?;
         self.note("made the folder", path);
@@ -384,8 +416,12 @@ impl Guest {
 
     /// With `replace` it takes the place of a file, which goes to the bin.
     pub fn rename(&self, from: &str, to: &str, replace: bool) -> Result<(), No> {
-        // What was just sent gets its name: that adds something, and takes nothing away.
-        let need = if is_on_its_way(from) { Need::Add } else { Need::Change };
+        // Nothing that is whole gets the name of half a file, which goes without the bin.
+        if is_on_its_way(to) {
+            return Err(No::Name);
+        }
+        let _alone = self.house.naming.write().unwrap_or_else(PoisonError::into_inner);
+        let need = self.need_for(from);
         let (share, old) = self.may(from, need)?;
         let (other, new) = self.may(to, need)?;
         if !Arc::ptr_eq(&share, &other) {
@@ -398,14 +434,18 @@ impl Guest {
         } else {
             share.rename(old, new)?;
         }
+        hold(&self.house.parts).remove(from.trim_matches('/'));
         self.note(&format!("moved to {to}"), from);
         Ok(())
     }
 
     pub fn delete(&self, path: &str) -> Result<(), No> {
-        if is_on_its_way(path) {
+        if self.is_mine(path) {
             let (share, inside) = self.may(path, Need::Add)?;
-            return share.discard(inside);
+            share.discard(inside)?;
+            self.note("broke off", path);
+            hold(&self.house.parts).remove(path.trim_matches('/'));
+            return Ok(());
         }
         let (share, inside) = self.may(path, Need::Change)?;
         share.delete(inside)?;
@@ -458,7 +498,7 @@ enum On {
     /// Nobody sees it before it is whole.
     Whole(Incoming),
     /// ZDM gives it its name by itself.
-    Part(File),
+    Part(File, Arc<Share>),
 }
 
 /// A file on its way from somebody. Without `finish` nothing of it stays, except what ZDM can go on with.
@@ -471,8 +511,9 @@ pub struct Writing {
 
 impl Write for Writing {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        self.guest.may(&self.path, self.need).map_err(|_| out())?;
-        self.file().write(bytes)
+        let mut written = 0;
+        let done = self.with(|mut file| file.write(bytes).map(|n| written = n));
+        done.map_err(|_| out()).map(|()| written)
     }
 
     fn flush(&mut self) -> std::io::Result<()> {
@@ -484,17 +525,28 @@ impl Writing {
     fn file(&self) -> &File {
         match &self.file {
             On::Whole(file) => &file.file,
-            On::Part(file) => file,
+            On::Part(file, _) => file,
         }
     }
 
+    /// Does something with the file, if it is still on its way.
+    fn with(&self, work: impl FnOnce(&File) -> std::io::Result<()>) -> Result<(), No> {
+        let _still = self.guest.house.naming.read().unwrap_or_else(PoisonError::into_inner);
+        let (_, inside) = self.guest.may(&self.path, self.need)?;
+        if let On::Part(file, share) = &self.file
+            && !share.is_still(inside, file)
+        {
+            return Err(No::NotAllowed);
+        }
+        Ok(work(self.file())?)
+    }
+
     pub fn write_at(&self, bytes: &[u8], at: u64) -> Result<(), No> {
-        self.guest.may(&self.path, self.need)?;
-        Ok(std::os::unix::fs::FileExt::write_all_at(self.file(), bytes, at)?)
+        self.with(|file| std::os::unix::fs::FileExt::write_all_at(file, bytes, at))
     }
 
     pub fn set_changed(&self, at: std::time::SystemTime) -> Result<(), No> {
-        Ok(self.file().set_modified(at)?)
+        self.with(|file| file.set_modified(at))
     }
 
     pub fn size(&self) -> Result<u64, No> {
@@ -505,7 +557,7 @@ impl Writing {
         self.guest.may(&self.path, self.need)?;
         match self.file {
             On::Whole(file) => file.finish(self.need == Need::Change)?,
-            On::Part(file) => return Ok(file.sync_all()?),
+            On::Part(file, _) => return Ok(file.sync_all()?),
         }
         self.guest.note("wrote", &self.path);
         Ok(())
@@ -632,6 +684,38 @@ mod tests {
         assert!(sara.is_here());
         house.change(|b| b.remove_person(sara_id)).unwrap();
         assert!(!sara.is_here() && sara.read("Photos/a").is_err());
+    }
+
+    #[test]
+    fn z37_half_files_are_no_way_around_the_rules() {
+        let (on, house, [_, sara_id, omar_id], [_, photos]) = house("parts");
+        for person in [sara_id, omar_id] {
+            house.change(|b| b.allow(person, photos, Some(Right::Write))).unwrap();
+            house.change(|b| b.limit(person, true, None)).unwrap();
+        }
+        let (amer, sara, omar) = (enter(&house, "amer"), enter(&house, "sara"), enter(&house, "omar"));
+        let part = "Photos/.a.1.zdmpart";
+        let held = sara.part(part, true).unwrap();
+        held.write_at(b"whole", 0).unwrap();
+        // Half a file belongs to whoever began it.
+        assert_eq!(omar.part(part, false).err(), Some(No::NotAllowed));
+        assert_eq!(omar.rename(part, "Photos/a", false), Err(No::NotAllowed));
+        assert_eq!(omar.delete(part), Err(No::NotAllowed));
+        drop(sara.part(part, false).unwrap());
+        sara.rename(part, "Photos/a", false).unwrap();
+        // It has its name now, and nobody writes to it any more.
+        assert_eq!(held.write_at(b"other", 0), Err(No::NotAllowed));
+        assert_eq!(held.set_changed(std::time::UNIX_EPOCH), Err(No::NotAllowed));
+        assert_eq!(sara.set_changed("Photos/a", std::time::UNIX_EPOCH), Err(No::NotAllowed));
+        assert_eq!(std::fs::read(on.0.join("photos/a")).unwrap(), b"whole");
+        // Nothing whole becomes half a file, to be deleted without the bin.
+        assert_eq!(amer.rename("Photos/a", part, false), Err(No::Name));
+        assert_eq!(put(&amer, part, false), Err(No::Name));
+        assert_eq!(amer.make_folder(part), Err(No::Name));
+        std::fs::write(on.0.join("photos/.b.zdmpart"), "of somebody").unwrap();
+        assert_eq!(sara.delete("Photos/.b.zdmpart"), Err(No::NotAllowed));
+        amer.delete("Photos/.b.zdmpart").unwrap();
+        assert_eq!(std::fs::read_dir(on.0.join("photos/.zdm-bin")).unwrap().count(), 2, "it is in the bin");
     }
 
     #[test]
