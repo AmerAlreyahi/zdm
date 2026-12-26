@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 
 use crate::downloads::Downloads;
 use crate::house::{House, Refused};
+use crate::jellyfin::Jellyfin;
 use crate::people::{Right, Wrong, hex, now, random};
 use crate::share::No;
 
@@ -159,7 +160,7 @@ fn everything(page: &Page) -> Value {
     json!({
         "downloads": page.downloads.list(), "speed": page.downloads.speed(), "limit": down, "atOnce": at_once,
         "name": book.name, "address": book.address, "folders": folders, "people": people, "here": house.here(),
-        "passwords": book.passwords, "port": page.port, "sftpPort": page.sftp_port,
+        "jellyfin": book.jellyfin.as_ref().map(|j| &j.address), "passwords": book.passwords, "port": page.port, "sftpPort": page.sftp_port,
         "fingerprint": page.fingerprint, "version": env!("CARGO_PKG_VERSION"),
     })
 }
@@ -240,6 +241,11 @@ enum Order {
         down: u64,
         at_once: u8,
     },
+    /// An empty address takes it away.
+    Jellyfin {
+        address: String,
+        key: String,
+    },
 }
 
 #[derive(Default, Serialize)]
@@ -298,10 +304,26 @@ fn invitation(page: &Page, person: u32, code: &str, host: &str) -> String {
     format!("{code}@{host}:{}#{finger}?{login}", page.port)
 }
 
+/// Kept only if it is there and takes the key.
+async fn jellyfin(page: &Page, address: &str, key: &str) -> Result<(), String> {
+    let new = if address.trim().is_empty() {
+        None
+    } else {
+        let new = Jellyfin::new(address, key);
+        let new = new.ok_or("Write the address as http://… and the key as Jellyfin shows it.")?;
+        new.is_there().await?;
+        Some(new)
+    };
+    let house = page.house.clone();
+    let saved = tokio::task::spawn_blocking(move || house.change(|b| b.set_jellyfin(new))).await;
+    saved.is_ok_and(|s| s.is_ok()).then_some(()).ok_or_else(|| words(Refused::Wrong(Wrong::NotSaved)).into())
+}
+
 /// What has to do with downloads. None if it is something else.
 async fn download(page: &Page, order: &Order) -> Option<Result<(), String>> {
     let all = &page.downloads;
     Some(match order {
+        Order::Jellyfin { address, key } => jellyfin(page, address, key).await,
         Order::Download { links, folder, inside, tonight } => all.add(links, *folder, inside, *tonight).await,
         Order::Forget { number } => all.remove(*number),
         Order::Pause { number, on } => {
@@ -330,7 +352,8 @@ fn follow(page: &Page, order: Order, host: &str) -> Result<Done, Refused> {
         | Order::Forget { .. }
         | Order::Pause { .. }
         | Order::PauseAll { .. }
-        | Order::Limits { .. } => Ok(Done::default()),
+        | Order::Limits { .. }
+        | Order::Jellyfin { .. } => Ok(Done::default()),
         Order::AddPerson { name, login, rights } => {
             let id = house.change(|b| {
                 let id = b.add_person(&login, &name)?;

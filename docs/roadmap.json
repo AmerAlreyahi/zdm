@@ -414,7 +414,7 @@
     {
      "id": "Z-36",
      "title": "Jellyfin and Transmission",
-     "status": "todo",
+     "status": "in-progress",
      "depends": [
       "Z-34"
      ]
@@ -641,6 +641,10 @@
  ],
  "archive": [],
  "changelog": [
+  {
+   "date": "2026-12-26",
+   "change": "ZDM Server tells Jellyfin about new files, and has an image for ZerOS, Docker and Raspberry Pi. Left of 0.4.0: Transmission, links from the browser, and a try on a real ZerOS."
+  },
   {
    "date": "2026-12-26",
    "change": "A package of ZDM Server for Debian and Ubuntu. Its page stays on the server itself, reached through SSH; a sign-in of its own with a second step can still come."

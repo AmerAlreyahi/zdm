@@ -149,11 +149,17 @@ ZDM Server: folders for several people, on a server of one's own.
             own.join("page_key").display()
         );
         tokio::spawn(with_passwords(house.clone(), downloads.clone(), with_password, key.clone()));
-        let coming = downloads.clone();
+        let (coming, tells) = (downloads.clone(), house.clone());
         tokio::spawn(async move {
             loop {
                 let coming = coming.clone();
-                let _ = tokio::task::spawn_blocking(move || coming.tidy()).await;
+                let new = tokio::task::spawn_blocking(move || coming.tidy()).await.unwrap_or(false);
+                let jellyfin = tells.book().jellyfin.clone().filter(|_| new);
+                if let Some(jellyfin) = jellyfin
+                    && let Err(why) = jellyfin.look().await
+                {
+                    eprintln!("{why}");
+                }
                 tokio::time::sleep(Duration::from_secs(1)).await;
             }
         });

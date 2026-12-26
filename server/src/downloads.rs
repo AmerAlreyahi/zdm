@@ -186,24 +186,24 @@ impl Downloads {
         }
     }
 
-    /// Puts what is whole in its place. Called again and again.
-    pub fn tidy(&self) {
+    /// Puts what is whole in its place. Called again and again. Whether something new is there.
+    pub fn tidy(&self) -> bool {
         let mut leaving = self.leaving.lock().unwrap_or_else(PoisonError::into_inner);
         leaving.retain(|(folder, place)| !self.house.leave_place(*folder, place));
         drop(leaving);
         let whole: Vec<_> = self.engine.list().into_iter().filter(|d| d.state == State::Done).collect();
         if whole.is_empty() {
-            return;
+            return false;
         }
         let mut lines = self.lines();
-        let mut changed = false;
+        let (mut changed, mut new) = (false, false);
         for one in whole {
             let Some(line) = lines.iter_mut().find(|l| l.engine == Some(one.id.0)) else { continue };
             match self.house.deliver(line.folder, &line.place, &one.name, &line.inside) {
                 Ok(name) => {
                     (line.engine, line.stuck, line.finished) = (None, None, Some(now()));
                     (line.name, line.size) = (name, one.done);
-                    changed = true;
+                    (changed, new) = (true, true);
                     self.engine.remove(one.id, false);
                     self.leave(line.folder, &line.place);
                 }
@@ -224,6 +224,7 @@ impl Downloads {
         if changed && let Err(why) = self.save(&lines) {
             eprintln!("The list of downloads can't be saved: {why}");
         }
+        new
     }
 
     /// The newest first.

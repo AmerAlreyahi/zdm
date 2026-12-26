@@ -2,6 +2,7 @@
 #![cfg(target_os = "linux")]
 pub mod downloads;
 pub mod house;
+pub mod jellyfin;
 pub mod people;
 pub mod sftp;
 pub mod share;

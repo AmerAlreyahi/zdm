@@ -344,6 +344,16 @@ const logPage = () => {
   return [head("Log", "Who did what on this server. Nobody can change it from outside.", tabs), rows.length ? table(["Time", "Who", "What happened", "From"], rows) : h("section.p.empty", {}, h("p.f2", {}, "Nothing yet."))];
 };
 
+const jellyfinForm = () => {
+  const address = h("input", { type: "text", placeholder: "http://192.168.1.5:8096", spellcheck: "false", value: place.jellyfin, oninput: (e) => { place.jellyfin = e.target.value; } });
+  const key = h("input", { type: "password", autocomplete: "off", spellcheck: "false" });
+  const connect = async (e) => {
+    e.currentTarget.disabled = true;
+    if (await order({ what: "jellyfin", address: address.value, key: key.value })) say("Jellyfin is connected.");
+  };
+  return h("div", {}, h(".half", {}, field("Address", address), field("Key", key, "In Jellyfin: Dashboard, API Keys.")), h(".ft", {}, button("Connect", connect, { kind: "pri" })));
+};
+
 const settings = () => {
   // What somebody is writing stays when the page is drawn again.
   const text = (what, set) => h("input", { type: "text", spellcheck: "false", value: place[what] ?? state[what], oninput: (e) => { place[what] = e.target.value; }, ...set });
@@ -358,6 +368,10 @@ const settings = () => {
     titled("Downloads", h("div", {},
       line("timer", "Speed limit", "So films keep playing. In MB a second, empty is none.", h("span.fld.short", {}, h("input", { type: "number", min: 0, step: "any", "aria-label": "Speed limit", value: state.limit ? state.limit / 1e6 : "", onchange: (e) => order({ what: "limits", down: Math.round(Math.max(0, Number(e.target.value)) * 1e6), atOnce: state.atOnce }) }))),
       line("down", "At the same time", "The others wait.", h("span.fld.short", {}, h("input", { type: "number", min: 1, max: 20, "aria-label": "At the same time", value: state.atOnce, onchange: (e) => order({ what: "limits", down: state.limit, atOnce: Math.min(20, Math.max(1, Math.round(Number(e.target.value)) || 1)) }) }))))),
+    titled("Jellyfin", h("p.sm.f2", {}, "ZDM Server tells it when a download is ready, so that new films appear by themselves."),
+      state.jellyfin
+        ? line("check", state.jellyfin, "Told after each download", button("Take it away", () => order({ what: "jellyfin", address: "", key: "" }), { kind: "sm" }))
+        : jellyfinForm()),
     titled("Connections", h("div", {},
       line("lock", "ZDM", `Port ${state.port}, encrypted. With the key of each computer.`, status("good", "check", "On")),
       line("key", "FileZilla and SFTP", `Port ${state.sftpPort}, encrypted. With name and password. No plain FTP.`, toggle("FileZilla and SFTP", state.passwords, (on) => order({ what: "passwords", on }))),
