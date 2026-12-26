@@ -17,8 +17,11 @@ const TRIES: u32 = 5;
 const WAIT: u64 = 60 * 60;
 /// Addresses that are remembered.
 const MOST: usize = 10_000;
-/// The log begins a new file then, and the one before the last goes.
+/// The log begins a new file then. The oldest goes.
 const LOG: u64 = 16 << 20;
+const LOGS: u32 = 10;
+/// Linux knows no longer ways either.
+const LONGEST_WAY: usize = 4096;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Closed {
@@ -66,12 +69,12 @@ fn hold<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
     lock.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Whoever has one address of IPv6 usually has all of its network.
+/// Whoever has one address of IPv6 may have all of its network, up to a /48.
 fn network(from: IpAddr) -> IpAddr {
     match from.to_canonical() {
         IpAddr::V6(six) => {
             let s = six.segments();
-            IpAddr::from([s[0], s[1], s[2], s[3], 0, 0, 0, 0])
+            IpAddr::from([s[0], s[1], s[2], 0, 0, 0, 0, 0])
         }
         four => four,
     }
@@ -152,7 +155,11 @@ impl House {
         let _one = hold(&self.log);
         let file = self.own.join("log.jsonl");
         if std::fs::metadata(&file).is_ok_and(|a| a.len() > LOG) {
-            let _ = std::fs::rename(&file, self.own.join("log.old.jsonl"));
+            let old = |n: u32| self.own.join(format!("log.{n}.jsonl"));
+            for n in (1..LOGS).rev() {
+                let _ = std::fs::rename(old(n), old(n + 1));
+            }
+            let _ = std::fs::rename(&file, old(1));
         }
         let Ok(mut line) = serde_json::to_vec(&Line { at: now(), who, what, path, from }) else { return };
         line.push(b'\n');
@@ -179,9 +186,10 @@ impl House {
             }
             return Ok(found);
         }
-        if tries.len() >= MOST {
-            // Those that have to wait stay.
-            tries.retain(|_, t| t.is_full());
+        if tries.len() >= MOST && !tries.contains_key(&address) {
+            // Only the oldest makes room: nobody clears the others by coming from many places.
+            let oldest = tries.iter().min_by_key(|(_, t)| t.until).map(|(from, _)| *from);
+            oldest.map(|from| tries.remove(&from));
         }
         let mine = tries.entry(address).or_default();
         mine.until = time + WAIT;
@@ -292,7 +300,11 @@ impl Guest {
     /// The shared folder and the way in it. A folder somebody wasn't given is one that isn't there.
     fn may<'a>(&self, path: &'a str, need: Need) -> Result<(Arc<Share>, &'a str), No> {
         let (book, me) = self.me().ok_or(No::NotAllowed)?;
-        let path = path.trim_start_matches('/');
+        if path.len() > LONGEST_WAY {
+            // It would also fill the log.
+            return Err(No::Name);
+        }
+        let path = path.trim_matches('/');
         let (name, inside) = path.split_once('/').unwrap_or((path, ""));
         let folder = book.folders.iter().find(|f| f.name == name).ok_or(No::NotFound)?;
         let right = me.right(folder.id).ok_or(No::NotFound)?;
@@ -308,7 +320,7 @@ impl Guest {
     }
 
     fn note(&self, what: &str, path: &str) {
-        self.house.note(&self.login, what, path, Some(self.from));
+        self.house.note(&self.login, what, path.trim_matches('/'), Some(self.from));
     }
 
     pub fn list(&self, path: &str) -> Result<Vec<Entry>, No> {
@@ -553,7 +565,8 @@ mod tests {
         assert!(house.sign_in("sara", "correct horse", "192.168.1.10".parse().unwrap()).is_ok());
         assert_eq!(network("::ffff:192.168.1.9".parse().unwrap()), HOME);
         let six = |a: &str| network(a.parse().unwrap());
-        assert_eq!(six("2001:db8:1:2:3::1"), six("2001:db8:1:2:4::9"));
+        assert_eq!(six("2001:db8:1:2:3::1"), six("2001:db8:1:3:4::9"));
+        assert_ne!(six("2001:db8:1::1"), six("2001:db8:2::1"));
         // Who has a password of their own can't use it to go on guessing for others.
         let inside = "192.168.1.12".parse().unwrap();
         for _ in 0..TRIES {
@@ -561,6 +574,17 @@ mod tests {
             let own = house.sign_in("omar", "correct horse", inside);
             assert!(own.is_ok() || own.err() == Some(Closed::Wait));
         }
+        assert_eq!(house.sign_in("amer", "correct horse", inside).err(), Some(Closed::Wait));
+        // Many other places don't make it forget who has to wait.
+        let many = |n: u32| IpAddr::from([10, (n >> 16) as u8, (n >> 8) as u8, n as u8]);
+        {
+            let mut tries = hold(&house.tries);
+            for n in 0..MOST as u32 {
+                tries.insert(many(n), Tries { by: vec![("x".into(), 1)], until: now() + WAIT - 9 });
+            }
+        }
+        assert_eq!(house.sign_in("amer", "wrong", "172.16.0.1".parse().unwrap()).err(), Some(Closed::Wrong));
+        assert!(hold(&house.tries).len() <= MOST + 2);
         assert_eq!(house.sign_in("amer", "correct horse", inside).err(), Some(Closed::Wait));
         // An invitation brings a computer in, and only until it is removed.
         let code = house.change(|b| b.invite(sara)).unwrap();
@@ -594,6 +618,12 @@ mod tests {
         let is = ["sara connected", "sara wrote", "sara deleted", "sara reads", "x{\"at\":1} wrong sign-in"];
         assert_eq!(what, is);
         assert!(!log.contains("correct horse"));
+        // Nobody pushes out what they did with endless ways.
+        assert_eq!(sara.read(&format!("{}Photos/a", "/".repeat(5000))).err(), Some(No::Name));
+        std::fs::write(on.0.join("own/log.jsonl"), vec![b'x'; LOG as usize + 1]).unwrap();
+        sara.make_folder("//Photos/b/").unwrap();
+        assert_eq!(std::fs::metadata(on.0.join("own/log.1.jsonl")).unwrap().len(), LOG + 1);
+        assert!(std::fs::read_to_string(on.0.join("own/log.jsonl")).unwrap().contains("\"Photos/b\""));
         // The same after a restart; its own folder is never shared.
         let own = on.0.join("own");
         assert_eq!(house.share("Own", &own), Err(Refused::Folder(No::Forbidden)));
