@@ -213,7 +213,9 @@ impl S3 {
     }
 
     async fn send_it(&self, request: reqwest::RequestBuilder) -> Result<Response, Problem> {
-        match tokio::time::timeout(PATIENCE, request.send()).await {
+        // To delete what is gone already is fine in S3.
+        let work = dav::send_or_again(&self.http, request, &["GET", "HEAD", "DELETE"]);
+        match tokio::time::timeout(PATIENCE, work).await {
             Ok(answer) => Ok(answer?),
             Err(_) => Err(Problem::Unreachable("No answer.".into())),
         }

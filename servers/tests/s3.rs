@@ -164,6 +164,25 @@ async fn z28_a_download_in_parts_through_cuts() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn z28_a_cut_while_looking_and_deleting() {
+    let on = shop().await;
+    let photos = on.dir.join("shop/photos");
+    for _ in 0..5 {
+        for n in 0..40 {
+            std::fs::write(photos.join(format!("My films/{n}")), "x").unwrap();
+        }
+        // Its first connection is cut in the middle of the work.
+        on.cuts.store(1, Ordering::Relaxed);
+        let shelf = open(&on).await;
+        let until = std::time::Instant::now() + Duration::from_millis(100);
+        while std::time::Instant::now() < until {
+            shelf.clone().look(on.to.clone(), None).await.unwrap();
+        }
+        shelf.delete(on.to.clone(), "/photos/My films".into()).await.unwrap();
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn z28_uploads_and_changes() {
     let on = shop().await;
     let shelf = open(&on).await;
@@ -183,6 +202,9 @@ async fn z28_uploads_and_changes() {
         assert!(std::fs::read(photos.join(name)).unwrap() == bytes, "{name} differs");
         assert_eq!(way.sent.load(Ordering::Relaxed), bytes.len() as u64);
     }
+    // The upload may have needed fewer connections. A cut that is left over doesn't belong to what follows.
+    on.cuts.store(0, Ordering::Relaxed);
+    tokio::time::sleep(Duration::from_millis(100)).await;
     assert_eq!(up("hello & bye.txt", false, Arc::default()).await, Err(Problem::Exists));
     assert_eq!(std::fs::read(photos.join("hello & bye.txt")).unwrap(), b"hello");
     assert_eq!(up("My films", true, Arc::default()).await, Err(Problem::Exists));

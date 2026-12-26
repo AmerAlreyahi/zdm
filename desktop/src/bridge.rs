@@ -70,7 +70,7 @@ fn answer_all(input: &mut impl Read, output: &mut impl Write, ask: impl Fn(Ask) 
 /// It may not end ZDM, hear the secret of the door, or read what else was downloaded.
 fn for_a_browser(what: &Ask) -> bool {
     match what {
-        Ask::Hello { .. } | Ask::Open { .. } | Ask::AddMany { .. } => true,
+        Ask::Hello { .. } | Ask::Open { .. } | Ask::AddMany { .. } | Ask::Choose { .. } => true,
         // Where files go is the person's choice, not one of a page.
         Ask::Add { folder, queue, .. } => folder.is_none() && queue.is_none(),
         Ask::Prove | Ask::Quit | Ask::List | Ask::Pause { .. } | Ask::Resume { .. } => false,
@@ -175,6 +175,7 @@ mod tests {
             r#"{"v":1,"id":"x","type":"addMany","links":[{"url":"a"},{"url":"b","name":"n"}],"page":"p"}"#;
         assert_eq!(ok(many)["count"], 2);
         assert_eq!(ok(r#"{"v":1,"id":"x","type":"open","what":"download","download":3}"#)["ok"], true);
+        assert_eq!(ok(r#"{"v":1,"id":"x","type":"choose","url":"https://a.example/f"}"#)["ok"], true);
         for bad in [
             r#"{"v":1,"id":"x","type":"quit"}"#,
             r#"{"v":1,"id":"x","type":"prove"}"#,

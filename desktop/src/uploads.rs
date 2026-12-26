@@ -403,7 +403,7 @@ impl App {
             }
             Message::AskFar(id) => {
                 if let Some((_, folder)) = self.open_place(id) {
-                    self.open_dialog(Dialog::Far(Box::new(Far::new(id, folder))));
+                    self.open_dialog(Dialog::Far(Box::new(Far::new(id, Some(folder), String::new()))));
                     return focus(FIRST);
                 }
             }

@@ -7,6 +7,7 @@ export type Ask =
   | { type: 'hello'; browser: string; version: string } // version: the extension's
   | { type: 'add'; url: string; name?: string; size?: number; referrer?: string; cookies?: string; userAgent?: string; page?: string }
   | { type: 'addMany'; links: { url: string; name?: string }[]; page: string }
+  | { type: 'choose'; url: string } // ZDM shows its own window for it
   | { type: 'open'; what: 'app' | 'download'; download?: DownloadRef };
 export type Request = Ask & { v: 1; id: string };
 /** Names a download in ZDM's list. */

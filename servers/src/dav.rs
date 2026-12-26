@@ -182,6 +182,21 @@ pub(crate) fn client(known: Option<&str>) -> Result<(Arc<Check>, reqwest::Client
     Ok((check, http))
 }
 
+/// Servers end connections they have kept for a while, sometimes just as the next question is on its way. One of `safe`,
+/// which changes nothing when it is asked twice, is then asked once more.
+pub(crate) async fn send_or_again(
+    http: &Client,
+    request: reqwest::RequestBuilder,
+    safe: &[&str],
+) -> Result<Response, reqwest::Error> {
+    let request = request.build()?;
+    let again = safe.contains(&request.method().as_str()).then(|| request.try_clone()).flatten();
+    match (http.execute(request).await, again) {
+        (Err(why), Some(again)) if !why.is_connect() && !why.is_timeout() => http.execute(again).await,
+        (answer, _) => answer,
+    }
+}
+
 impl Dav {
     /// `known` is the certificate a person has said yes to. Without it, or with another one, the password isn't sent if
     /// the system doesn't vouch for the server.
@@ -265,7 +280,10 @@ impl Dav {
 
     async fn send_it(&self, request: reqwest::RequestBuilder) -> Result<Response, Problem> {
         self.may_ask().await?;
-        match tokio::time::timeout(PATIENCE, request.send()).await {
+        // In the open a broken answer is the end, until a person begins again.
+        let safe: &[&str] = if self.watch.is_some() { &[] } else { &["GET", "HEAD", "PROPFIND"] };
+        let work = send_or_again(&self.http, request, safe);
+        match tokio::time::timeout(PATIENCE, work).await {
             Ok(answer) => {
                 let answer = answer.map_err(|e| self.broke(e))?;
                 self.hears();

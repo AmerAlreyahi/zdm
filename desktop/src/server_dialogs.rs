@@ -7,7 +7,7 @@ use zdm_ui_kit::{Button, Field, Head, Icon, Kind, Tone, dim, gap};
 
 use crate::app::{App, Message as AppMessage};
 use crate::dialogs::{Dialog, FIRST, Message, Say};
-use crate::servers::{SSH_PORT, Saved, Way};
+use crate::servers::{SSH_PORT, Saved, Status, Way};
 use crate::uploads::Plan;
 use crate::words;
 use percent_encoding::percent_decode_str;
@@ -45,7 +45,8 @@ pub struct Draft {
 /// A link a ZDM Server is to download by itself.
 pub struct Far {
     id: u32,
-    folder: String,
+    /// None until somebody has chosen one, or the server has said where it begins.
+    folder: Option<String>,
     links: String,
     tonight: bool,
     busy: bool,
@@ -53,12 +54,65 @@ pub struct Far {
 }
 
 impl Far {
-    pub fn new(id: u32, folder: String) -> Self {
-        Self { id, folder, links: String::new(), tonight: false, busy: false, error: None }
+    pub fn new(id: u32, folder: Option<String>, links: String) -> Self {
+        Self { id, folder, links, tonight: false, busy: false, error: None }
+    }
+
+    /// Where it goes, once the server is there.
+    fn goes(&self, app: &App) -> Option<String> {
+        let (_, shown) = app.open_place(self.id)?;
+        // Only one: nothing to choose.
+        let one = || match self.folders(app).as_slice() {
+            [one] => Some(format!("/{one}")),
+            _ => None,
+        };
+        self.folder.clone().or_else(|| if shown == "/" { one() } else { Some(shown) })
+    }
+
+    /// Those in the folder that is shown. At the top of a ZDM Server they are the ones somebody may use.
+    fn folders(&self, app: &App) -> Vec<String> {
+        let all = app.servers.live.get(&self.id).map_or(&[][..], |l| &l.entries);
+        all.iter().filter(|e| e.kind == zdm_servers::Kind::Folder).map(|e| e.name.clone()).collect()
     }
 
     fn is_ready(&self) -> bool {
         !self.busy && crate::kinds::link(&self.links).is_some()
+    }
+}
+
+/// This computer, or a ZDM Server.
+#[derive(Clone)]
+struct Target {
+    id: Option<u32>,
+    name: String,
+}
+
+impl PartialEq for Target {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
+    }
+}
+
+impl std::fmt::Display for Target {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.name)
+    }
+}
+
+/// Where a link is downloaded to. Nothing to choose without a ZDM Server.
+pub fn place<'a>(app: &'a App, to: Say, on: Option<u32>) -> Option<Element<'a, AppMessage>> {
+    let mut all = vec![Target { id: None, name: words::THIS_COMPUTER.into() }];
+    let own = app.servers.all.iter().filter(|s| s.is_zdm());
+    all.extend(own.map(|s| Target { id: Some(s.id), name: s.name.clone() }));
+    let now = all.iter().find(|p| p.id == on).cloned();
+    let pick = move |p: Target| to.say(Message::On(p.id));
+    (all.len() > 1).then(|| app.ui.labelled(words::DOWNLOAD_TO, app.ui.select(all, now, pick), None))
+}
+
+impl App {
+    pub fn open_far(&mut self, id: u32, links: String) -> Task<AppMessage> {
+        self.open_dialog(Dialog::Far(Box::new(Far::new(id, None, links))));
+        Task::batch([self.connect_quietly(id), focus(FIRST)])
     }
 }
 
@@ -237,6 +291,10 @@ fn host_of(words: &str) -> Option<String> {
 
 impl App {
     pub fn change_server(&mut self, number: u64, message: Message) -> Task<AppMessage> {
+        let goes = match &self.dialog {
+            Some(Dialog::Far(far)) => far.goes(self),
+            _ => None,
+        };
         match (&mut self.dialog, message) {
             (Some(Dialog::Server(draft)), Message::Server(change)) => match change {
                 Change::Kind(kind) => draft.kind = kind,
@@ -316,15 +374,23 @@ impl App {
             }
             (Some(Dialog::Far(far)), Message::Link(link)) => (far.links, far.error) = (link, None),
             (Some(Dialog::Far(far)), Message::Tonight(on)) => far.tonight = on,
+            (Some(Dialog::Far(far)), Message::Folder(name)) => far.folder = Some(format!("/{name}")),
+            (Some(Dialog::Far(far)), Message::On(to)) if !far.busy => {
+                let links = far.links.clone();
+                return match to {
+                    Some(id) => self.open_far(id, links),
+                    None => self.open_add(links),
+                };
+            }
             (Some(Dialog::Far(far)), Message::Linked(Err(why))) => (far.busy, far.error) = (false, Some(why)),
             (Some(Dialog::Far(_)), Message::Linked(Ok(()))) => {
                 self.close_dialog();
                 self.notice = Some(words::SENT_FAR.into());
             }
             (Some(Dialog::Far(far)), Message::Send) if far.is_ready() => {
+                let Some(folder) = goes else { return Task::none() };
                 far.busy = true;
-                let (id, links, folder, tonight) =
-                    (far.id, far.links.trim().to_string(), far.folder.clone(), far.tonight);
+                let (id, links, tonight) = (far.id, far.links.trim().to_string(), far.tonight);
                 let link = self.open_place(id).map(|(link, _)| link);
                 let work = async move {
                     let link = link.ok_or_else(|| words::DISCONNECTED.to_string())?;
@@ -496,15 +562,40 @@ pub fn far<'a>(app: &'a App, to: Say, far: &'a Far) -> Element<'a, AppMessage> {
         (words::NOW.into(), !far.tonight, to.say(Message::Tonight(false))),
         (words::TONIGHT.into(), far.tonight, to.say(Message::Tonight(true))),
     ]);
+    let goes = far.goes(app);
+    let live = app.servers.live.get(&far.id);
+    let folders = || far.folders(app);
+    let begins = live.filter(|l| matches!(l.status, Status::Open(_)) && !l.folder.is_empty());
+    let into: Element<'a, AppMessage> = match (live.map(|l| &l.status), begins) {
+        (Some(Status::Failed(why)), _) => ui.notice(why.clone(), Tone::Warn),
+        (_, None) => ui.note(words::CONNECTING, Kind::Small, ui.t.fg_2),
+        (_, Some(l)) if l.folder == "/" && folders().is_empty() => {
+            ui.notice(words::NO_FOLDERS.into(), Tone::Warn)
+        }
+        (_, Some(l)) if l.folder == "/" => {
+            let chosen = goes.as_deref().map(|f| f.trim_start_matches('/').to_string());
+            let hint = chosen.is_none().then(|| words::CHOOSE_ONE.into());
+            let pick = ui.select(folders(), chosen, move |name| to.say(Message::Folder(name)));
+            ui.labelled(words::FOLDER, pick, hint)
+        }
+        _ => ui.note(words::goes_to(goes.as_deref().unwrap_or_default()), Kind::Small, ui.t.fg_2),
+    };
     let body = iced::widget::Column::new()
-        .push(ui.labelled(words::LINK, ui.field(link), Some(words::goes_to(&far.folder))))
+        .push(ui.labelled(words::LINK, ui.field(link), None))
+        .push(place(app, to, Some(far.id)))
+        .push(into)
         .push(ui.labelled(words::START_WHEN, when, None))
         .push(far.error.clone().map(|why| ui.notice(why, Tone::Warn)))
         .spacing(gap::XL);
     let press = if far.busy { words::SENDING } else { words::DOWNLOAD };
     let answers = ui.answers(vec![
         ui.button(Button::Plain, None, words::CANCEL, Some(AppMessage::CloseDialog)),
-        ui.button(Button::Main, None, press, far.is_ready().then(|| to.say(Message::Send))),
+        ui.button(
+            Button::Main,
+            None,
+            press,
+            (far.is_ready() && goes.is_some()).then(|| to.say(Message::Send)),
+        ),
     ]);
     let name = app.servers.get(far.id).map_or("", |s| s.name.as_str());
     let head = Head {

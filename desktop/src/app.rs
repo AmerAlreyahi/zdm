@@ -573,6 +573,19 @@ impl App {
                 let (engine, reply) = (self.engine.clone(), reply.clone());
                 Task::perform(engine.add(new), move |taken| Message::Taken(reply.clone(), taken))
             }
+            Ask::Choose { url } => {
+                if link(&url).is_none() {
+                    reply.say(Answer::no("refused", words::ONLY_WEB));
+                    return Task::none();
+                }
+                // What somebody is writing stays.
+                if self.dialog.is_some() || self.broken.is_some() {
+                    reply.say(Answer::no("busy", words::ANOTHER_DIALOG));
+                    return self.show();
+                }
+                reply.say(Answer::Ok);
+                Task::batch([self.show(), self.open_add(url)])
+            }
             Ask::AddMany { links, page } => {
                 let new: Vec<New> = links
                     .into_iter()
@@ -912,7 +925,7 @@ impl App {
         Task::batch([ask, iced::widget::operation::focus(zdm_ui_kit::EDITOR)])
     }
 
-    fn open_add(&mut self, link: String) -> Task<Message> {
+    pub fn open_add(&mut self, link: String) -> Task<Message> {
         if self.broken.is_some() {
             return Task::none();
         }

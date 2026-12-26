@@ -25,8 +25,9 @@ These are conditions for release, not wishes. Reporting a problem: [SECURITY.md]
     network of the server, or a stolen computer of the owner would open it. A file comes into a hidden place that nobody from outside can
     name, and moves to its folder in one step when it is whole, never over another one. A site can't send the server into its own network:
     addresses at home, and all in the same network as the server, work only where the owner has written them, and the server itself never. What is checked is the very address it connects to.
-13. The key for Jellyfin lies in the server's own files and goes only to the address the owner has written, never along to another one. The page
-    never shows it again.
+13. The key for Jellyfin and the password for Transmission lie in the server's own files and go only to the address the owner has written, never
+    along to another one. The page never shows them again. Only the owner hands over magnet links, on the page: where a torrent connects to is
+    up to Transmission.
 
 ## Everywhere
 

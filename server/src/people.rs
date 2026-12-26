@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
 use crate::jellyfin::Jellyfin;
+use crate::transmission::Transmission;
 
 const WEEK: u64 = 7 * 24 * 60 * 60;
 /// Longer words only cost time.
@@ -129,6 +130,8 @@ pub struct Book {
     pub address: String,
     #[serde(default)]
     pub jellyfin: Option<Jellyfin>,
+    #[serde(default)]
+    pub transmission: Option<Transmission>,
 }
 
 fn is_a_login(login: &str) -> bool {
@@ -319,6 +322,11 @@ impl Book {
 
     pub fn set_jellyfin(&mut self, to: Option<Jellyfin>) -> Result<(), Wrong> {
         self.jellyfin = to;
+        Ok(())
+    }
+
+    pub fn set_transmission(&mut self, to: Option<Transmission>) -> Result<(), Wrong> {
+        self.transmission = to;
         Ok(())
     }
 

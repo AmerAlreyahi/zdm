@@ -94,6 +94,11 @@ impl Saved {
     }
 
     /// ZDM may sign in by itself: its key is known, or TLS checks who it is.
+    /// A ZDM Server that can download by itself.
+    pub fn is_zdm(&self) -> bool {
+        self.only_files && self.is_known()
+    }
+
     fn is_known(&self) -> bool {
         match self.kind {
             Protocol::Sftp => self.key.is_some(),
@@ -778,6 +783,16 @@ impl App {
             self.servers.quiet.insert(id);
             self.connect_server(id)
         }))
+    }
+
+    /// Without a question to anybody. What is wrong stands at the server.
+    pub fn connect_quietly(&mut self, id: u32) -> Task<AppMessage> {
+        let status = self.servers.live.get(&id).map(|l| &l.status);
+        if matches!(status, Some(Status::Open(_) | Status::Opening)) {
+            return Task::none();
+        }
+        self.servers.quiet.insert(id);
+        self.connect_server(id)
     }
 
     fn connect_server(&mut self, id: u32) -> Task<AppMessage> {

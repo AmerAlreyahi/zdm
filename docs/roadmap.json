@@ -643,6 +643,14 @@
  "changelog": [
   {
    "date": "2026-12-26",
+   "change": "From the browser and from Add a link, a download can go to a ZDM Server. Left of 0.4.0: publishing its image, and trying it with a real FileZilla and through the ZerOS sign-in."
+  },
+  {
+   "date": "2026-12-26",
+   "change": "ZDM Server hands magnet links to Transmission and shows its torrents. Tried on a real ZerOS. Left of 0.4.0: links from the browser to the server."
+  },
+  {
+   "date": "2026-12-26",
    "change": "ZDM Server tells Jellyfin about new files, and has an image for ZerOS, Docker and Raspberry Pi. Left of 0.4.0: Transmission, links from the browser, and a try on a real ZerOS."
   },
   {

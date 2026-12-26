@@ -16,20 +16,25 @@ impl std::fmt::Debug for Jellyfin {
     }
 }
 
+/// The address of a program on the web, without anything that belongs to a sign-in or a question.
+pub(crate) fn web_address(address: &str) -> Option<String> {
+    let address = address.trim().trim_end_matches('/');
+    let url = reqwest::Url::parse(address).ok()?;
+    let good = matches!(url.scheme(), "http" | "https")
+        && url.host().is_some()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.query().is_none()
+        && url.fragment().is_none();
+    good.then(|| address.into())
+}
+
 impl Jellyfin {
     /// None if the address or the key can't be right.
     pub fn new(address: &str, key: &str) -> Option<Self> {
-        let (address, key) = (address.trim().trim_end_matches('/'), key.trim());
-        let url = reqwest::Url::parse(address).ok()?;
-        let good = matches!(url.scheme(), "http" | "https")
-            && url.host().is_some()
-            && url.username().is_empty()
-            && url.password().is_none()
-            && url.query().is_none()
-            && url.fragment().is_none()
-            && (16..=128).contains(&key.len())
-            && key.bytes().all(|b| b.is_ascii_alphanumeric());
-        good.then(|| Self { address: address.into(), key: key.into() })
+        let key = key.trim();
+        let good = (16..=128).contains(&key.len()) && key.bytes().all(|b| b.is_ascii_alphanumeric());
+        Some(Self { address: web_address(address).filter(|_| good)?, key: key.into() })
     }
 
     async fn ask(&self, method: reqwest::Method, path: &str) -> Result<reqwest::Response, String> {
