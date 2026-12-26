@@ -51,6 +51,44 @@ fn part_name(path: &str) -> String {
     format!("{folder}/.{}.{:016x}.zdmpart", &name[..end], RandomState::new().hash_one(path))
 }
 
+/// The two steps `swap` is made of.
+pub(crate) trait Moves: Sync {
+    fn move_file(&self, from: &str, to: &str) -> impl Future<Output = Result<(), Problem>> + Send;
+    fn drop_file(&self, path: &str) -> impl Future<Output = Result<(), Problem>> + Send;
+}
+
+impl Moves for Sftp {
+    async fn move_file(&self, from: &str, to: &str) -> Result<(), Problem> {
+        in_time(async { Ok(self.files.rename(from, to).await?) }).await
+    }
+
+    async fn drop_file(&self, path: &str) -> Result<(), Problem> {
+        in_time(async { Ok(self.files.remove_file(path).await?) }).await
+    }
+}
+
+/// Puts `part` in the place of `target` on a server that doesn't move over another file. The old one steps aside and goes
+/// only when the new one is there, so that whatever breaks, a whole file is left.
+pub(crate) async fn swap(on: &impl Moves, part: &str, target: &str) -> Result<(), Problem> {
+    let aside = part_name(target);
+    if let Err(why) = on.move_file(target, &aside).await {
+        // It may have happened, and only the answer was lost.
+        let _ = on.move_file(&aside, target).await;
+        return Err(why);
+    }
+    if let Err(why) = on.move_file(part, target).await {
+        return Err(match on.move_file(&aside, target).await {
+            Ok(()) => why,
+            Err(_) => {
+                let name = aside.rsplit('/').next().unwrap_or_default();
+                Problem::Other(format!("It broke off. The file from before may now be called {name}"))
+            }
+        });
+    }
+    let _ = on.drop_file(&aside).await;
+    Ok(())
+}
+
 /// Who may read and write a file once it has arrived.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Who {
@@ -203,22 +241,22 @@ impl Sftp {
 
     /// Gives a file that has arrived its real name.
     async fn settle(&self, part: &str, target: &str, replace: bool) -> Result<(), Problem> {
-        in_time(async {
-            if replace {
-                if self.files.posix_rename(part, target).await? {
-                    return Ok(());
-                }
-                // An old server: for a moment there is neither.
-                match self.files.remove_file(target).await {
-                    Err(e) if !missing(&e) => return Err(e.into()),
-                    _ => {}
-                }
-            } else if self.files.symlink_metadata(target).await.is_ok() {
-                return Err(Problem::Exists);
+        if replace && in_time(async { Ok(self.files.posix_rename(part, target).await?) }).await? {
+            return Ok(());
+        }
+        let there = in_time(async {
+            match self.files.symlink_metadata(target).await {
+                Ok(_) => Ok(true),
+                Err(e) if missing(&e) => Ok(false),
+                Err(e) => Err(e.into()),
             }
-            Ok(self.files.rename(part, target).await?)
-        })
-        .await
+        });
+        match (there.await?, replace) {
+            (false, _) => self.move_file(part, target).await,
+            (true, false) => Err(Problem::Exists),
+            // An old server.
+            (true, true) => swap(self, part, target).await,
+        }
     }
 
     /// One that must not be there yet.
@@ -478,5 +516,71 @@ impl Shelf {
 
     pub async fn delete(self, to: Address, path: String) -> Result<(), Problem> {
         each!(self.on(&to).await?, on => on.delete(&path).await)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+
+    use super::*;
+
+    type Files = HashMap<String, &'static str>;
+
+    /// Breaks at one step, before it has happened or after: only the answer is lost then.
+    struct Breaks {
+        files: Mutex<Files>,
+        step: AtomicU64,
+        at: u64,
+        happened: bool,
+    }
+
+    impl Breaks {
+        fn work(&self, act: impl Fn(&mut Files) -> Result<(), Problem>) -> Result<(), Problem> {
+            let mut files = self.files.lock().unwrap();
+            if self.step.fetch_add(1, Ordering::Relaxed) != self.at {
+                return act(&mut files);
+            }
+            if self.happened {
+                let _ = act(&mut files);
+            }
+            Err(Problem::Unreachable("gone".into()))
+        }
+    }
+
+    impl Moves for Breaks {
+        async fn move_file(&self, from: &str, to: &str) -> Result<(), Problem> {
+            self.work(|files| {
+                // It doesn't move over another file.
+                if files.contains_key(to) {
+                    return Err(Problem::Exists);
+                }
+                let file = files.remove(from).ok_or(Problem::NotFound)?;
+                files.insert(to.into(), file);
+                Ok(())
+            })
+        }
+
+        async fn drop_file(&self, path: &str) -> Result<(), Problem> {
+            self.work(|files| files.remove(path).map(drop).ok_or(Problem::NotFound))
+        }
+    }
+
+    #[tokio::test]
+    async fn z29_a_whole_file_is_left_whatever_breaks() {
+        for (at, happened) in (0..6).flat_map(|at| [(at, false), (at, true)]) {
+            let files = HashMap::from([("/a/part".to_string(), "new"), ("/a/file".to_string(), "old")]);
+            let on = Breaks { files: Mutex::new(files), step: AtomicU64::new(0), at, happened };
+            let done = swap(&on, "/a/part", "/a/file").await;
+            let files = on.files.into_inner().unwrap();
+            // The caller throws the part away after an error.
+            let old = files.iter().any(|(name, file)| *file == "old" && name != "/a/part");
+            let new = files.get("/a/file") == Some(&"new");
+            assert!(old || new, "{at} {happened}: {files:?}");
+            assert!(done.is_err() || new, "{at} {happened}: {files:?}");
+            // Where nothing else broke, the old one is back under its name.
+            assert!(done.is_ok() || files.contains_key("/a/file"), "{at} {happened}: {files:?}");
+        }
     }
 }

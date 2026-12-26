@@ -25,6 +25,8 @@ These are conditions for release, not wishes. Reporting a problem: [SECURITY.md]
   begin it again. What remains: without https nothing can prove who answers. That is why ZDM warns.
 - FTP only with TLS, for the commands and for the files, and only to the computer that was signed in to. A name with a line break in it, which
   would begin another command, is refused.
+- Where a server can't move over another file, the old one steps aside first and goes only when the new one is in its place. Whatever breaks, a
+  whole file is left.
 - S3: the secret key is never sent, only signatures made with it, and always over https.
 - A certificate the system doesn't vouch for is shown to a person before the password is sent. Only this very certificate counts from then on.
 - Names of folders and containers never become a part of a command on a server: the command reads them as a line. Containers must also

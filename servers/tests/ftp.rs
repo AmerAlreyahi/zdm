@@ -204,6 +204,12 @@ async fn z29_uploads_and_changes() {
     shelf.clone().make_folder(to.clone(), at("made")).await.unwrap();
     assert_eq!(shelf.clone().rename(to.clone(), at("made"), at("My films")).await, Err(Problem::Exists));
     shelf.clone().rename(to.clone(), at("made"), at("My films/deep")).await.unwrap();
+    // Deep, with files at each step and names that look like others.
+    std::fs::create_dir_all(home.join("My films/deep/deeper/deep")).unwrap();
+    std::fs::create_dir_all(home.join("My films/other one")).unwrap();
+    for file in ["My films/a", "My films/deep/b c", "My films/deep/deeper/deep/d", "My films/other one/e"] {
+        std::fs::write(home.join(file), "x").unwrap();
+    }
     shelf.clone().delete(to.clone(), at("My films")).await.unwrap();
     assert!(!home.join("My films").exists() && on.dir.join("ftp/outside.txt").exists());
     assert_eq!(shelf.clone().delete(to.clone(), at("My films")).await, Err(Problem::NotFound));

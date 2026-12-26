@@ -6,17 +6,19 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 use suppaftp::list::{File as Line, ListParser};
 use suppaftp::tokio::{AsyncRustlsConnector, AsyncRustlsFtpStream, AsyncRustlsStream, TransferStream};
 use suppaftp::types::FileType;
-use suppaftp::{FtpError, Mode};
+use suppaftp::{FtpError, Mode, Status};
 use tokio::io::{AsyncReadExt as _, AsyncSeekExt as _, AsyncWriteExt as _};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use zdm_core::remote::Bytes;
 
 use crate::cert::Check;
-use crate::change::{Target, Way, Who};
+use crate::change::{Moves, Target, Way, Who, swap};
 use crate::sftp::in_time;
 use crate::{Address, Entry, Kind, Problem, SignIn, is_a_name};
 
 const PIECE: usize = 64 * 1024;
+/// A folder that needs more words than this is not one a person can look through.
+const LONGEST: usize = 32 << 20;
 /// Each transfer needs a connection of its own, and many servers allow only a few for one person.
 const TRANSFERS: usize = 3;
 /// Servers hang up on those who say nothing for a while.
@@ -79,6 +81,110 @@ fn entry(line: &Line) -> Option<Entry> {
 fn around(path: &str) -> (&str, &str) {
     let (folder, name) = path.trim_end_matches('/').rsplit_once('/').unwrap_or(("", path));
     (if folder.is_empty() { "/" } else { folder }, name)
+}
+
+impl Moves for Ftp {
+    async fn move_file(&self, from: &str, to: &str) -> Result<(), Problem> {
+        self.ask(async |line| Ok(line.rename(from, to).await?)).await
+    }
+
+    async fn drop_file(&self, path: &str) -> Result<(), Problem> {
+        self.remove_file(path).await
+    }
+}
+
+/// Goes to a folder. The answer is where the server says that is.
+async fn stand(line: &mut Open, folder: &str) -> Result<String, Problem> {
+    in_time(async {
+        line.cwd(folder).await?;
+        Ok(line.pwd().await?)
+    })
+    .await
+}
+
+/// Goes into the folder `name` of the one this connection stands in, and makes sure that it is there and nowhere else.
+async fn enter(line: &mut Open, around: &str, name: &str) -> Result<String, Problem> {
+    let is = format!("{}/{name}", around.trim_end_matches('/'));
+    if stand(line, name).await? == is { Ok(is) } else { Err(changed()) }
+}
+
+fn changed() -> Problem {
+    Problem::Other("Somebody changed this folder while it was being deleted.".into())
+}
+
+/// Deletes the folder `name` of the one this connection stands in, with everything in it.
+async fn empty(line: &mut Open, base: &str, name: &str) -> Result<(), Problem> {
+    // The folders on the way down, and for each those that are left in it.
+    let mut way: Vec<(String, Vec<String>)> = Vec::new();
+    let mut next = Some(name.to_string());
+    loop {
+        if let Some(name) = next.take() {
+            if way.len() > DEEPEST {
+                return Err(Problem::Other("There are too many folders inside of each other.".into()));
+            }
+            let around = way.last().map_or(base, |w| &w.0);
+            let here = enter(line, around, &name).await?;
+            let mut folders = Vec::new();
+            for entry in in_time(look(line)).await? {
+                if entry.kind == Kind::Folder {
+                    folders.push(entry.name);
+                } else {
+                    in_time(async { Ok(line.rm(&entry.name).await?) }).await?;
+                }
+            }
+            way.push((here, folders));
+        }
+        let Some((here, folders)) = way.last_mut() else { return Ok(()) };
+        if let Some(name) = folders.pop() {
+            next = Some(name);
+            continue;
+        }
+        // Empty: back to the folder around it, which has to be the same as before.
+        let name = around(here).1.to_string();
+        way.pop();
+        let around = way.last().map_or(base, |w| &w.0);
+        if stand(line, around).await? != *around {
+            return Err(changed());
+        }
+        in_time(async { Ok(line.rmdir(&name).await?) }).await?;
+    }
+}
+
+/// What is in the folder this connection stands in.
+async fn look(line: &mut Open) -> Result<Vec<Entry>, Problem> {
+    let (words, exact) = match said(line, "MLSD").await {
+        Ok(words) => (words, true),
+        // Servers from before 2007 don't know it.
+        Err(FtpError::UnexpectedResponse(_)) => (said(line, "LIST").await?, false),
+        Err(e) => return Err(e.into()),
+    };
+    let words = words.ok_or_else(|| Problem::Other("This folder is too large.".into()))?;
+    let read = |line: &str| {
+        if exact {
+            return ListParser::parse_mlsd(line).ok();
+        }
+        ListParser::parse_posix(line).or_else(|_| ListParser::parse_dos(line)).ok()
+    };
+    let mut all: Vec<Entry> = words.lines().filter_map(read).filter_map(|l| entry(&l)).collect();
+    all.sort_by_cached_key(|e| (e.kind != Kind::Folder, e.name.to_lowercase(), e.name.clone()));
+    Ok(all)
+}
+
+/// The whole answer to a command that is answered like a file. None if it is too long.
+async fn said(line: &mut Open, command: &str) -> Result<Option<String>, FtpError> {
+    let begins = [Status::AboutToSend, Status::AlreadyOpen];
+    let (_, mut stream) = line.custom_data_command(command, &begins).await?;
+    let mut all = Vec::new();
+    loop {
+        if all.len() > LONGEST {
+            return Ok(None);
+        }
+        if stream.read_buf(&mut all).await.map_err(FtpError::ConnectionError)? == 0 {
+            break;
+        }
+    }
+    stream.finish().await?;
+    Ok(Some(String::from_utf8_lossy(&all).into_owned()))
 }
 
 impl Ftp {
@@ -165,27 +271,12 @@ impl Ftp {
 
     pub async fn list(&self, folder: &str) -> Result<Vec<Entry>, Problem> {
         let folder = plain(folder)?;
-        let lines = self.ask(async |line| {
+        self.ask(async |line| {
             // This way names with spaces are no riddle for old servers, and a folder that isn't there is said to be so.
             line.cwd(folder).await?;
-            match line.mlsd(None).await {
-                Ok(lines) => Ok((lines, true)),
-                // Servers from before 2007 don't know it.
-                Err(FtpError::UnexpectedResponse(_)) => Ok((line.list(None).await?, false)),
-                Err(e) => Err(e.into()),
-            }
-        });
-        let (lines, exact) = lines.await?;
-        let read = |line: &String| {
-            let line = line.trim_end_matches(['\r', '\n']);
-            if exact {
-                return ListParser::parse_mlsd(line).ok();
-            }
-            ListParser::parse_posix(line).or_else(|_| ListParser::parse_dos(line)).ok()
-        };
-        let mut all: Vec<Entry> = lines.iter().filter_map(read).filter_map(|l| entry(&l)).collect();
-        all.sort_by_cached_key(|e| (e.kind != Kind::Folder, e.name.to_lowercase(), e.name.clone()));
-        Ok(all)
+            look(line).await
+        })
+        .await
     }
 
     /// What is there. FTP has no good question for it, so the folder around it is looked through.
@@ -280,13 +371,12 @@ impl Ftp {
         if there.is_some() && !replace {
             return Err(Problem::Exists);
         }
-        let moved = self.ask(async |line| Ok(line.rename(part, target).await?)).await;
-        if moved.is_ok() || there.is_none() {
-            return moved;
+        match self.move_file(part, target).await {
+            // Without an answer nobody knows what has happened. Nothing more is touched.
+            Err(why @ Problem::Unreachable(_)) => Err(why),
+            Err(_) if there.is_some() => swap(self, part, target).await,
+            moved => moved,
         }
-        // Some servers don't move over another file. For a moment there is neither.
-        self.ask(async |line| Ok(line.rm(target).await?)).await?;
-        self.ask(async |line| Ok(line.rename(part, target).await?)).await
     }
 
     pub async fn rename(&self, from: &str, to: &str) -> Result<(), Problem> {
@@ -326,27 +416,19 @@ impl Ftp {
             Some(there) if there.kind != Kind::Folder => return self.remove_file(path).await,
             Some(_) => {}
         }
-        // Emptied from the inside out. A folder stands here twice: before its content, and after it.
-        let mut left = vec![(path.to_string(), false, 0)];
-        while let Some((folder, empty, deep)) = left.pop() {
-            if empty {
-                self.ask(async |line| Ok(line.rmdir(&folder).await?)).await?;
-                continue;
-            }
-            if deep > DEEPEST {
-                return Err(Problem::Other("There are too many folders inside of each other.".into()));
-            }
-            left.push((folder.clone(), true, deep));
-            for entry in self.list(&folder).await? {
-                let inside = format!("{folder}/{}", entry.name);
-                if entry.kind == Kind::Folder {
-                    left.push((inside, false, deep + 1));
-                } else {
-                    self.remove_file(&inside).await?;
-                }
-            }
+        let (folder, name) = around(path);
+        // All on one connection that stands in the folder it empties, and names without a way: so a link that somebody
+        // puts in the place of a folder leads nowhere else.
+        let mut line = self.line().await?;
+        let done = async {
+            let base = stand(&mut line, folder).await?;
+            empty(&mut line, &base, name).await
+        };
+        let done = done.await;
+        if !matches!(done, Err(Problem::Unreachable(_))) {
+            self.give_back(line);
         }
-        Ok(())
+        done
     }
 
     /// Hangs up. Transfers that go on end with an error.
@@ -365,14 +447,20 @@ pub struct Reading {
 
 impl Reading {
     pub async fn next(&mut self) -> Result<Option<Bytes>, Problem> {
-        let Some(stream) = &mut self.stream else { return Ok(None) };
         in_time(async {
+            let Some(stream) = &mut self.stream else { return Ok(None) };
             let mut piece = Vec::with_capacity(PIECE);
             match stream.read_buf(&mut piece).await {
-                Ok(0) => Ok(None),
-                Ok(_) => Ok(Some(piece.into())),
-                Err(e) => Err(Problem::Unreachable(e.to_string())),
+                Ok(0) => {}
+                Ok(_) => return Ok(Some(piece.into())),
+                Err(e) => return Err(Problem::Unreachable(e.to_string())),
             }
+            // A transfer that broke off looks like the end. Only the server knows whether that was all.
+            match self.stream.take() {
+                Some(stream) => stream.finish().await.map_err(|e| Problem::Unreachable(e.to_string())),
+                None => Ok(()),
+            }?;
+            Ok(None)
         })
         .await
     }
