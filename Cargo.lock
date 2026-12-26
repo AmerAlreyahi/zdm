@@ -9058,6 +9058,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "zdm-server"
+version = "0.1.0"
+dependencies = [
+ "rustix 1.1.7",
+]
+
+[[package]]
 name = "zdm-servers"
 version = "0.1.0"
 dependencies = [

@@ -5,8 +5,9 @@ These are conditions for release, not wishes. Reporting a problem: [SECURITY.md]
 ## Shared folders (ZDM Server)
 
 1. Rights are checked on the server, for every request, for each person and folder. A new person gets nothing until the owner gives it.
-2. Nothing leads out of a shared folder: folders are opened step by step from an open handle, never by name after a check, and links are
-   never followed. A test that swaps folders for links while files are read must find no way out before any release.
+2. Nothing leads out of a shared folder: Linux itself follows every way from an open handle and refuses links and ways out in the same step
+   (`openat2`, Linux 5.6 or newer; on an older one nothing is shared). A test changes folders for links as fast as it can while files are
+   read and written, and must find no way out. Without the protection the same test finds one at once.
 3. Whole drives, user folders and system folders can't be shared: a file put where programs start by themselves would run.
 4. Deleted files go to a bin for 30 days. The owner can forbid deleting and set an end date for a person.
 5. Only ordinary permissions can be set from outside, never run-as-owner.

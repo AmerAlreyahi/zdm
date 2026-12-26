@@ -1,0 +1,13 @@
+[package]
+name = "zdm-server"
+description = "ZDM Server: folders for several people, on a server of one's own"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { version = "1.1", features = ["fs"] }
+
+[lints]
+workspace = true
