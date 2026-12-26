@@ -50,7 +50,7 @@ impl On {
         match self {
             Self::Ssh(on) => on.is_open(),
             // Each request stands for itself.
-            Self::Dav(_) => true,
+            Self::Dav(on) => !on.is_over(),
         }
     }
 
@@ -149,6 +149,11 @@ impl Shelf {
     async fn get(&self, name: &str) -> Result<On, Refusal> {
         let place = self.all().get(name).cloned().ok_or(Refusal::Nobody)?;
         let mut on = place.on.lock().await;
+        if matches!(&*on, On::Dav(on) if on.is_over()) {
+            // In the open the password is only sent again when a person says so.
+            self.all().retain(|_, now| !Arc::ptr_eq(now, &place));
+            return Err(Refusal::Nobody);
+        }
         if !on.is_open() {
             // The same key and the same sign-in as before, or none at all.
             let again = connect(&place.to, place.key.as_deref(), &place.with).await;

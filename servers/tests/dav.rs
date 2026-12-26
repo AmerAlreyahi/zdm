@@ -218,3 +218,55 @@ async fn z27_uploads_and_changes() {
     // Every single question had the sign-in, and only the right one.
     assert!(on.heard.lock().unwrap().iter().all(|w| w == GOOD));
 }
+
+/// A name, unlike 127.0.0.1, may mean another computer in another network.
+#[tokio::test(flavor = "multi_thread")]
+async fn z27_in_the_open_nothing_is_said_again_after_a_break() {
+    let mut on = nas(None).await;
+    on.to.host = "localhost".into();
+    std::fs::write(on.dir.join("home/big"), different(2_000_000)).unwrap();
+    let shelf = open(&on).await;
+    let engine = Engine::open(&on.dir.join("engine"), Arc::new(shelf.clone())).unwrap();
+    engine.set_settings(zdm_core::Settings { down_limit: 4_000_000, ..engine.settings() });
+    let new = New {
+        url: shelf::link(&on.to, "/dav/home/big"),
+        name: String::new(),
+        folder: on.dir.join("here").display().to_string(),
+        connections: 2,
+        start_at: None,
+        queue: None,
+        sha256: None,
+        visit: Visit::default(),
+    };
+    on.cuts.store(50, Ordering::Relaxed);
+    let id = engine.add(new).await.unwrap();
+    let stuck = loop {
+        let d = engine.list().into_iter().find(|d| d.id == id).unwrap();
+        if matches!(d.state, State::Done | State::NeedsYou) {
+            break d;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
+    assert_eq!(stuck.problem, Some(zdm_core::Problem::SignIn), "{:?}", stuck.state);
+    on.cuts.store(0, Ordering::Relaxed);
+    let asked = on.heard.lock().unwrap().len();
+    assert!(matches!(shelf.clone().look(on.to.clone(), None).await, Err(Problem::Unreachable(_))));
+    engine.resume(id);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(on.heard.lock().unwrap().len(), asked, "asked again without a person");
+    // A person connects, and it goes on.
+    let again = shelf::connect(&on.to, None, &password("right")).await.unwrap();
+    shelf.put(on.to.clone(), None, password("right"), again);
+    engine.set_settings(zdm_core::Settings { down_limit: 0, ..engine.settings() });
+    engine.resume(id);
+    let done = loop {
+        let d = engine.list().into_iter().find(|d| d.id == id).unwrap();
+        if d.state == State::Done {
+            break d;
+        }
+        assert_ne!(d.state, State::NeedsYou, "{:?}", d.problem);
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
+    assert!(std::fs::read(&done.path).unwrap() == different(2_000_000));
+    engine.close().await;
+}

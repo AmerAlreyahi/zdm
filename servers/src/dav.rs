@@ -1,8 +1,9 @@
 //! Files over WebDAV, as Nextcloud and many storage boxes have them.
 //!
 //! Every request carries the password, so it goes to nobody but the address the person gave: ZDM follows no redirect.
+use std::net::{IpAddr, UdpSocket};
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use futures_util::stream;
@@ -13,7 +14,7 @@ use tokio::io::{AsyncReadExt as _, AsyncSeekExt as _};
 use zdm_core::remote::Bytes;
 
 use crate::change::{Target, Way, Who};
-use crate::{Address, Entry, Kind, Problem, SignIn, is_a_name, shelf};
+use crate::{Address, Entry, Kind, Problem, Protocol, SignIn, is_a_name, shelf};
 
 const PIECE: usize = 256 * 1024;
 /// A folder that needs more words than this is not one a person can look through.
@@ -26,6 +27,33 @@ pub struct Dav {
     http: Client,
     to: Address,
     password: String,
+    /// Only for an address without https, where nothing proves who answers.
+    watch: Option<Watch>,
+}
+
+/// Ends a connection in the open when it breaks or this computer is in another network: the same address may belong to
+/// somebody else there, who would be told the password with the next question.
+struct Watch {
+    /// The address this computer had in the network when a person pressed Connect.
+    here: Option<IpAddr>,
+    over: AtomicBool,
+}
+
+/// The address this computer has on the way to a server. Nothing is sent.
+fn here(to: &Address) -> Option<IpAddr> {
+    let host = to.host.trim_start_matches('[').trim_end_matches(']');
+    let way = |own: &str| {
+        let socket = UdpSocket::bind(own).ok()?;
+        socket.connect((host, to.port)).ok()?;
+        Some(socket.local_addr().ok()?.ip())
+    };
+    way("0.0.0.0:0").or_else(|| way("[::]:0"))
+}
+
+/// This very computer needs no protection from a network.
+fn stays_here(to: &Address) -> bool {
+    let host = to.host.trim_start_matches('[').trim_end_matches(']');
+    host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
 }
 
 impl From<reqwest::Error> for Problem {
@@ -154,12 +182,43 @@ impl Dav {
             .connect_timeout(Duration::from_secs(20))
             .read_timeout(Duration::from_secs(60))
             .build()?;
-        let on = Self { http, to: to.clone(), password: password.0.clone() };
+        let watch = if to.kind == Protocol::OpenDav && !stays_here(to) {
+            let to = to.clone();
+            let here = tokio::task::spawn_blocking(move || here(&to)).await.ok().flatten();
+            Some(Watch { here, over: AtomicBool::new(false) })
+        } else {
+            None
+        };
+        let on = Self { http, to: to.clone(), password: password.0.clone(), watch };
         let home = on.home();
         match on.ask(&home, "0").await?.iter().any(|t| t.folder) {
             true => Ok(on),
             false => Err(Problem::Other("This address is not a folder.".into())),
         }
+    }
+
+    /// Over for good: only a person may begin again.
+    pub(crate) fn is_over(&self) -> bool {
+        self.watch.as_ref().is_some_and(|w| w.over.load(Ordering::Relaxed))
+    }
+
+    /// Asked before each question that carries the password.
+    async fn may_ask(&self) -> Result<(), Problem> {
+        let Some(watch) = &self.watch else { return Ok(()) };
+        let to = self.to.clone();
+        let now = tokio::task::spawn_blocking(move || here(&to)).await.ok().flatten();
+        if now != watch.here {
+            watch.over.store(true, Ordering::Relaxed);
+        }
+        if self.is_over() { Err(Problem::Unreachable("The network has changed.".into())) } else { Ok(()) }
+    }
+
+    /// An answer that broke off.
+    fn broke(&self, e: reqwest::Error) -> Problem {
+        if let Some(watch) = &self.watch {
+            watch.over.store(true, Ordering::Relaxed);
+        }
+        e.into()
     }
 
     /// The folder of the address.
@@ -168,7 +227,7 @@ impl Dav {
     }
 
     fn url(&self, path: &str) -> Result<Url, Problem> {
-        let scheme = if self.to.kind == crate::Protocol::Dav { "https" } else { "http" };
+        let scheme = if self.to.kind == Protocol::Dav { "https" } else { "http" };
         let url = format!("{scheme}://{}{}", shelf::host(&self.to), shelf::path(path));
         Url::parse(&url).map_err(|_| Problem::Other("This address isn’t valid.".into()))
     }
@@ -179,8 +238,9 @@ impl Dav {
     }
 
     async fn send_it(&self, request: reqwest::RequestBuilder) -> Result<Response, Problem> {
+        self.may_ask().await?;
         match tokio::time::timeout(PATIENCE, request.send()).await {
-            Ok(answer) => Ok(answer?),
+            Ok(answer) => answer.map_err(|e| self.broke(e)),
             Err(_) => Err(Problem::Unreachable("No answer.".into())),
         }
     }
@@ -193,7 +253,7 @@ impl Dav {
             return Err(refusal(&answer));
         }
         let mut xml = Vec::new();
-        while let Some(piece) = answer.chunk().await? {
+        while let Some(piece) = answer.chunk().await.map_err(|e| self.broke(e))? {
             xml.extend_from_slice(&piece);
             if xml.len() > LONGEST {
                 return Err(Problem::Other("This folder is too large.".into()));
@@ -233,7 +293,7 @@ impl Dav {
     /// The file from `from` on, its size, and something that changes when it does. A server that sends only whole files
     /// gives no size: then nobody asks it for pieces.
     pub async fn read(
-        &self,
+        self: &Arc<Self>,
         path: &str,
         from: u64,
     ) -> Result<(Reading, Option<u64>, Option<String>), Problem> {
@@ -247,11 +307,11 @@ impl Dav {
         let version = tag.or_else(|| word(header::LAST_MODIFIED)).map(str::to_string);
         match answer.status().as_u16() {
             206 if range.is_some_and(|r| r.starts_with(&format!("{from}-"))) => {
-                Ok((Reading(Some(answer)), whole, version))
+                Ok((Reading { answer: Some(answer), on: self.clone() }, whole, version))
             }
-            200 if from == 0 => Ok((Reading(Some(answer)), None, None)),
+            200 if from == 0 => Ok((Reading { answer: Some(answer), on: self.clone() }, None, None)),
             // An empty file has no first byte.
-            416 if from == 0 => Ok((Reading(None), Some(0), version)),
+            416 if from == 0 => Ok((Reading { answer: None, on: self.clone() }, Some(0), version)),
             200..=299 | 416 => Err(Problem::Other("It sent another piece than it was asked for.".into())),
             _ => Err(refusal(&answer)),
         }
@@ -294,13 +354,14 @@ impl Dav {
             way.sent.fetch_add(n as u64, Ordering::Relaxed);
             Ok(Some((Bytes::from(piece), (file, left - n as u64, way))))
         });
+        self.may_ask().await?;
         *begun = true;
         let request = self.request("PUT", part)?.header(header::CONTENT_LENGTH, size);
         let answer = request.body(Body::wrap_stream(pieces)).send().await;
         if way.stop.load(Ordering::Relaxed) {
             return Err(Problem::Stopped);
         }
-        good(answer?)?;
+        good(answer.map_err(|e| self.broke(e))?)?;
         match self.about(part).await? {
             Some(there) if there.size.is_none_or(|there| there == size) => Ok(()),
             _ => Err(Problem::Other("The file didn’t arrive whole.".into())),
@@ -351,13 +412,16 @@ impl Dav {
     }
 }
 
-/// None for an empty file.
-pub struct Reading(Option<Response>);
+pub struct Reading {
+    /// None for an empty file.
+    answer: Option<Response>,
+    on: Arc<Dav>,
+}
 
 impl Reading {
     pub async fn next(&mut self) -> Result<Option<Bytes>, Problem> {
-        match &mut self.0 {
-            Some(answer) => Ok(answer.chunk().await?),
+        match &mut self.answer {
+            Some(answer) => answer.chunk().await.map_err(|e| self.on.broke(e)),
             None => Ok(None),
         }
     }
