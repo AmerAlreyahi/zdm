@@ -382,7 +382,7 @@
     {
      "id": "Z-32",
      "title": "People, folders and rights",
-     "status": "in-progress",
+     "status": "done",
      "depends": [
       "Z-31"
      ]
@@ -390,7 +390,7 @@
     {
      "id": "Z-33",
      "title": "The server's page in the browser",
-     "status": "in-progress",
+     "status": "done",
      "depends": [
       "Z-32"
      ]
@@ -414,7 +414,7 @@
     {
      "id": "Z-36",
      "title": "Jellyfin and Transmission",
-     "status": "in-progress",
+     "status": "done",
      "depends": [
       "Z-34"
      ]
@@ -422,7 +422,7 @@
     {
      "id": "Z-37",
      "title": "SFTP for FileZilla",
-     "status": "in-progress",
+     "status": "done",
      "depends": [
       "Z-32"
      ]
@@ -641,6 +641,10 @@
  ],
  "archive": [],
  "changelog": [
+  {
+   "date": "2026-12-26",
+   "change": "FileZilla 3.66 tried on ZDM Server: list, download, upload, overwrite, rename, delete, a folder of 40 files, and no writing where somebody may only read. People, the page, Jellyfin and Transmission, and SFTP are done."
+  },
   {
    "date": "2026-12-26",
    "change": "From the browser and from Add a link, a download can go to a ZDM Server. Left of 0.4.0: publishing its image, and trying it with a real FileZilla and through the ZerOS sign-in."

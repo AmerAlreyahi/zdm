@@ -65,6 +65,7 @@ Whole disks, folders of the system and whole or hidden folders of a person can't
 - **With ZDM:** add somebody on the page and send them the invitation. They paste it in **Servers**, **Add a server**. Do the same for yourself.
   First write under **Settings** how people reach the server, for example `192.168.1.5`: the invitation carries that address.
 - **With FileZilla:** switch it on in the settings, then make a password for that person.
+  Files appear only when they are whole. An upload that broke off leaves nothing behind, so FileZilla sends that file again from the start.
 
 People at home reach the server under its address there. From outside, use Tailscale or another private network instead of opening your router.
 
