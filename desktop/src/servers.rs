@@ -82,9 +82,14 @@ impl Saved {
         }
     }
 
-    /// ZDM may sign in without a question: its key is known, or TLS checks who it is.
+    /// ZDM may sign in by itself: its key is known, or TLS checks who it is.
     fn is_known(&self) -> bool {
-        self.kind != Protocol::Sftp || self.key.is_some()
+        match self.kind {
+            Protocol::Sftp => self.key.is_some(),
+            Protocol::Dav => true,
+            // Nothing proves who answers, and the password goes out in the open: in another network, to anybody.
+            Protocol::OpenDav => false,
+        }
     }
 }
 

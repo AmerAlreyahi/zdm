@@ -1224,6 +1224,18 @@ fn z23_zdm_connects_by_itself_when_downloads_wait() {
     wait(&mut s);
     assert!(s.app.servers.is_open(1) && s.get(1).state != State::NeedsYou);
     assert_eq!(s.app.page, Page::List(None), "nobody is taken elsewhere");
+    // Without encryption ZDM never signs in by itself: in another network anybody could answer.
+    for (kind, asks) in [(zdm_servers::Protocol::OpenDav, false), (zdm_servers::Protocol::Dav, true)] {
+        s.app.servers.live.clear();
+        s.app.servers.all[0].kind = kind;
+        s.sample.edit(Id(1), |d| {
+            d.url = format!("{}://me@nas.example:22/a.iso", kind.scheme());
+            (d.state, d.problem) = (State::NeedsYou, Some(zdm_protocol::Problem::SignIn));
+        });
+        s.tell(Message::Tick);
+        assert_eq!(!s.app.servers.live.is_empty(), asks, "{kind:?}");
+    }
+    s.app.servers.all[0].kind = zdm_servers::Protocol::Sftp;
     // With another key it says nothing and asks nothing; whoever opens the page sees why.
     *server.key.lock().unwrap() = "second".into();
     server.heard.lock().unwrap().clear();

@@ -39,7 +39,8 @@ work the same there; a terminal, status and Docker need SSH.
 4. Double-click opens a folder. Choose files or whole folders and press **Download**, or use the right mouse button.
 
 These downloads work like all others: in parts, with pause, queues and the speed limit. When the connection breaks, ZDM signs in again by
-itself. After a restart, ZDM connects by itself to servers that downloads wait for, if it knows how to sign in.
+itself. After a restart, ZDM connects by itself to servers that downloads wait for, if it knows how to sign in. Not to addresses without https: there
+you press **Connect**.
 
 **The key has changed?** Then ZDM stops and sends nothing. The server was set up again, or somebody stands between you and it. Ask first.
 
