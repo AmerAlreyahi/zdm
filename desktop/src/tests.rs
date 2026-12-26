@@ -1442,6 +1442,42 @@ fn z36_an_invitation_is_all_one_needs() {
     s.click(words::DOWNLOAD);
     assert_eq!(did(), ["tonight https://site.example/film.mkv /var/www/studio-site"]);
     assert!(s.app.dialog.is_none() && s.app.notice.as_deref() == Some(words::SENT_FAR));
+    // From the browser: ZDM asks where to, connects by itself and shows the folders at the top.
+    drop(s.app.update_servers(crate::servers::Message::Disconnect(2)));
+    use zdm_protocol::door::Answer;
+    let ask = |s: &mut Stage, what| {
+        let (reply, mut said) = crate::door::Reply::new();
+        s.tell(Message::Asked(what, reply));
+        said.try_recv().expect("an answer")
+    };
+    let choose = |url: &str| zdm_protocol::door::Ask::Choose { url: url.into() };
+    assert!(matches!(ask(&mut s, choose("file:///etc/passwd")), Answer::No { .. }) && s.app.dialog.is_none());
+    assert_eq!(ask(&mut s, choose("https://site.example/clip.mkv")), Answer::Ok);
+    assert!(s.find(words::DOWNLOAD_TO).is_some());
+    assert!(matches!(ask(&mut s, choose("https://site.example/x")), Answer::No { .. }), "nothing is lost");
+    let number = s.app.dialog_number;
+    s.tell(Message::Dialog(number, Ask::On(Some(2))));
+    assert!(s.app.servers.is_open(2));
+    {
+        let live = s.app.servers.live.get_mut(&2).unwrap();
+        live.folder = "/".into();
+    }
+    did();
+    assert!(s.find(words::CHOOSE_ONE).is_some());
+    s.click(words::DOWNLOAD);
+    assert!(did().is_empty(), "not before a folder is chosen");
+    let number = s.app.dialog_number;
+    s.tell(Message::Dialog(number, Ask::Folder("content".into())));
+    s.click(words::DOWNLOAD);
+    assert_eq!(did(), ["get https://site.example/clip.mkv /content"]);
+    // And back to this computer, with the same link.
+    assert_eq!(ask(&mut s, choose("https://site.example/clip.mkv")), Answer::Ok);
+    for to in [Some(2), None] {
+        let number = s.app.dialog_number;
+        s.tell(Message::Dialog(number, Ask::On(to)));
+    }
+    assert!(matches!(&s.app.dialog, Some(Dialog::Add(add)) if add.link == "https://site.example/clip.mkv"));
+    s.key(Named::Escape);
     let Way::Key { file } = &new.way else { panic!("{new:?}") };
     assert!(new.key.is_some() && std::path::Path::new(file).exists());
     // The code itself is written down nowhere, and the key goes with the server.

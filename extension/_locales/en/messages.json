@@ -119,6 +119,9 @@
  "menuOne": {
   "message": "Download with ZDM"
  },
+ "menuChoose": {
+  "message": "Download with ZDM to…"
+ },
  "menuAll": {
   "message": "Download all links"
  },

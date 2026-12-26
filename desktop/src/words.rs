@@ -714,6 +714,10 @@ pub const SENDING: &str = "Sending…";
 pub const START_WHEN: &str = "Start";
 pub const ADD_LINK_FAR: &str = "Add a link";
 pub const FAR_SUB: &str = "The server gets the file by itself. Your computer can be off.";
+pub const DOWNLOAD_TO: &str = "Download to";
+pub const CHOOSE_ONE: &str = "Choose a folder of the server.";
+pub const NO_FOLDERS: &str = "This server shows you no folder.";
+pub const ANOTHER_DIALOG: &str = "Something else is open in ZDM. Finish that first.";
 pub const SENT_FAR: &str = "Your server does the rest. Its page shows how far it is.";
 
 pub fn far_title(name: &str) -> String {

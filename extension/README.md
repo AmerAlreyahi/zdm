@@ -30,6 +30,7 @@ With real browsers, a small website and a stand-in for the bridge (none of your 
 | Z-13.5 | The window shows connected, ZDM not running, or ZDM not installed |
 | Z-13.6 | A site can be switched off |
 | Z-13.7 | All links on a page, filtered and sent together; the page is read only when the list is opened |
+| Z-36 | Right-click "Download with ZDM to…": ZDM opens its window for the link, and asks whether it goes to this computer or to a ZDM Server. Only the link is sent, no sign-in |
 | Z-13.8 | Right-click "Download with ZDM"; the message after catching, with "Use the browser" |
 | Z-13.9 | English and Arabic, right to left. **The Arabic has not been read by a native speaker** |
 | Z-13.10 | No inline script, no remote code, text from pages and from ZDM only set as text |
@@ -42,7 +43,7 @@ With real browsers, a small website and a stand-in for the bridge (none of your 
 | `downloads` | See a download start, cancel it once ZDM has it, "Use the browser" |
 | `nativeMessaging` | Talk to ZDM on this computer |
 | `storage` | The options; which downloads were being taken over |
-| `contextMenus` | "Download with ZDM", "Download all links" |
+| `contextMenus` | "Download with ZDM", "Download with ZDM to…", "Download all links" |
 | `activeTab`, `scripting` | Read the links of the page in front, only when the person opens that list |
 | `webRequest` | Notice that a form was sent, so its download is left alone. Nothing is blocked or changed |
 | `cookies` (optional) | The sign-in of the one file being downloaded. Passed to ZDM, never stored or logged |

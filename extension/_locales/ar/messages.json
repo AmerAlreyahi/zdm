@@ -120,6 +120,9 @@
  "menuOne": {
   "message": "تنزيل بواسطة ZDM"
  },
+ "menuChoose": {
+  "message": "تنزيل بواسطة ZDM إلى…"
+ },
  "menuAll": {
   "message": "تنزيل كل الروابط"
  },

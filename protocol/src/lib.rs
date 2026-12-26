@@ -219,6 +219,10 @@ pub mod door {
             #[serde(default)]
             queue: Option<String>,
         },
+        /// Show the window for a new link with this one in it: the person says there where it goes.
+        Choose {
+            url: String,
+        },
         AddMany {
             links: Vec<Link>,
             page: Option<String>,

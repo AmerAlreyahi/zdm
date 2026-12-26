@@ -241,6 +241,13 @@ const granted = build(true);
   assert.equal(menuAdd.cookies, 'session=abc');
   ok('Z-13.8 "Download with ZDM" sends the link with its sign-in (handler called from the test, not the real menu)');
 
+  await b.sw().evaluate(async ([u, t]) => {
+    chrome.contextMenus.onClicked.dispatch({ menuItemId: 'choose', linkUrl: `${u}/f/clip.mp4`, pageUrl: `${u}/` }, t);
+  }, [web.url, tab]);
+  const chosen = await until(() => bridge.take().find((m) => m.type === 'choose'), 'menu choose');
+  assert.deepEqual([chosen.url, 'cookies' in chosen], [`${web.url}/f/clip.mp4`, false]);
+  ok('Z-36 "Download with ZDM to…" sends only the link (handler called from the test, not the real menu)');
+
   const list = await b.own(`popup.html?tab=${tab.id}`);
   await list.locator('#list .li').first().waitFor();
   await list.locator('#filter').fill('frame-*.tif');

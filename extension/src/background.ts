@@ -117,6 +117,7 @@ if (api.downloads.onDeterminingFilename) {
 function menus(): void {
   void api.contextMenus.removeAll().then(() => {
     api.contextMenus.create({ id: 'one', title: t('menuOne'), contexts: ['link', 'image', 'video', 'audio'] });
+    api.contextMenus.create({ id: 'choose', title: t('menuChoose'), contexts: ['link', 'image', 'video', 'audio'] });
     api.contextMenus.create({ id: 'all', title: t('menuAll'), contexts: ['page', 'link'] });
   });
 }
@@ -135,6 +136,10 @@ api.contextMenus.onClicked.addListener((info, tab) => {
   if (!isWeb(url)) return;
   const storeId = (tab as { cookieStoreId?: string } | undefined)?.cookieStoreId;
   const from = { private: tab?.incognito ?? false, ...(storeId ? { storeId } : {}) };
+  if (info.menuItemId === 'choose') {
+    void ask({ type: 'choose', url }).then((reply) => (reply.ok ? undefined : tell(noteFor(reply, url, nameOf(url), from))));
+    return;
+  }
   const page = info.pageUrl ?? '';
   void add(url, { ...from, referrer: page, page })
     .then((reply) => tell(noteFor(reply, url, nameOf(url), from)));

@@ -139,6 +139,8 @@ pub enum Message {
     Sites(Option<PathBuf>),
     /// At night instead of now.
     Tonight(bool),
+    /// To a ZDM Server. None is this computer.
+    On(Option<u32>),
     /// Write over what is there, or leave it.
     Replace(bool),
     Checksum(String),
@@ -309,6 +311,10 @@ impl App {
         let dialog = self.dialog.as_mut().filter(|_| number == self.dialog_number);
         match dialog {
             Some(Dialog::Add(add)) => match message {
+                Message::On(Some(id)) => {
+                    let link = add.link.clone();
+                    return self.open_far(id, link);
+                }
                 Message::Link(_) | Message::AskAgain => {
                     if let Message::Link(link) = message {
                         add.link = link;
@@ -554,6 +560,7 @@ fn add_view<'a>(app: &'a App, to: Say, add: &'a Add) -> Element<'a, AppMessage> 
         link = link.push(answer);
     }
     let mut body = vec![link.into()];
+    body.extend(server_dialogs::place(app, to, None));
     let mut folder = Field::new(&add.folder, words::FOLDER, move |s| to.say(Message::Folder(s)));
     folder.icon = Some(Icon::Folder);
     let browse = ui.icon_button(

@@ -34,5 +34,6 @@ Newest first. Versions follow [semver](https://semver.org).
 - Signed updates: ZDM only installs what was signed with our key.
 - ZDM Server, for Linux: folders for several people, invitations, downloads while your computer is off, SFTP for FileZilla. It tells Jellyfin
   about new files, and hands magnet links to Transmission.
+- A link can go to a ZDM Server instead of this computer, from ZDM and from the browser.
 - The browser extension for Chrome, Edge and Firefox hands downloads over, with the sign-in for that one site. ZDM keeps it in memory only,
   and never sends it to another site.
