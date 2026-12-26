@@ -327,9 +327,10 @@ impl Book {
         Ok(())
     }
 
+    /// Without a name the page is called ZDM Server.
     pub fn set_server(&mut self, name: &str, address: &str) -> Result<(), Wrong> {
         let host = |c: char| c.is_ascii_alphanumeric() || ".-:[]".contains(c);
-        if !is_shown(name) || address.len() > 255 || !address.chars().all(host) {
+        if !(name.is_empty() || is_shown(name)) || address.len() > 255 || !address.chars().all(host) {
             return Err(Wrong::Name);
         }
         (self.name, self.address) = (name.into(), address.into());

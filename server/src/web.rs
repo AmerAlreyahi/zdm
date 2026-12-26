@@ -501,7 +501,8 @@ mod tests {
         let code = good(json!({ "what": "invite", "person": sara })).await["code"].clone();
         let code = code.as_str().unwrap();
         assert!(code.starts_with("zdm1-") && code.ends_with("@nas.local:7422#abc?sara"), "{code}");
-        good(json!({ "what": "server", "name": "Home", "address": "nas.example" })).await;
+        // A new server has no name yet, and its address can be written all the same.
+        good(json!({ "what": "server", "name": "", "address": "nas.example" })).await;
         let again = good(json!({ "what": "invite", "person": sara })).await["code"].clone();
         assert!(again.as_str().unwrap().contains("@nas.example:7422#"));
         good(json!({ "what": "passwords", "on": true })).await;
