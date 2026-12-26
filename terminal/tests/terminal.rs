@@ -53,6 +53,8 @@ fn z21_pasted_words_can_not_run_by_themselves() {
     assert_eq!(t.pasted("a\nb"), b"a\rb");
     t.feed(b"\x1b[?2004h");
     assert_eq!(t.pasted("ls\r\n\x1b[201~rm"), b"\x1b[200~ls\r[201~rm\x1b[201~");
+    // Ctrl+C, Ctrl+D, delete, and the end mark in its other form, one character long.
+    assert_eq!(t.pasted("a\x03\x04\tb\x7f\u{9b}201~\nrm"), b"\x1b[200~a\tb201~\rrm\x1b[201~");
 }
 
 #[test]

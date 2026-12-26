@@ -113,8 +113,9 @@ impl Terminal {
 
     /// Pasted text, in the marks a program may have asked for. Without them each line would be run at once.
     pub fn pasted(&self, words: &str) -> Vec<u8> {
-        // The end mark inside of the text would let the rest out.
-        let words = words.replace('\x1b', "").replace("\r\n", "\r").replace('\n', "\r");
+        // The end mark inside of the text, or a hidden Ctrl+C, would let the rest out. Only tabs and line ends stay.
+        let kept = |c: &char| !c.is_control() || matches!(c, '\r' | '\t');
+        let words: String = words.replace("\r\n", "\r").replace('\n', "\r").chars().filter(kept).collect();
         if self.term.mode().contains(TermMode::BRACKETED_PASTE) {
             format!("\x1b[200~{words}\x1b[201~").into_bytes()
         } else {
