@@ -1,4 +1,5 @@
 //! What is asked about a server: where it is, whether it is the right one, and the password.
+use iced::widget::operation::focus;
 use iced::widget::{Row, column, row};
 use iced::{Element, Task};
 use zdm_protocol::door::Hidden;
@@ -11,6 +12,7 @@ use crate::uploads::Plan;
 use crate::words;
 use percent_encoding::percent_decode_str;
 use url::Url;
+use zdm_servers::invite::{self, Invitation};
 use zdm_servers::{Protocol, is_a_name};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,6 +36,10 @@ pub struct Draft {
     file: String,
     password: String,
     remember: bool,
+    /// ZDM is showing an invitation to a server.
+    busy: bool,
+    /// Why that didn't work.
+    error: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -75,7 +81,19 @@ impl Draft {
             file,
             password: String::new(),
             remember: old.is_none_or(|s| s.remember),
+            busy: false,
+            error: None,
         }
+    }
+
+    /// Somebody has pasted an invitation where the address goes.
+    pub fn invitation(&self) -> Option<Invitation> {
+        invite::read(&self.host).filter(|_| self.new)
+    }
+
+    /// It didn't work.
+    pub fn refuse(&mut self, why: String) {
+        (self.busy, self.error) = (false, Some(why));
     }
 
     /// One address says it all, and there is only a password.
@@ -100,7 +118,20 @@ impl Draft {
         };
         let name = Some(self.name.trim()).filter(|n| !n.is_empty()).unwrap_or(&host).to_string();
         let (id, user, remember) = (self.id, user.to_string(), self.remember);
-        let saved = Saved { id, name, kind, host, port, user, start, way, remember, key: None, pair: None };
+        let saved = Saved {
+            id,
+            name,
+            kind,
+            host,
+            port,
+            user,
+            start,
+            way,
+            remember,
+            key: None,
+            pair: None,
+            only_files: false,
+        };
         (!saved.user.is_empty()).then_some(saved)
     }
 
@@ -190,7 +221,13 @@ impl App {
             (Some(Dialog::Server(draft)), Message::Server(change)) => match change {
                 Change::Kind(kind) => draft.kind = kind,
                 Change::Name(name) => draft.name = name,
-                Change::Host(host) => draft.host = host,
+                Change::Host(host) => {
+                    (draft.host, draft.error) = (host, None);
+                    if draft.invitation().is_some() {
+                        // The dialog has another shape now, and the keys would go nowhere.
+                        return focus(FIRST);
+                    }
+                }
                 Change::Port(port) => draft.port = port,
                 Change::User(user) => draft.user = user,
                 Change::With(with) => draft.with = with,
@@ -214,6 +251,13 @@ impl App {
                     });
                 }
             },
+            (Some(Dialog::Server(draft)), Message::Send) if draft.busy => {}
+            (Some(Dialog::Server(draft)), Message::Send) if draft.invitation().is_some() => {
+                let Some(with) = draft.invitation() else { return Task::none() };
+                (draft.busy, draft.error) = (true, None);
+                let name = draft.name.trim().to_string();
+                return self.take_invitation(with, name);
+            }
             (Some(Dialog::Server(draft)), Message::Send) => {
                 if let Some(server) = draft.ready() {
                     let typed = draft.typed();
@@ -302,6 +346,9 @@ pub fn edit<'a>(app: &'a App, to: Say, draft: &'a Draft) -> Element<'a, AppMessa
         field.on_submit = Some(to.say(Message::Send));
         field
     };
+    if let Some(with) = draft.invitation() {
+        return invited(app, to, draft, &with);
+    }
     let example = match draft.kind {
         Protocol::Sftp => "files.example.org",
         Protocol::S3 => "https://s3.example.org/bucket",
@@ -397,6 +444,39 @@ pub fn edit<'a>(app: &'a App, to: Say, draft: &'a Draft) -> Element<'a, AppMessa
     };
     let head = Head { icon: None, title: title.into(), sub: Some(sub.into()), close: words::CLOSE };
     ui.dialog(head, dim::DIALOG, AppMessage::CloseDialog, body)
+}
+
+/// The address turned out to be an invitation: nothing else has to be written.
+fn invited<'a>(app: &'a App, to: Say, draft: &'a Draft, with: &Invitation) -> Element<'a, AppMessage> {
+    let ui = app.ui;
+    let field = |value, empty, icon, change: fn(String) -> Change| {
+        let mut field = Field::new(value, empty, move |s| to.say(Message::Server(change(s))));
+        (field.icon, field.on_submit) = (icon, Some(to.say(Message::Send)));
+        field
+    };
+    let mut host = field(&draft.host, "", Some(Icon::Key), Change::Host);
+    host.id = Some(FIRST);
+    let body = iced::widget::Column::new()
+        .push(ui.labelled(
+            words::NAME,
+            ui.field(field(&draft.name, words::OPTIONAL, None, Change::Name)),
+            None,
+        ))
+        .push(ui.labelled(
+            words::INVITATION,
+            ui.field(host),
+            Some(words::invited_to(&with.to.host, &with.to.user)),
+        ))
+        .push(draft.error.clone().map(|why| ui.notice(why, Tone::Warn)))
+        .spacing(gap::XL);
+    let connect = if draft.busy { words::CONNECTING } else { words::CONNECT };
+    let answers = ui.answers(vec![
+        ui.button(Button::Plain, None, words::CANCEL, Some(AppMessage::CloseDialog)),
+        ui.button(Button::Main, None, connect, (!draft.busy).then(|| to.say(Message::Send))),
+    ]);
+    let sub = Some(words::INVITATION_SUB.into());
+    let head = Head { icon: None, title: words::ADD_SERVER.into(), sub, close: words::CLOSE };
+    ui.dialog(head, dim::DIALOG, AppMessage::CloseDialog, vec![body.into(), answers])
 }
 
 pub fn sign_in<'a>(

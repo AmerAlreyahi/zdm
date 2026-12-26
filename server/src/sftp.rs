@@ -173,7 +173,9 @@ impl russh::server::Handler for Door {
         let (house, user, from) = (self.house.clone(), user.to_string(), self.from.ip());
         let guest = aside(move || {
             if user.starts_with(INVITATION) {
-                return house.accept(&user, "Computer", &key, from).ok();
+                // The name of the computer comes after it, for the owner to know it again.
+                let (code, device) = user.split_once('+').unwrap_or((&user, "Computer"));
+                return house.accept(code, device, &key, from).ok();
             }
             house.sign_in_with_key(&user, &key, from)
         });
@@ -273,7 +275,8 @@ fn plain(path: &SftpString) -> Result<String, StatusReply> {
 }
 
 fn attributes(entry: &Entry) -> FileAttributes {
-    let time = u32::try_from(entry.changed).ok();
+    // Nothing is said about what isn't known.
+    let time = u32::try_from(entry.changed).ok().filter(|t| *t > 0);
     FileAttributes {
         size: Some(entry.size),
         permissions: Some(if entry.is_folder { 0o040_755 } else { 0o100_644 }),
@@ -628,6 +631,8 @@ mod tests {
         let shelf = sign_in(&on, password("correct horse")).await.unwrap();
         let to = || on.to.clone();
         assert_eq!(names(&shelf, &on, "/").await, ["Media", "Photos"]);
+        let (_, top) = shelf.clone().look(to(), Some("/".into())).await.unwrap();
+        assert!(top.iter().all(|e| e.changed.is_some_and(|at| at > 1_700_000_000)), "{top:?}");
         assert!(names(&shelf, &on, "/Photos").await.is_empty(), "a link is not even shown");
         assert_eq!(
             on.house.here().iter().map(|h| (h.person, h.password)).collect::<Vec<_>>(),
@@ -727,6 +732,33 @@ mod tests {
             }
         });
         mine
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn z36_zdm_takes_an_invitation() {
+        use zdm_servers::invite;
+        let on = place("invite").await;
+        let finger = fingerprint(&key(&on.dir.join("own")).unwrap());
+        let finger = finger.trim_start_matches("SHA256:");
+        let words = |code: &str, finger: &str| {
+            invite::read(&format!("{code}@127.0.0.1:{}#{finger}?sara", on.to.port)).unwrap()
+        };
+        let code = on.house.change(|b| b.invite(on.sara)).unwrap();
+        let file = on.dir.join("keys/one");
+        // Somebody else at this address gets nothing, and nothing is left here.
+        let other = invite::accept(words(&code, &"A".repeat(43)), &file, "PC").await;
+        assert!(matches!(other, Err(Problem::Other(_))) && !file.exists(), "{other:?}");
+        let known = invite::accept(words(&code, finger), &file, "Sara’s PC").await.unwrap();
+        assert_eq!(on.house.book().person(on.sara).unwrap().devices[0].name, "Sara’s PC");
+        let second = on.dir.join("keys/two");
+        let again = invite::accept(words(&code, finger), &second, "PC").await;
+        assert!(again == Err(Problem::Refused) && !second.exists(), "{again:?}");
+        // From then on with the key, under the name of the person.
+        let with = SignIn::Key { file: file.display().to_string(), words: None };
+        let open = shelf::connect(&on.to, Some(&known), &with).await.unwrap();
+        let shelf = Shelf::default();
+        shelf.put(on.to.clone(), Some(known), with, open);
+        assert_eq!(names(&shelf, &on, "/").await, ["Media", "Photos"]);
     }
 
     /// The programs of OpenSSH, as anybody has them.

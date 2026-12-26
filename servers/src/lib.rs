@@ -8,6 +8,7 @@ mod dav;
 pub mod filezilla;
 mod ftp;
 pub mod health;
+pub mod invite;
 mod keys;
 mod s3;
 pub mod secret;
