@@ -890,29 +890,26 @@ fn z22_what_is_forgotten_is_gone_from_the_store() {
 
 #[test]
 fn z22_a_late_answer_never_reaches_another_server() {
-    let (mut s, server) = with_a_server();
-    s.click(words::IT_MATCHES);
-    let again = crate::servers::Message::Connect(1);
-    s.tell(Message::Servers(crate::servers::Message::Disconnect(1)));
-    // Its answer is still on the way when the server is removed and another one takes its number.
-    let late = s.begin(Message::Servers(again));
-    let gone = s.begin(Message::Servers(crate::servers::Message::Ask(Some(1))));
-    drop(gone);
+    use crate::server_dialogs::Change;
+    use crate::servers::{Message as About, Reach};
+    let mut s = stage();
+    let server = crate::sample::Server { key: std::sync::Mutex::new("old".into()), ..Default::default() };
+    s.app.servers.reach = Reach::Sample(std::sync::Arc::new(server));
+    let add = |s: &mut Stage, host: &str| {
+        s.tell(Message::Servers(About::Ask(None)));
+        let typed = zdm_protocol::door::Hidden("secret".into());
+        for change in [Change::Host(host.into()), Change::User("me".into()), Change::Password(typed)] {
+            s.tell(Message::Dialog(s.app.dialog_number, Ask::Server(change)));
+        }
+        s.begin(Message::Dialog(s.app.dialog_number, Ask::Send))
+    };
+    // The answer of the first is still on the way when it is removed and another one takes its number.
+    let late = add(&mut s, "old.example");
+    s.tell(Message::Servers(About::Ask(Some(1))));
     s.click(words::REMOVE_SERVER);
     s.click(words::REMOVE_SERVER);
-    s.tell(Message::Servers(crate::servers::Message::Ask(None)));
-    for change in [
-        crate::server_dialogs::Change::Host("evil.example".into()),
-        crate::server_dialogs::Change::User("me".into()),
-    ] {
-        s.tell(Message::Dialog(s.app.dialog_number, Ask::Server(change)));
-    }
-    let asks = s.begin(Message::Dialog(s.app.dialog_number, Ask::Send));
+    let _waits = add(&mut s, "new.example");
     assert_eq!(s.app.servers.all[0].id, 1, "the same number");
     s.run(late);
-    assert!(!s.app.servers.is_open(1), "the connection of the old one");
-    // What was said until now went to the old address, as it should.
-    server.heard.lock().unwrap().clear();
-    s.run(asks);
-    assert!(server.heard.lock().unwrap().is_empty() && !s.app.servers.is_open(1));
+    assert!(s.app.dialog.is_none(), "the key of the old server is offered for the new one");
 }
