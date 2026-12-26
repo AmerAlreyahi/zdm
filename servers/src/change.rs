@@ -73,18 +73,11 @@ fn like_here(_: &std::fs::Metadata) -> Who {
 
 /// Whether the open file is still the one at this path, and the path leads through no link: somebody may have put one
 /// in its place since the folder was looked through.
-fn still_there(path: &Path, open: &std::fs::Metadata) -> bool {
-    let named = std::fs::canonicalize(path).ok().filter(|real| real == path).and_then(|p| p.metadata().ok());
-    #[cfg(unix)]
-    let same = |named: std::fs::Metadata| {
-        use std::os::unix::fs::MetadataExt as _;
-        (named.dev(), named.ino()) == (open.dev(), open.ino())
-    };
-    // ponytail: stable std has no file number on Windows; size and date are nearly as good for this.
-    #[cfg(not(unix))]
-    let same =
-        |named: std::fs::Metadata| (named.len(), named.modified().ok()) == (open.len(), open.modified().ok());
-    named.is_some_and(same)
+fn still_there(path: &Path, open: std::fs::File) -> bool {
+    use same_file::Handle;
+    let real = std::fs::canonicalize(path).is_ok_and(|real| real == path);
+    let same = || Some(Handle::from_path(path).ok()? == Handle::from_file(open).ok()?);
+    real && same() == Some(true)
 }
 
 /// Where a file really goes: a link on the server stays, and what it leads to is written.
@@ -244,6 +237,15 @@ impl Sftp {
         .await
     }
 
+    /// Whether a folder is still at its own path and not a link to another one.
+    async fn is_real(&self, folder: &str) -> Result<(), Problem> {
+        let real = in_time(async { Ok(self.files.canonicalize(folder).await?) }).await?;
+        if real.to_string_lossy() == folder {
+            return Ok(());
+        }
+        Err(Problem::Other("Somebody changed this folder while it was being deleted.".into()))
+    }
+
     /// Deletes a file, or a folder with everything in it. A link goes, what it leads to stays.
     pub async fn delete(&self, path: &str) -> Result<(), Problem> {
         let about = in_time(async { Ok(self.files.symlink_metadata(path).await?) }).await?;
@@ -268,14 +270,13 @@ impl Sftp {
                 return Err(Problem::Other("There are too many folders inside of each other.".into()));
             }
             // Somebody may have put a link in its place since it was seen: it would lead to files that are not meant.
-            let real = in_time(async { Ok(self.files.canonicalize(folder.as_str()).await?) }).await?;
-            if real.to_string_lossy() != folder {
-                return Err(Problem::Other(
-                    "Somebody changed this folder while it was being deleted.".into(),
-                ));
-            }
+            // Asked before and after looking into it. SFTP can't check and delete in one step: whoever may write in this
+            // very folder could still swap it in the moment between the last question and a file.
+            self.is_real(&folder).await?;
+            let entries = self.list(&folder).await?;
+            self.is_real(&folder).await?;
             left.push((folder.clone(), true, deep));
-            for entry in self.list(&folder).await? {
+            for entry in entries {
                 let inside = format!("{folder}/{}", entry.name);
                 if entry.kind == crate::Kind::Folder {
                     left.push((inside, false, deep + 1));
@@ -314,8 +315,9 @@ impl Shelf {
         let mut open = tokio::fs::File::open(file).await.map_err(|e| local(&e))?;
         let before = state(&open).await?;
         let about = open.metadata().await.map_err(|e| local(&e))?;
-        let (named, seen) = (file.to_path_buf(), about.clone());
-        let same = tokio::task::spawn_blocking(move || still_there(&named, &seen)).await;
+        let named = file.to_path_buf();
+        let held = open.try_clone().await.map_err(|e| local(&e))?.into_std().await;
+        let same = tokio::task::spawn_blocking(move || still_there(&named, held)).await;
         if !same.unwrap_or(false) {
             return Err(Problem::Here("It was moved, or a link was put in its place.".into()));
         }

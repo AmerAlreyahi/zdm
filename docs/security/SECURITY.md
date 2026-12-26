@@ -20,6 +20,7 @@ These are conditions for release, not wishes. Reporting a problem: [SECURITY.md]
 - A password goes only into the usual sign-in or one hidden question, and once. Nothing is signed or believed with SHA-1.
 - An upload has a name of its own and is private until it is whole. A new file is as
   private as it is here, a replaced one keeps who may read it. Neither uploading nor deleting follows a link that was put in the place of a file.
+  One gap is left by SFTP itself: whoever may write in a folder that is being deleted could swap it between the check and the deletion.
 - Names that lead out of a folder on the server are not shown. Files are saved here only by the engine, which cleans every name for all three
   systems, also of `\`, `C:` and the names Windows keeps for devices.
 - A browser hands over a site's sign-in for one file. It is deleted when the file is here. No network port is opened for this.
