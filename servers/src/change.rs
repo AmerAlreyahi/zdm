@@ -331,6 +331,7 @@ impl On {
             Self::Ssh(on) => on.target(path, replace).await,
             Self::Dav(on) => on.target(path, replace).await,
             Self::S3(on) => on.target(path, replace).await,
+            Self::Ftp(on) => on.target(path, replace).await,
         }
     }
 
@@ -347,6 +348,7 @@ impl On {
         match self {
             Self::Ssh(on) => on.send(file, size, part, who, begun, way).await,
             Self::Dav(on) => on.send(file, size, part, begun, way).await,
+            Self::Ftp(on) => on.send(file, size, part, begun, way).await,
             Self::S3(on) => on.send(file, seen, part, replace, way).await,
         }
     }
@@ -355,6 +357,7 @@ impl On {
         match self {
             Self::Ssh(on) => on.settle(part, target, replace).await,
             Self::Dav(on) => on.settle(part, target, replace).await,
+            Self::Ftp(on) => on.settle(part, target, replace).await,
             // It has its own name already.
             Self::S3(_) => Ok(()),
         }
@@ -364,6 +367,7 @@ impl On {
         match self {
             Self::Ssh(on) => in_time(async { Ok(on.files.remove_file(part).await?) }).await,
             Self::Dav(on) => on.delete(part).await,
+            Self::Ftp(on) => on.remove_file(part).await,
             // There is never half of one, and what was there before stays.
             Self::S3(_) => Ok(()),
         }
@@ -382,6 +386,7 @@ macro_rules! each {
             On::Ssh($on_it) => $call,
             On::Dav($on_it) => $call,
             On::S3($on_it) => $call,
+            On::Ftp($on_it) => $call,
         }
     };
 }

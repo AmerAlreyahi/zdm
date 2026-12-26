@@ -118,16 +118,17 @@ struct Place {
 }
 
 /// `https://nas.example/dav`, or the same without its first word. `http` only if somebody writes it.
-/// S3 is never without.
+/// S3 is never without, and FTP begins with `ftps`.
 fn dav_of(kind: Protocol, words: &str) -> Option<Place> {
     let words = words.trim();
     if words.contains(|c: char| c.is_whitespace() || c.is_control()) {
         return None;
     }
-    let whole = if words.contains("://") { words.to_string() } else { format!("https://{words}") };
+    let usual = if kind == Protocol::Ftps { "ftps" } else { "https" };
+    let whole = if words.contains("://") { words.to_string() } else { format!("{usual}://{words}") };
     let url = Url::parse(&whole).ok()?;
     let kind = match url.scheme() {
-        "https" => kind,
+        scheme if scheme == usual => kind,
         "http" if kind == Protocol::Dav => Protocol::OpenDav,
         _ => return None,
     };
@@ -135,9 +136,14 @@ fn dav_of(kind: Protocol, words: &str) -> Option<Place> {
     if !url.username().is_empty() || url.password().is_some() || url.query().is_some() {
         return None;
     }
-    let start = percent_decode_str(url.path()).decode_utf8().ok()?.into_owned();
+    let mut start = percent_decode_str(url.path()).decode_utf8().ok()?.into_owned();
+    if kind == Protocol::Ftps && start == "/" {
+        // Without a folder the server says where one begins.
+        start.clear();
+    }
     let host = url.host_str().filter(|h| !h.is_empty())?.to_string();
-    Some(Place { kind, host, port: url.port_or_known_default()?, start })
+    let port = url.port_or_known_default().or((kind == Protocol::Ftps).then_some(21))?;
+    Some(Place { kind, host, port, start })
 }
 
 /// The address as somebody would write it.
@@ -146,6 +152,7 @@ fn address_of(server: &Saved) -> String {
         Protocol::Sftp => return server.host.clone(),
         Protocol::Dav | Protocol::S3 => ("https", 443),
         Protocol::OpenDav => ("http", 80),
+        Protocol::Ftps => ("ftps", 21),
     };
     let port = if server.port == usual { String::new() } else { format!(":{}", server.port) };
     // Written out again by the same rules when it is read.
@@ -269,6 +276,7 @@ pub fn edit<'a>(app: &'a App, to: Say, draft: &'a Draft) -> Element<'a, AppMessa
     let example = match draft.kind {
         Protocol::Sftp => "files.example.org",
         Protocol::S3 => "https://s3.example.org/bucket",
+        Protocol::Ftps => "ftps://ftp.example.org",
         Protocol::Dav | Protocol::OpenDav => "https://nas.example.org/dav",
     };
     let (single, s3) = (draft.has_address(), draft.kind == Protocol::S3);
@@ -280,6 +288,7 @@ pub fn edit<'a>(app: &'a App, to: Say, draft: &'a Draft) -> Element<'a, AppMessa
     let bad_says = match draft.kind {
         Protocol::Sftp => words::ADDRESS_BAD,
         Protocol::S3 => words::ADDRESS_BAD_S3,
+        Protocol::Ftps => words::ADDRESS_BAD_FTP,
         Protocol::Dav | Protocol::OpenDav => words::ADDRESS_BAD_DAV,
     };
     let kind = |words: &str, kind| (words.to_string(), draft.kind == kind, say(Change::Kind(kind)));
@@ -293,6 +302,7 @@ pub fn edit<'a>(app: &'a App, to: Say, draft: &'a Draft) -> Element<'a, AppMessa
                 kind("SFTP (SSH)", Protocol::Sftp),
                 kind("WebDAV", Protocol::Dav),
                 kind("S3", Protocol::S3),
+                kind("FTPS", Protocol::Ftps),
             ]),
             None,
         ),
@@ -353,6 +363,7 @@ pub fn edit<'a>(app: &'a App, to: Say, draft: &'a Draft) -> Element<'a, AppMessa
     let sub = match draft.kind {
         Protocol::Sftp => words::SERVER_SUB,
         Protocol::S3 => words::SERVER_SUB_S3,
+        Protocol::Ftps => words::SERVER_SUB_FTP,
         Protocol::Dav | Protocol::OpenDav => words::SERVER_SUB_DAV,
     };
     let head = Head { icon: None, title: title.into(), sub: Some(sub.into()), close: words::CLOSE };
@@ -624,5 +635,10 @@ mod tests {
         let s3 = |words| dav_of(Protocol::S3, words).map(|p| (p.kind, p.start));
         assert_eq!(s3("https://s3.example.org/photos"), Some((Protocol::S3, "/photos".into())));
         assert_eq!(s3("http://s3.example.org/photos"), None);
+        let ftp = |words| dav_of(Protocol::Ftps, words).map(|p| (p.port, p.start));
+        assert_eq!(ftp("ftp.example.org"), Some((21, String::new())));
+        assert_eq!(ftp("ftps://ftp.example.org:2121/web%20site"), Some((2121, "/web site".into())));
+        assert_eq!(ftp("ftp://ftp.example.org"), None, "never without encryption");
+        assert_eq!(ftp("https://ftp.example.org"), None);
     }
 }

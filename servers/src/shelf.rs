@@ -9,6 +9,7 @@ use url::{Position, Url};
 use zdm_core::remote::{Body, Bytes, Found, Refused, Remote, Soon};
 
 use crate::dav::Dav;
+use crate::ftp::Ftp;
 use crate::s3::S3;
 use crate::{Address, Entry, Problem, Protocol, Sftp, SignIn};
 
@@ -31,6 +32,7 @@ pub enum On {
     Ssh(Arc<Sftp>),
     Dav(Arc<Dav>),
     S3(Arc<S3>),
+    Ftp(Arc<Ftp>),
 }
 
 impl std::fmt::Debug for On {
@@ -44,6 +46,7 @@ impl std::fmt::Debug for On {
 pub async fn connect(to: &Address, known: Option<&str>, with: &SignIn) -> Result<On, Problem> {
     match to.kind {
         Protocol::Sftp => Sftp::connect(to, known, with).await.map(|on| On::Ssh(Arc::new(on))),
+        Protocol::Ftps => Ftp::connect(to, known, with).await.map(|on| On::Ftp(Arc::new(on))),
         Protocol::S3 => S3::connect(to, known, with).await.map(|on| On::S3(Arc::new(on))),
         Protocol::Dav | Protocol::OpenDav => {
             Dav::connect(to, known, with).await.map(|on| On::Dav(Arc::new(on)))
@@ -57,13 +60,16 @@ impl On {
             Self::Ssh(on) => on.is_open(),
             // Each request stands for itself.
             Self::Dav(on) => !on.is_over(),
-            Self::S3(_) => true,
+            // Broken ones are made again by itself.
+            Self::S3(_) | Self::Ftp(_) => true,
         }
     }
 
     async fn close(&self) {
-        if let Self::Ssh(on) = self {
-            on.close().await;
+        match self {
+            Self::Ssh(on) => on.close().await,
+            Self::Ftp(on) => on.close(),
+            Self::Dav(_) | Self::S3(_) => {}
         }
     }
 
@@ -73,11 +79,13 @@ impl On {
             (None, Self::Ssh(on)) => on.home().await?,
             (None, Self::Dav(on)) => on.home(),
             (None, Self::S3(on)) => on.home(),
+            (None, Self::Ftp(on)) => on.home().await?,
         };
         let all = match self {
             Self::Ssh(on) => on.list(&folder).await?,
             Self::Dav(on) => on.list(&folder).await?,
             Self::S3(on) => on.list(&folder).await?,
+            Self::Ftp(on) => on.list(&folder).await?,
         };
         Ok((folder, all))
     }
@@ -97,6 +105,10 @@ impl On {
             Self::S3(on) => {
                 let (answer, size, version) = on.read(path, from).await?;
                 Ok(Found { size, version, body: Box::new(Pieces(answer)) })
+            }
+            Self::Ftp(on) => {
+                let (reading, size, version) = on.read(path, from).await?;
+                Ok(Found { size, version, body: Box::new(reading) })
             }
         }
     }
@@ -199,7 +211,9 @@ impl Shelf {
     pub(crate) async fn ssh(&self, to: &Address) -> Result<Arc<Sftp>, Problem> {
         match self.on(to).await? {
             On::Ssh(on) => Ok(on),
-            On::Dav(_) | On::S3(_) => Err(Problem::Other("This kind of server can’t do that.".into())),
+            On::Dav(_) | On::S3(_) | On::Ftp(_) => {
+                Err(Problem::Other("This kind of server can’t do that.".into()))
+            }
         }
     }
 
@@ -256,6 +270,12 @@ impl Body for Pieces {
                 None => Ok(None),
             }
         })
+    }
+}
+
+impl Body for crate::ftp::Reading {
+    fn next(&mut self) -> Soon<'_, Result<Option<Bytes>, Refused>> {
+        Box::pin(async move { crate::ftp::Reading::next(self).await.map_err(refused) })
     }
 }
 

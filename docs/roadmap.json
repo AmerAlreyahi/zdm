@@ -619,6 +619,12 @@
    "date": "2026-12-26",
    "decision": "The terminal is drawn in Iced; its core is alacritty_terminal",
    "why": "Real programs are drawn right, a whole screen in 3 ms with a graphics card and 10 ms without"
+  },
+  {
+   "id": "D-13",
+   "date": "2026-12-26",
+   "decision": "No FTP without encryption",
+   "why": "The password would be read by everybody on the way, and nothing proves who answers. Web hosts have FTPS or SFTP. The design had it with a warning; the owner can ask for it back."
   }
  ],
  "parked": [
@@ -635,6 +641,10 @@
  ],
  "archive": [],
  "changelog": [
+  {
+   "date": "2026-12-26",
+   "change": "FTP with encryption. All kinds of servers of 0.3.0 work; sync and the import from FileZilla are left."
+  },
   {
    "date": "2026-12-26",
    "change": "S3 works like the others: buckets, downloads and uploads in parts. A NAS may have its own certificate. FTP follows."

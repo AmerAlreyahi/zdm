@@ -5,6 +5,7 @@
 mod cert;
 mod change;
 mod dav;
+mod ftp;
 pub mod health;
 mod keys;
 mod s3;
@@ -34,6 +35,8 @@ pub enum Protocol {
     OpenDav,
     /// S3, always over https. The user is the access key.
     S3,
+    /// FTP with TLS, never without.
+    Ftps,
 }
 
 impl Protocol {
@@ -44,6 +47,7 @@ impl Protocol {
             Self::Dav => "davs",
             Self::OpenDav => "dav",
             Self::S3 => "s3",
+            Self::Ftps => "ftps",
         }
     }
 }

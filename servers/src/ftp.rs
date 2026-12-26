@@ -1,0 +1,379 @@
+//! Files over FTP with TLS (FTPS). Never without: the password would be read by everybody on the way.
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant, UNIX_EPOCH};
+
+use suppaftp::list::{File as Line, ListParser};
+use suppaftp::tokio::{AsyncRustlsConnector, AsyncRustlsFtpStream, AsyncRustlsStream, TransferStream};
+use suppaftp::types::FileType;
+use suppaftp::{FtpError, Mode};
+use tokio::io::{AsyncReadExt as _, AsyncSeekExt as _, AsyncWriteExt as _};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use zdm_core::remote::Bytes;
+
+use crate::cert::Check;
+use crate::change::{Target, Way, Who};
+use crate::sftp::in_time;
+use crate::{Address, Entry, Kind, Problem, SignIn, is_a_name};
+
+const PIECE: usize = 64 * 1024;
+/// Each transfer needs a connection of its own, and many servers allow only a few for one person.
+const TRANSFERS: usize = 3;
+/// Servers hang up on those who say nothing for a while.
+const FRESH: Duration = Duration::from_secs(30);
+/// Folders inside of folders inside of folders.
+const DEEPEST: usize = 64;
+
+/// A connection that is signed in.
+type Open = AsyncRustlsFtpStream;
+
+pub struct Ftp {
+    to: Address,
+    password: String,
+    tls: Arc<rustls::ClientConfig>,
+    idle: Mutex<Vec<(Open, Instant)>>,
+    transfers: Arc<Semaphore>,
+}
+
+impl From<FtpError> for Problem {
+    fn from(e: FtpError) -> Self {
+        let FtpError::UnexpectedResponse(answer) = e else { return Self::Unreachable(e.to_string()) };
+        let words = String::from_utf8_lossy(&answer.body).to_lowercase();
+        let has = |all: &[&str]| all.iter().any(|w| words.contains(w));
+        match answer.status.code() {
+            530 | 532 => Self::Refused,
+            // One number for many things. The words are those of the usual servers.
+            550 | 553 if has(&["denied", "not permitted", "permission", "not allowed"]) => Self::NotAllowed,
+            550 | 553 if has(&["exists"]) => Self::Exists,
+            550 | 450 if has(&["no such", "not found", "doesn't exist", "does not exist", "unavailable"]) => {
+                Self::NotFound
+            }
+            452 | 552 => Self::Other("Its disk is full.".into()),
+            421..=451 => Self::Unreachable(words.trim().chars().take(200).collect()),
+            _ => Self::Other(words.trim().chars().filter(|c| !c.is_control()).take(200).collect()),
+        }
+    }
+}
+
+/// A line of a command ends with a line break. One in a name would begin another command.
+fn plain(path: &str) -> Result<&str, Problem> {
+    if path.contains(char::is_control) {
+        return Err(Problem::Other("This name can’t be used over FTP.".into()));
+    }
+    Ok(path)
+}
+
+fn entry(line: &Line) -> Option<Entry> {
+    let kind = match line {
+        line if line.is_directory() => Kind::Folder,
+        line if line.is_symlink() => Kind::Link,
+        _ => Kind::File,
+    };
+    let changed = line.modified().duration_since(UNIX_EPOCH).ok().map(|d| d.as_secs() as i64);
+    let name = line.name().to_string();
+    let size = (kind == Kind::File).then(|| line.size() as u64);
+    let good = is_a_name(&name) && plain(&name).is_ok();
+    good.then_some(Entry { name, kind, size, changed: changed.filter(|c| *c > 0), mode: None })
+}
+
+fn around(path: &str) -> (&str, &str) {
+    let (folder, name) = path.trim_end_matches('/').rsplit_once('/').unwrap_or(("", path));
+    (if folder.is_empty() { "/" } else { folder }, name)
+}
+
+impl Ftp {
+    pub async fn connect(to: &Address, known: Option<&str>, with: &SignIn) -> Result<Self, Problem> {
+        let SignIn::Password(password) = with else {
+            return Err(Problem::Other("FTP takes only a password.".into()));
+        };
+        // Neither may begin a command of its own.
+        plain(&to.user)?;
+        plain(&password.0)?;
+        let (check, tls) = Check::new(known)?;
+        let on = Self {
+            to: to.clone(),
+            password: password.0.clone(),
+            tls: Arc::new(tls),
+            idle: Mutex::default(),
+            transfers: Arc::new(Semaphore::new(TRANSFERS)),
+        };
+        let line = on.dial().await.map_err(|why| check.question().unwrap_or(why))?;
+        on.give_back(line);
+        on.list(&on.home().await?).await?;
+        Ok(on)
+    }
+
+    async fn dial(&self) -> Result<Open, Problem> {
+        in_time(async {
+            let host = self.to.host.trim_start_matches('[').trim_end_matches(']');
+            let line = Open::connect((host, self.to.port)).await?;
+            let tls = AsyncRustlsConnector::from(tokio_rustls::TlsConnector::from(self.tls.clone()));
+            let mut line = match line.into_secure(tls, host).await {
+                Err(FtpError::UnexpectedResponse(_)) => {
+                    let why = "It has no encryption, and ZDM doesn’t send a password without.";
+                    return Err(Problem::Other(why.into()));
+                }
+                line => line?,
+            };
+            // The files come from the same computer, whatever it says: nobody can send ZDM to another one.
+            line.set_mode(Mode::Passive);
+            line.set_passive_nat_workaround(true);
+            line.login(&self.to.user, &self.password).await?;
+            line.transfer_type(FileType::Binary).await?;
+            Ok(line)
+        })
+        .await
+    }
+
+    fn rest(&self) -> std::sync::MutexGuard<'_, Vec<(Open, Instant)>> {
+        self.idle.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    async fn line(&self) -> Result<Open, Problem> {
+        loop {
+            let Some((mut line, since)) = self.rest().pop() else { return self.dial().await };
+            let fresh = since.elapsed() < FRESH;
+            if fresh || in_time(async { Ok(line.noop().await?) }).await.is_ok() {
+                return Ok(line);
+            }
+        }
+    }
+
+    fn give_back(&self, line: Open) {
+        let mut idle = self.rest();
+        if idle.len() < TRANSFERS {
+            idle.push((line, Instant::now()));
+        }
+    }
+
+    /// Asks something. A connection that broke isn't used again.
+    async fn ask<T>(&self, work: impl AsyncFnOnce(&mut Open) -> Result<T, Problem>) -> Result<T, Problem> {
+        let mut line = self.line().await?;
+        let answer = in_time(work(&mut line)).await;
+        if !matches!(answer, Err(Problem::Unreachable(_))) {
+            self.give_back(line);
+        }
+        answer
+    }
+
+    pub async fn home(&self) -> Result<String, Problem> {
+        if !self.to.start.is_empty() {
+            return Ok(self.to.start.clone());
+        }
+        self.ask(async |line| Ok(line.pwd().await?)).await
+    }
+
+    pub async fn list(&self, folder: &str) -> Result<Vec<Entry>, Problem> {
+        let folder = plain(folder)?;
+        let lines = self.ask(async |line| {
+            // This way names with spaces are no riddle for old servers, and a folder that isn't there is said to be so.
+            line.cwd(folder).await?;
+            match line.mlsd(None).await {
+                Ok(lines) => Ok((lines, true)),
+                // Servers from before 2007 don't know it.
+                Err(FtpError::UnexpectedResponse(_)) => Ok((line.list(None).await?, false)),
+                Err(e) => Err(e.into()),
+            }
+        });
+        let (lines, exact) = lines.await?;
+        let read = |line: &String| {
+            let line = line.trim_end_matches(['\r', '\n']);
+            if exact {
+                return ListParser::parse_mlsd(line).ok();
+            }
+            ListParser::parse_posix(line).or_else(|_| ListParser::parse_dos(line)).ok()
+        };
+        let mut all: Vec<Entry> = lines.iter().filter_map(read).filter_map(|l| entry(&l)).collect();
+        all.sort_by_cached_key(|e| (e.kind != Kind::Folder, e.name.to_lowercase(), e.name.clone()));
+        Ok(all)
+    }
+
+    /// What is there. FTP has no good question for it, so the folder around it is looked through.
+    async fn about(&self, path: &str) -> Result<Option<Entry>, Problem> {
+        let (folder, name) = around(path);
+        Ok(self.list(folder).await?.into_iter().find(|e| e.name == name))
+    }
+
+    /// The file from `from` on, its size, and something that changes when it does. A server that can't begin in the
+    /// middle gives no size: then nobody asks it for pieces.
+    pub async fn read(
+        &self,
+        path: &str,
+        from: u64,
+    ) -> Result<(Reading, Option<u64>, Option<String>), Problem> {
+        let path = plain(path)?;
+        let permit = self.transfers.clone().acquire_owned().await;
+        let permit = permit.map_err(|_| Problem::Unreachable("Disconnected.".into()))?;
+        let mut line = self.line().await?;
+        in_time(async {
+            let size = line.size(path).await.map(|s| s as u64).ok();
+            let changed = line.mdtm(path).await.map(|d| d.to_string()).ok();
+            let at = usize::try_from(from).map_err(|_| Problem::Other("It is too large.".into()))?;
+            let goes_on = line.resume_transfer(at).await;
+            if from > 0 {
+                goes_on?;
+            } else if goes_on.is_err() {
+                let stream = line.retr_as_stream(path).await?;
+                return Ok((Reading { stream: Some(stream), _line: line, _permit: permit }, None, None));
+            }
+            let stream = line.retr_as_stream(path).await?;
+            let version = size.zip(changed).map(|(size, changed)| format!("{size} {changed}"));
+            Ok((Reading { stream: Some(stream), _line: line, _permit: permit }, size, version))
+        })
+        .await
+    }
+
+    pub(crate) async fn target(&self, path: &str, replace: bool) -> Result<Target, Problem> {
+        plain(path)?;
+        match self.about(path).await? {
+            Some(there) if !replace || there.kind != Kind::File => Err(Problem::Exists),
+            _ => Ok(Target { path: path.into(), who: Some(Who::Server) }),
+        }
+    }
+
+    pub(crate) async fn send(
+        &self,
+        file: &mut tokio::fs::File,
+        size: u64,
+        part: &str,
+        begun: &mut bool,
+        way: &Arc<Way>,
+    ) -> Result<(), Problem> {
+        let here = |e: std::io::Error| Problem::Here(e.to_string());
+        let far = |e: std::io::Error| Problem::Unreachable(e.to_string());
+        let part = plain(part)?;
+        file.seek(std::io::SeekFrom::Start(0)).await.map_err(here)?;
+        way.sent.store(0, Ordering::Relaxed);
+        let mut line = self.line().await?;
+        *begun = true;
+        let mut to = in_time(async { Ok(line.put_with_stream(part).await?) }).await?;
+        let (mut piece, mut left) = (vec![0; PIECE], size);
+        while left > 0 {
+            if way.stop.load(Ordering::Relaxed) {
+                return Err(Problem::Stopped);
+            }
+            let most = piece.len().min(usize::try_from(left).unwrap_or(PIECE));
+            let n = file.read(&mut piece[..most]).await.map_err(here)?;
+            if n == 0 {
+                return Err(Problem::Here("The file got shorter while it was sent.".into()));
+            }
+            in_time(async { to.write_all(&piece[..n]).await.map_err(far) }).await?;
+            left -= n as u64;
+            way.sent.fetch_add(n as u64, Ordering::Relaxed);
+        }
+        in_time(async { Ok(to.finish().await?) }).await?;
+        self.give_back(line);
+        match self.about(part).await? {
+            Some(there) if there.size == Some(size) => Ok(()),
+            // Some servers don't show names that begin with a dot.
+            None => match self.ask(async |line| Ok(line.size(part).await?)).await? as u64 {
+                there if there == size => Ok(()),
+                _ => Err(Problem::Other("The file didn’t arrive whole.".into())),
+            },
+            Some(_) => Err(Problem::Other("The file didn’t arrive whole.".into())),
+        }
+    }
+
+    pub(crate) async fn settle(&self, part: &str, target: &str, replace: bool) -> Result<(), Problem> {
+        // FTP has no "only if it is free": asked right before.
+        let there = self.about(target).await?;
+        if there.is_some() && !replace {
+            return Err(Problem::Exists);
+        }
+        let moved = self.ask(async |line| Ok(line.rename(part, target).await?)).await;
+        if moved.is_ok() || there.is_none() {
+            return moved;
+        }
+        // Some servers don't move over another file. For a moment there is neither.
+        self.ask(async |line| Ok(line.rm(target).await?)).await?;
+        self.ask(async |line| Ok(line.rename(part, target).await?)).await
+    }
+
+    pub async fn rename(&self, from: &str, to: &str) -> Result<(), Problem> {
+        let (from, to) = (plain(from)?, plain(to)?);
+        if self.about(to).await?.is_some() {
+            return Err(Problem::Exists);
+        }
+        self.ask(async |line| Ok(line.rename(from, to).await?)).await
+    }
+
+    pub async fn make_new_folder(&self, path: &str) -> Result<(), Problem> {
+        let path = plain(path)?;
+        if self.about(path).await?.is_some() {
+            return Err(Problem::Exists);
+        }
+        self.ask(async |line| Ok(line.mkdir(path).await?)).await
+    }
+
+    pub async fn make_folder(&self, path: &str) -> Result<(), Problem> {
+        match self.about(path).await? {
+            Some(there) if there.kind != Kind::File => Ok(()),
+            Some(_) => Err(Problem::Exists),
+            None => self.make_new_folder(path).await,
+        }
+    }
+
+    pub async fn remove_file(&self, path: &str) -> Result<(), Problem> {
+        let path = plain(path)?;
+        self.ask(async |line| Ok(line.rm(path).await?)).await
+    }
+
+    /// Deletes a file, or a folder with everything in it. A link goes, what it leads to stays.
+    pub async fn delete(&self, path: &str) -> Result<(), Problem> {
+        let path = plain(path)?.trim_end_matches('/');
+        match self.about(path).await? {
+            None => return Err(Problem::NotFound),
+            Some(there) if there.kind != Kind::Folder => return self.remove_file(path).await,
+            Some(_) => {}
+        }
+        // Emptied from the inside out. A folder stands here twice: before its content, and after it.
+        let mut left = vec![(path.to_string(), false, 0)];
+        while let Some((folder, empty, deep)) = left.pop() {
+            if empty {
+                self.ask(async |line| Ok(line.rmdir(&folder).await?)).await?;
+                continue;
+            }
+            if deep > DEEPEST {
+                return Err(Problem::Other("There are too many folders inside of each other.".into()));
+            }
+            left.push((folder.clone(), true, deep));
+            for entry in self.list(&folder).await? {
+                let inside = format!("{folder}/{}", entry.name);
+                if entry.kind == Kind::Folder {
+                    left.push((inside, false, deep + 1));
+                } else {
+                    self.remove_file(&inside).await?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Hangs up. Transfers that go on end with an error.
+    pub fn close(&self) {
+        self.transfers.close();
+        self.rest().clear();
+    }
+}
+
+/// A file on its way here. Whoever drops it hangs up: most are left before their end, when another part begins.
+pub struct Reading {
+    stream: Option<TransferStream<AsyncRustlsStream>>,
+    _line: Open,
+    _permit: OwnedSemaphorePermit,
+}
+
+impl Reading {
+    pub async fn next(&mut self) -> Result<Option<Bytes>, Problem> {
+        let Some(stream) = &mut self.stream else { return Ok(None) };
+        in_time(async {
+            let mut piece = Vec::with_capacity(PIECE);
+            match stream.read_buf(&mut piece).await {
+                Ok(0) => Ok(None),
+                Ok(_) => Ok(Some(piece.into())),
+                Err(e) => Err(Problem::Unreachable(e.to_string())),
+            }
+        })
+        .await
+    }
+}

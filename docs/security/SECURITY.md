@@ -23,6 +23,8 @@ These are conditions for release, not wishes. Reporting a problem: [SECURITY.md]
   before it uses an address without https. It never signs in to such a one by itself: in another network anybody could answer.
   Such a connection also ends when it breaks, after five quiet minutes, or when this computer gets another address, and only a person can
   begin it again. What remains: without https nothing can prove who answers. That is why ZDM warns.
+- FTP only with TLS, for the commands and for the files, and only to the computer that was signed in to. A name with a line break in it, which
+  would begin another command, is refused.
 - S3: the secret key is never sent, only signatures made with it, and always over https.
 - A certificate the system doesn't vouch for is shown to a person before the password is sent. Only this very certificate counts from then on.
 - Names of folders and containers never become a part of a command on a server: the command reads them as a line. Containers must also

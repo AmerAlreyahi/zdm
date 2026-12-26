@@ -86,7 +86,7 @@ impl Saved {
     fn is_known(&self) -> bool {
         match self.kind {
             Protocol::Sftp => self.key.is_some(),
-            Protocol::Dav | Protocol::S3 => true,
+            Protocol::Dav | Protocol::S3 | Protocol::Ftps => true,
             // Nothing proves who answers, and the password goes out in the open: in another network, to anybody.
             Protocol::OpenDav => false,
         }

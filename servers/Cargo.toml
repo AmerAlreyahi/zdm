@@ -16,6 +16,8 @@ keyring.workspace = true
 serde.workspace = true
 reqwest.workspace = true
 quick-xml.workspace = true
+suppaftp.workspace = true
+tokio-rustls.workspace = true
 rustls.workspace = true
 rustls-platform-verifier.workspace = true
 sha2.workspace = true
@@ -36,8 +38,12 @@ s3s = "0.17"
 s3s-fs = "0.17"
 hyper = { version = "1", features = ["server", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
-rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs"] }
-tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12"] }
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
+# And a real FTP server.
+libunftp = { version = "0.27", default-features = false, features = ["aws_lc_rs"] }
+unftp-core = "0.1"
+unftp-sbe-fs = "0.4"
+async-trait = "0.1"
 
 [lints]
 workspace = true

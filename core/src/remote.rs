@@ -35,5 +35,5 @@ pub enum Refused {
 
 /// Whether links that begin so belong to a server somebody signs in to.
 pub fn is_server(scheme: &str) -> bool {
-    matches!(scheme, "sftp" | "davs" | "dav" | "s3")
+    matches!(scheme, "sftp" | "davs" | "dav" | "s3" | "ftps")
 }
