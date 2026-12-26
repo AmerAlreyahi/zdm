@@ -23,6 +23,7 @@ use tokio::io::{
 };
 use tokio::net::TcpListener;
 use tokio::sync::Semaphore;
+use zdm_core::leads_home;
 
 use crate::downloads::Downloads;
 use crate::house::{Guest, Here, House, Reading, Writing};
@@ -260,6 +261,11 @@ enum Ask {
     Download { links: String, to: String, tonight: bool },
 }
 
+/// Tests have only their own computer.
+fn at_home(link: &str) -> bool {
+    leads_home(link) && !(cfg!(test) && link.contains("//127.0.0.1:"))
+}
+
 async fn listen(stream: impl AsyncRead + AsyncWrite + Unpin, guest: Guest, downloads: Arc<Downloads>) {
     let (from, mut to) = tokio::io::split(stream);
     let mut line = String::new();
@@ -267,6 +273,10 @@ async fn listen(stream: impl AsyncRead + AsyncWrite + Unpin, guest: Guest, downl
     let Ok(Ok(_)) = tokio::time::timeout(PATIENCE, from.read_line(&mut line)).await else { return };
     let done = match serde_json::from_str(&line) {
         Ok(Ask::Download { links, to, tonight }) => match guest.target(&to) {
+            // From outside nobody reaches into the network here, not even with the key of the owner.
+            Ok(_) if links.lines().any(|l| !l.trim().is_empty() && at_home(l)) => {
+                Err("Links into the network of the server can only be added on its own page.".into())
+            }
             Ok((folder, inside)) => downloads.add(&links, folder, &inside, tonight).await,
             Err(No::NotAllowed) => Err("Only the owner of this server can let it download something.".into()),
             Err(_) => Err("Open one of the shared folders first.".into()),
@@ -831,6 +841,10 @@ mod tests {
             ("http://x.example/a", "/Media/../Secret"),
         ] {
             assert!(matches!(send(&on, &amer, link, to).await, Err(Problem::Other(_))), "{link} {to}");
+        }
+        for home in ["http://192.168.1.1/x", "https://a.example/x\nhttp://nas.local/x"] {
+            let no = send(&on, &amer, home, "/Media").await;
+            assert!(matches!(&no, Err(Problem::Other(why)) if why.contains("its own page")), "{no:?}");
         }
         assert!(on.downloads.list().is_empty());
         // Nobody is there, and that is said at once.
