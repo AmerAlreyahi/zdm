@@ -1,4 +1,6 @@
 //! Against a real WebDAV server, that runs inside of the test and writes down who asked with what.
+mod both;
+
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -223,6 +225,8 @@ async fn z27_uploads_and_changes() {
     let left = std::fs::read_dir(&home).unwrap().count();
     assert_eq!(left, 2, "{:?}", std::fs::read_dir(&home).unwrap().collect::<Vec<_>>());
 
+    up("only there", false, Arc::default()).await.unwrap();
+    both::down_and_same(&shelf, &on.to, "/dav/home", &on.dir.join("down"), "only there").await;
     let (to, at) = (on.to.clone(), |path: &str| format!("/dav/home/{path}"));
     shelf.clone().make_new_folder(to.clone(), at("made")).await.unwrap();
     assert_eq!(shelf.clone().make_new_folder(to.clone(), at("made")).await, Err(Problem::Exists));

@@ -1,5 +1,7 @@
 //! Against the real OpenSSH, where it is installed. It runs as this person, on a port of its own, for a moment.
 #![cfg(unix)]
+mod both;
+
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
@@ -382,4 +384,106 @@ async fn z25_how_a_server_is_doing() {
     // There may be no Docker, or one for others; it must only not hang or crash.
     let docker = shelf.containers(on.to.clone()).await;
     assert!(!matches!(docker, Err(Problem::Unreachable(_))), "{docker:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn z24_a_folder_becomes_like_another() {
+    use std::sync::Arc;
+    use zdm_servers::sync::{Act, Rules, Stamp, Wanted, Why, compare, here, there};
+    let Some(on) = start("sync").await else { return };
+    let (shelf, key, with) = (Shelf::default(), on.host("host_ed25519"), on.key("mine", None));
+    let open = Sftp::connect(&on.to, Some(&key), &with).await.unwrap();
+    shelf.put(on.to.clone(), Some(key), with, On::Ssh(Arc::new(open)));
+    let (site, mine) = (on.dir.join("site"), on.dir.join("mine-site"));
+    for folder in [&site, &mine] {
+        std::fs::create_dir_all(folder.join("old")).unwrap();
+        std::fs::write(folder.join("index.html"), "same").unwrap();
+    }
+    std::fs::write(site.join("old/page"), "old").unwrap();
+    std::fs::write(mine.join("new"), "new").unwrap();
+    std::fs::create_dir(on.dir.join("precious")).unwrap();
+    std::fs::write(on.dir.join("precious/page"), "old").unwrap();
+    std::os::unix::fs::symlink("../precious", site.join("way-out")).unwrap();
+    // Long ago, to see that the time goes along.
+    let long_ago = std::time::UNIX_EPOCH + Duration::from_secs(1_000_000_000);
+    for file in ["index.html", "new"] {
+        std::fs::File::options().write(true).open(mine.join(file)).unwrap().set_modified(long_ago).unwrap();
+    }
+    std::fs::File::options()
+        .write(true)
+        .open(site.join("index.html"))
+        .unwrap()
+        .set_modified(long_ago)
+        .unwrap();
+
+    // The way there leads through a link: the real one is used.
+    std::os::unix::fs::symlink("site", on.dir.join("www")).unwrap();
+    let root = shelf.clone().root(on.to.clone(), on.dir.join("www").display().to_string()).await.unwrap();
+    assert_eq!(root, site.display().to_string());
+    let look = |folder: String| shelf.clone().look(on.to.clone(), Some(folder));
+    let rules = Rules { up: true, delete: true, by_size: false, dated: true };
+    let far = there(root.clone(), true, look).await.unwrap();
+    let (all, same) = compare(&here(&mine, true).unwrap(), &far, rules);
+    let acts: Vec<_> = all.iter().map(|c| (c.path.as_str(), c.why, c.act)).collect();
+    assert_eq!(acts, [("new", Why::New, Act::Send), ("old/page", Why::Only, Act::Delete)]);
+    assert_eq!(same, 1);
+
+    // Somebody puts a link in the place of the folder before it is emptied.
+    let page = all[1].to.unwrap();
+    let delete = |seen: Stamp| {
+        let files = vec![("page".to_string(), seen)];
+        shelf.clone().delete_seen(on.to.clone(), format!("{root}/old"), files, Arc::default())
+    };
+    let (old, aside) = (site.join("old"), site.join("aside"));
+    std::fs::rename(&old, &aside).unwrap();
+    std::os::unix::fs::symlink("../precious", &old).unwrap();
+    std::fs::File::options()
+        .write(true)
+        .open(on.dir.join("precious/page"))
+        .unwrap()
+        .set_modified(std::fs::metadata(aside.join("page")).unwrap().modified().unwrap())
+        .unwrap();
+    assert!(delete(page).await.is_err());
+    assert!(on.dir.join("precious/page").exists(), "deleted through a link");
+    std::fs::remove_file(&old).unwrap();
+    std::fs::rename(&aside, &old).unwrap();
+    delete(page).await.unwrap();
+    let (file, path) = (mine.join("new"), format!("{root}/new"));
+    shelf.clone().upload(on.to.clone(), &file, &path, false, &Arc::default()).await.unwrap();
+    let far = there(root.clone(), true, look).await.unwrap();
+    let (left, same) = compare(&here(&mine, true).unwrap(), &far, rules);
+    assert!(left.is_empty() && same == 2, "the same afterwards: {left:?}");
+
+    // And back: the newer one comes, with its time and its rights here.
+    use std::os::unix::fs::PermissionsExt as _;
+    std::fs::write(site.join("index.html"), "newer").unwrap();
+    std::fs::set_permissions(mine.join("index.html"), std::fs::Permissions::from_mode(0o600)).unwrap();
+    let far = there(root.clone(), true, look).await.unwrap();
+    let (all, _) = compare(&far, &here(&mine, true).unwrap(), Rules { up: false, ..rules });
+    let [one] = all.as_slice() else { panic!("{all:?}") };
+    assert_eq!((one.path.as_str(), one.why), ("index.html", Why::Newer));
+    let wanted = |to: Option<Stamp>| Wanted {
+        path: format!("{root}/index.html"),
+        root: mine.clone(),
+        inside: "index.html".into(),
+        from: one.from.unwrap(),
+        to,
+    };
+    let get = |file: Wanted| shelf.clone().fetch(on.to.clone(), file, Arc::default());
+    assert!(get(wanted(None)).await.is_err(), "it isn't replaced unseen");
+    get(wanted(one.to)).await.unwrap();
+    assert_eq!(std::fs::read(mine.join("index.html")).unwrap(), b"newer");
+    assert_eq!(std::fs::metadata(mine.join("index.html")).unwrap().permissions().mode() & 0o777, 0o600);
+    let (left, _) = compare(&far, &here(&mine, true).unwrap(), Rules { up: false, delete: false, ..rules });
+    assert!(left.is_empty(), "{left:?}");
+    // Another size than the one that was seen: nothing half stays.
+    std::fs::write(site.join("index.html"), "changed again").unwrap();
+    let seen = zdm_servers::sync::Node::File(one.from.unwrap());
+    assert_eq!(here(&mine, true).unwrap().nodes["index.html"], seen);
+    assert!(get(wanted(one.from)).await.is_err());
+    assert_eq!(std::fs::read_dir(&mine).unwrap().count(), 3);
+    std::fs::create_dir_all(on.dir.join("small")).unwrap();
+    std::fs::write(on.dir.join("small/a"), "a").unwrap();
+    let small = on.dir.join("small").display().to_string();
+    both::down_and_same(&shelf, &on.to, &small, &on.dir.join("down"), "a").await;
 }
