@@ -74,6 +74,7 @@ Motion: 120 to 240 ms fades and small moves, progress once a second, nothing whi
 Settings: a page with tabs.
 
 Costs to know about:
+- Servers (`servers/`): `russh` for SSH and SFTP, `keyring` for passwords. Tested against a server made in the test and against OpenSSH.
 - The terminal has its own widget (`terminal/`): `alacritty_terminal` understands the bytes, we draw. Proven on 26 December 2026: a whole
   screen takes 3 ms with a graphics card and 10 ms without. Arabic stands letter by letter and left to right, as in most terminals.
 - Lists with 100,000 files must draw only visible rows.

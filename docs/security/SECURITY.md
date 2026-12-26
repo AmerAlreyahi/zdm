@@ -15,7 +15,10 @@ These are conditions for release, not wishes. Reporting a problem: [SECURITY.md]
 
 ## Everywhere
 
-- Passwords and keys live in the system's own store, never in files, logs or this repository.
+- Passwords and keys live in the system's own store, never in files, logs or this repository. Without a store they are asked for each time.
+- A server shows its key before it is told anything. A person compares the fingerprint of a new one; a changed one stops the connection.
+- A password goes only into the usual sign-in or one hidden question, and once. Nothing is signed or believed with SHA-1.
+- Names on a server that could lead out of a folder are not shown and can't be downloaded.
 - A browser hands over a site's sign-in for one file. It is deleted when the file is here. No network port is opened for this.
 - Updates are believed because of our signature, not because of where they come from.
 - Nothing about people is collected.
