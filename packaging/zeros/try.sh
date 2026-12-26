@@ -14,6 +14,8 @@ for _ in $(seq 50); do curl -fsS -o /dev/null http://127.0.0.1:7420/ 2>/dev/null
 key=$(compose exec -T zdm-server /usr/bin/zdm-server page | sed -n 's/^The key of the page: //p'); [ ${#key} -ge 32 ]
 [ "$(sudo cat "$work/AppData/zdm-server/page_key")" = "$key" ]; refused grep -q "$key" <(compose logs)
 refused curl -fsS http://127.0.0.1:7420/api/all
+# The page isn't on the network.
+refused curl -fsS -m 3 "http://$(hostname -I | awk '{ print $1 }'):7420/"
 page do '{"what":"add-person","name":"Amer","login":"amer","rights":[]}'
 page do '{"what":"share","name":"Media","path":"/shares/Media"}'
 refused page do '{"what":"share","name":"Own","path":"/data"}'

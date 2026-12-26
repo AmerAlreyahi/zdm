@@ -25,7 +25,8 @@ line under `volumes` for each folder you want to share: ZDM Server sees nothing 
 The page lies behind the sign-in of ZerOS. It also asks for its key, once in each browser. The key stands in the file `page_key` in the folder
 `AppData/zdm-server`, which you can open in the file manager, or run `docker exec zdm-server zdm-server page`.
 
-**With plain Docker** nothing stands before the page. Write `"127.0.0.1:7420:7420"` for its port, and open it through SSH as below.
+In ZerOS, paste the recipe as your own Compose file. **With plain Docker** it works too: the page is only on the server itself, and you open it
+through SSH as below.
 
 ## Open its page
 

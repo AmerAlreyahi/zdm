@@ -11,7 +11,9 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     ports:
+      # Only on the server itself. ZerOS opens it from there, behind its sign-in.
       - target: 7420
+        host_ip: 127.0.0.1
         published: "7420"
         protocol: tcp
       - target: 7422
