@@ -327,6 +327,8 @@ pub struct Server {
     pub kept: Mutex<std::collections::HashMap<String, zdm_protocol::door::Hidden>>,
     /// Passwords it was told.
     pub heard: Mutex<Vec<String>>,
+    /// What was typed in its terminal.
+    pub typed: Mutex<Vec<u8>>,
     /// Orders, such as `delete /a`.
     pub did: Mutex<Vec<String>>,
     /// An order with these words in it doesn't work.

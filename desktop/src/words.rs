@@ -611,6 +611,15 @@ pub fn trust_sub(host: &str) -> String {
     format!("{host} is new to this computer. Compare its fingerprint before you sign in.")
 }
 
+pub const FILES: &str = "Files";
+pub const TERMINAL: &str = "Terminal";
+pub const NEW_TERMINAL: &str = "New terminal";
+pub const TERMINAL_OVER: &str = "This terminal has ended.";
+#[cfg(target_os = "macos")]
+pub const TERMINAL_KEYS: &str = "Copy with Cmd+C, paste with Cmd+V. Shift+Page Up shows what is past.";
+#[cfg(not(target_os = "macos"))]
+pub const TERMINAL_KEYS: &str =
+    "Copy with Ctrl+Shift+C, paste with Ctrl+Shift+V. Shift+Page Up shows what is past.";
 pub const UPLOAD: &str = "Upload";
 pub const CHOOSE_UPLOAD: &str = "Choose files to upload";
 pub const NEW_FOLDER: &str = "New folder";

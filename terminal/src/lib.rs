@@ -3,8 +3,10 @@
 //!
 //! What a server sends can't reach further than this picture: it may not read or set the clipboard, change the title of
 //! the window or open a link.
+mod input;
 mod keys;
 
+use std::cell::Cell;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
@@ -18,6 +20,8 @@ use iced::widget::canvas::{self, Cache, Frame, Geometry, Text};
 use iced::widget::text::{LineHeight, Shaping};
 use iced::{Color, Element, Font, Length, Point, Rectangle, Renderer, Size, Theme, mouse};
 
+use input::Hold;
+pub use input::{Input, Spot};
 pub use keys::bytes_for;
 
 /// The letters. Each is as wide as the others, so a place is a number of cells.
@@ -27,6 +31,8 @@ const TEXT: f32 = 13.0;
 const ADVANCE: f32 = 0.6;
 const LINE: f32 = 18.0;
 const CELL: Size = Size::new(TEXT * ADVANCE, LINE);
+/// Empty space around the letters. It belongs to the terminal: a click there is a click in it.
+const EDGE: f32 = 12.0;
 /// Lines that can be scrolled back to.
 const HISTORY: usize = 10_000;
 
@@ -36,6 +42,8 @@ pub struct Palette {
     pub ground: Color,
     pub letters: Color,
     pub cursor: Color,
+    /// Behind chosen words.
+    pub picked: Color,
     pub sixteen: [Color; 16],
 }
 
@@ -73,6 +81,8 @@ pub struct Terminal {
     parser: Processor,
     answers: Answers,
     drawn: Cache,
+    /// What it was drawn with. Another theme draws it again.
+    painted: Cell<Option<Palette>>,
 }
 
 impl Terminal {
@@ -80,13 +90,13 @@ impl Terminal {
         let answers = Answers::default();
         let config = Config { scrolling_history: HISTORY, ..Config::default() };
         let term = Term::new(config, &Cells { columns, lines }, answers.clone());
-        Self { term, parser: Processor::new(), answers, drawn: Cache::new() }
+        Self { term, parser: Processor::new(), answers, drawn: Cache::new(), painted: Cell::new(None) }
     }
 
     /// How many columns and lines fit into this much room.
     pub fn fitting(room: Size) -> (usize, usize) {
         let cells = |room: f32, one: f32, least: usize| ((room / one) as usize).clamp(least, 1000);
-        (cells(room.width, CELL.width, 20), cells(room.height, CELL.height, 5))
+        (cells(room.width - 2.0 * EDGE, CELL.width, 20), cells(room.height - 2.0 * EDGE, CELL.height, 5))
     }
 
     /// Takes what the server sent, and returns what has to be sent back.
@@ -164,7 +174,10 @@ impl Terminal {
         all
     }
 
-    pub fn view<'a, M: 'a>(&'a self, palette: Palette) -> Element<'a, M> {
+    pub fn view(&self, palette: Palette) -> Element<'_, Input> {
+        if self.painted.replace(Some(palette)) != Some(palette) {
+            self.drawn.clear();
+        }
         canvas::Canvas::new(Picture { terminal: self, palette })
             .width(Length::Fill)
             .height(Length::Fill)
@@ -250,7 +263,8 @@ impl Picture<'_> {
     fn draw(&self, frame: &mut Frame) {
         let content = self.terminal.term.renderable_content();
         let offset = content.display_offset as i32;
-        frame.fill_rectangle(Point::ORIGIN, frame.size(), self.palette.ground);
+        // The ground is painted by whoever shows this, who knows about its corners.
+        frame.translate(iced::Vector::new(EDGE, EDGE));
         let mut runs: Vec<Run> = Vec::new();
         // The ground of a line is painted in as few pieces as it has colours: line, first and last column.
         let mut ground: Option<(Color, usize, usize, usize)> = None;
@@ -272,6 +286,9 @@ impl Picture<'_> {
             }
             if flags.contains(Flags::INVERSE) {
                 (ink, under) = (under, ink);
+            }
+            if content.selection.is_some_and(|chosen| chosen.contains(cell.point)) {
+                under = self.palette.picked;
             }
             if under != self.palette.ground {
                 ink = self.palette.readable(ink, under);
@@ -369,12 +386,26 @@ impl Picture<'_> {
     }
 }
 
-impl<M> canvas::Program<M> for Picture<'_> {
-    type State = ();
+impl canvas::Program<Input> for Picture<'_> {
+    type State = Hold;
+
+    fn update(
+        &self,
+        hold: &mut Hold,
+        event: &iced::Event,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> Option<canvas::Action<Input>> {
+        input::heard(self.terminal, hold, event, bounds, cursor)
+    }
+
+    fn mouse_interaction(&self, _: &Hold, bounds: Rectangle, cursor: mouse::Cursor) -> mouse::Interaction {
+        if cursor.is_over(bounds) { mouse::Interaction::Text } else { mouse::Interaction::default() }
+    }
 
     fn draw(
         &self,
-        (): &(),
+        _: &Hold,
         renderer: &Renderer,
         _: &Theme,
         bounds: Rectangle,
@@ -391,7 +422,8 @@ mod tests {
     #[test]
     fn z21_letters_can_be_read_on_every_ground() {
         let (dark, light) = (Color::from_rgb8(15, 16, 19), Color::from_rgb8(230, 232, 238));
-        let palette = Palette { ground: dark, letters: light, cursor: light, sixteen: [light; 16] };
+        let palette =
+            Palette { ground: dark, letters: light, cursor: light, picked: light, sixteen: [light; 16] };
         let yellow = Color::from_rgb8(255, 210, 127);
         assert_eq!(palette.readable(light, yellow), dark);
         assert_eq!(palette.readable(dark, yellow), dark);

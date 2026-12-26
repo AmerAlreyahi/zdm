@@ -10,6 +10,7 @@ fn palette() -> Palette {
         ground: c(0x0F1013),
         letters: c(0xE6E8EE),
         cursor: c(0x9CA3FF),
+        picked: c(0x3A4060),
         sixteen: [
             0x2A2D35, 0xF0787C, 0x5FD39A, 0xE8B75C, 0x7C9CFF, 0xC79BF2, 0x5CC8D8, 0xC9CDD8, 0x6B7080,
             0xFF9A9D, 0x86E8B6, 0xFFD27F, 0xA6BBFF, 0xDDBBFF, 0x8BE3F0, 0xFFFFFF,
@@ -106,6 +107,27 @@ fn z21_noise_does_no_harm() {
     }
 }
 
+#[test]
+fn z25_words_are_chosen_with_the_mouse() {
+    use zdm_terminal::Spot;
+    let mut t = Terminal::new(20, 5);
+    (0..9).for_each(|i| drop(t.feed(format!("line {i} here\r\n").as_bytes())));
+    let at = |begin, column, line, right| Spot { begin, column, line, right };
+    assert_eq!(t.picked(), None);
+    t.pick(at(true, 0, 0, false));
+    assert_eq!(t.picked(), None, "a click chooses nothing");
+    t.pick(at(false, 5, 1, true));
+    assert_eq!(t.picked().as_deref(), Some("line 5 here\nline 6"));
+    // Backwards, and in the past.
+    t.scroll(5);
+    t.pick(at(true, 3, 0, true));
+    t.pick(at(false, 0, 0, false));
+    assert_eq!(t.picked().as_deref(), Some("line"));
+    assert!(t.words().starts_with("line 0"));
+    t.wake();
+    assert!(t.picked().is_none() && t.words().ends_with("line 8 here"));
+}
+
 /// `RECORDED=<folder with *.raw> cargo test -p zdm-terminal --release picture -- --ignored --nocapture`
 #[test]
 #[ignore = "draws what real programs wrote, and measures"]
@@ -133,7 +155,7 @@ fn picture() {
                 // As if something had come: the whole picture is made again.
                 t.feed(b"");
                 let begun = std::time::Instant::now();
-                let page: Element<'_, ()> = t.view(palette());
+                let page: Element<'_, zdm_terminal::Input> = t.view(palette());
                 let mut ui = UserInterface::build(page, size, Cache::new(), &mut renderer);
                 let style = iced::advanced::renderer::Style { text_color: Color::WHITE };
                 ui.draw(&mut renderer, &iced::Theme::Dark, &style, iced::mouse::Cursor::Unavailable);

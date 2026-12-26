@@ -11,6 +11,7 @@ Newest first. Versions follow [semver](https://semver.org).
 - Finished files show their real icon on Windows and macOS. Linux shows the type.
 - Servers: sign in over SSH, walk through the folders, and download files or whole folders in parts, with pause and resume. ZDM shows the
   key of a new server before it signs in, and stops when a known one has changed.
+- A terminal on the server, with colours, copy and paste, and 10,000 lines to scroll back to.
 - Uploads by dragging files and folders in: whole or not at all, and never over another file unasked. New folders, renaming and deleting.
 - Rules for a site: always this folder, these connections or this queue.
 - The command line: `zdm add`, `list`, `pause`, `resume`, with `--wait` and `--json` for scripts.

@@ -13,6 +13,7 @@ zdm-ui-kit.workspace = true
 zdm-update.workspace = true
 zdm-door.workspace = true
 zdm-servers.workspace = true
+zdm-terminal.workspace = true
 iced.workspace = true
 wgpu.workspace = true
 tokio.workspace = true

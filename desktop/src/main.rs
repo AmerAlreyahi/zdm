@@ -4,6 +4,7 @@ mod app;
 mod bridge;
 mod browsers;
 mod choose;
+mod console;
 mod dialogs;
 mod door;
 mod engine;

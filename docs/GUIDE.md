@@ -52,6 +52,12 @@ yet; the button does.
 
 **New folder, rename, delete:** the button above the list, and the right mouse button. What is deleted on a server is gone at once.
 
+**The terminal:** press **Terminal** above the files. It is a real one, for programs such as `vim` and `top` too.
+
+- Choose words with the mouse. Copy with Ctrl+Shift+C and paste with Ctrl+Shift+V, on a Mac with Cmd+C and Cmd+V.
+- The wheel or Shift+Page Up shows what is past.
+- It goes on while you look at the files or the downloads. **Disconnect**, or closing ZDM, ends it and what runs in it.
+
 ## When something needs you
 
 | It says | What to do |

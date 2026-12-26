@@ -70,7 +70,7 @@ impl client::Handler for Guard {
 
 /// An open connection. It ends when this is dropped.
 pub struct Sftp {
-    ssh: Handle<Guard>,
+    pub(crate) ssh: Handle<Guard>,
     pub(crate) files: SftpSession,
 }
 
