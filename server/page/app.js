@@ -80,9 +80,12 @@ const say = (words) => {
   setTimeout(() => toast.remove(), 8000);
 };
 const failed = (why) => {
-  if (why instanceof NoKey) return locked();
+  if (why instanceof NoKey) return stop();
   say(why instanceof TypeError ? "The server doesn’t answer." : why.message);
 };
+
+/** Starts over, so that nothing that is still on its way shows anything. The key that was refused is said to be wrong. */
+const stop = () => (state ? location.reload() : locked());
 
 const load = async () => {
   state = await ask("api/all");
@@ -298,7 +301,7 @@ const settings = () => {
       line("key", "FileZilla and SFTP", `Port ${state.sftpPort}, encrypted. With name and password. No plain FTP.`, toggle("FileZilla and SFTP", state.passwords, (on) => order({ what: "passwords", on }))),
       line("shield", "Block after wrong passwords", "5 tries, then this address waits an hour.", status("good", "check", "On")))),
     titled("The key of this server", h("p.sm.f2", {}, "Programs show it when they connect the first time. It has to be the same."), h(".code", {}, h("span.words", {}, state.fingerprint), copy(state.fingerprint))),
-    titled("This page", line("lock", "Lock it in this browser", "The next time it asks for the key again. A new key: sudo zdm-server new-key, then start the server again.", button("Lock", () => { store.removeItem(KEY); state = null; locked(); }, { kind: "sm" }))),
+    titled("This page", line("lock", "Lock it in this browser", "The next time it asks for the key again. A new key: sudo zdm-server new-key, then start the server again.", button("Lock", () => { store.removeItem(KEY); location.reload(); }, { kind: "sm" }))),
     h("p.xs.f3", {}, `ZDM Server ${state.version}`),
   ];
 };
@@ -360,6 +363,6 @@ dress();
 // Fresh while somebody looks, but not while they write or choose.
 setInterval(() => {
   const busy = document.hidden || document.querySelector("dialog") || document.activeElement?.matches("input, select, textarea");
-  if (state?.people.length && !busy) load().then(draw, () => {});
+  if (state?.people.length && !busy) load().then(draw, (why) => why instanceof NoKey && stop());
 }, 5000);
 show();
