@@ -33,6 +33,7 @@ mod system;
 mod tests;
 mod tray;
 mod updates;
+mod uploads;
 mod view;
 mod words;
 

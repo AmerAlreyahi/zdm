@@ -327,6 +327,10 @@ pub struct Server {
     pub kept: Mutex<std::collections::HashMap<String, zdm_protocol::door::Hidden>>,
     /// Passwords it was told.
     pub heard: Mutex<Vec<String>>,
+    /// Orders, such as `delete /a`.
+    pub did: Mutex<Vec<String>>,
+    /// An order with these words in it doesn't work.
+    pub fails: Mutex<Option<(String, zdm_servers::Problem)>>,
 }
 
 #[cfg(test)]
@@ -358,6 +362,16 @@ impl Server {
             SignIn::Key { .. } => Ok(()),
             SignIn::Agent => Err(Problem::NoAgent),
         }
+    }
+
+    pub fn does(&self, order: &[&str]) -> Result<(), zdm_servers::Problem> {
+        let order = order.join(" ");
+        let fails = self.fails.lock().unwrap().clone();
+        if let Some((_, why)) = fails.filter(|(words, _)| order.contains(words.as_str())) {
+            return Err(why);
+        }
+        self.did.lock().unwrap().push(order);
+        Ok(())
     }
 
     pub fn look(

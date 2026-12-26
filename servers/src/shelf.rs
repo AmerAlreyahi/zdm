@@ -86,13 +86,18 @@ impl Shelf {
         Ok(on.clone())
     }
 
-    /// A folder and what is in it. None is the one a person starts in.
-    pub async fn look(self, to: Address, folder: Option<String>) -> Result<(String, Vec<Entry>), Problem> {
-        let (name, _) = parts(&link(&to, "/")).ok_or(Problem::NotFound)?;
-        let on = self.get(&name).await.map_err(|why| match why {
+    /// The connection to this server, made again if it broke.
+    pub(crate) async fn on(&self, to: &Address) -> Result<Arc<Sftp>, Problem> {
+        let (name, _) = parts(&link(to, "/")).ok_or(Problem::NotFound)?;
+        self.get(&name).await.map_err(|why| match why {
             Refusal::Nobody => Problem::Unreachable("Disconnected.".into()),
             Refusal::Problem(problem) => problem,
-        })?;
+        })
+    }
+
+    /// A folder and what is in it. None is the one a person starts in.
+    pub async fn look(self, to: Address, folder: Option<String>) -> Result<(String, Vec<Entry>), Problem> {
+        let on = self.on(&to).await?;
         let folder = match folder {
             Some(folder) => folder,
             None => on.home().await?,

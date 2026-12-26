@@ -324,7 +324,7 @@
     {
      "id": "Z-23",
      "title": "One file list with drag in and right-click",
-     "status": "todo",
+     "status": "done",
      "depends": [
       "Z-22"
      ]
@@ -635,6 +635,10 @@
  ],
  "archive": [],
  "changelog": [
+  {
+   "date": "2026-12-26",
+   "change": "Uploads, new folders, renaming and deleting on servers over SSH."
+  },
   {
    "date": "2026-12-26",
    "change": "Servers over SSH work: sign-in, checked keys, folders and downloads. They come with 0.1.0. Upload and the other kinds follow in 0.3.0."

@@ -26,6 +26,9 @@ pub fn view(app: &App) -> Element<'_, Message> {
                 .as_ref()
                 .map(|menu| app.ui.menu(menu.at, app.size, Message::CloseMenu, menu.marked, entries(app))),
         )
+        .push(
+            app.drop_place().filter(|_| app.files_over).map(|(_, folder)| server_view::let_go(app, &folder)),
+        )
         .push(app.dialog.as_ref().map(|dialog| dialogs::view(app, dialog)))
         .push(app.notice.clone().map(|why| app.ui.toast(why, words::CLOSE, Message::CloseNotice)))
         .into()

@@ -22,7 +22,7 @@ use crate::prefs::{Dock, Mode, Prefs};
 use crate::queues::Draft;
 use crate::servers::{self, Servers};
 use crate::updates::{self, Updates};
-use crate::{format, look, prefs, rules, system, tray, view, words};
+use crate::{format, look, prefs, rules, system, tray, uploads, view, words};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
@@ -136,6 +136,7 @@ pub enum Message {
     AskQueue(Option<u32>),
     AskRule(Option<usize>),
     Servers(servers::Message),
+    Uploads(uploads::Message),
     StartQueue(u32),
     PutIn(Vec<Id>, Option<u32>),
     /// With the number of the dialog it belongs to.
@@ -229,6 +230,10 @@ pub struct App {
     pub limit: String,
     pub updates: Updates,
     pub servers: Servers,
+    /// Files are held over the window.
+    pub files_over: bool,
+    /// Let go over the window, until the system has told of all of them.
+    pub dropped: Vec<PathBuf>,
     pub icons: Icons,
     /// Finished files that are no longer where they were.
     pub missing: HashSet<Id>,
@@ -297,6 +302,8 @@ impl App {
             limit: String::new(),
             updates: Updates::new(),
             servers,
+            files_over: false,
+            dropped: Vec::new(),
             icons: Icons::default(),
             missing: HashSet::new(),
             size: Size::new(dim::WINDOW.0, dim::WINDOW.1),
@@ -619,7 +626,12 @@ impl App {
         self.closing = true;
         let hide = self.on_window(|id| window::set_mode(id, window::Mode::Hidden));
         let engine = self.engine.clone();
-        (hide, async { tokio::time::timeout(PATIENCE, engine.close()).await.unwrap_or(()) })
+        let uploads = self.stop_uploads();
+        let end = async {
+            uploads.await;
+            engine.close().await;
+        };
+        (hide, async { tokio::time::timeout(PATIENCE, end).await.unwrap_or(()) })
     }
 
     fn on_window(&self, act: impl FnOnce(window::Id) -> Task<Message>) -> Task<Message> {
@@ -833,6 +845,7 @@ impl App {
                 return iced::widget::operation::focus(dialogs::FIRST);
             }
             Message::Servers(message) => return self.update_servers(message),
+            Message::Uploads(message) => return self.update_uploads(message),
             Message::StartQueue(id) => {
                 self.engine.start_queue(id);
                 self.look_again();
@@ -1007,7 +1020,7 @@ impl App {
 
     pub fn subscription(&self) -> Subscription<Message> {
         // Nothing asks the engine while nothing can change by itself.
-        let beat = if self.list.iter().any(Self::runs) {
+        let beat = if self.list.iter().any(Self::runs) || !self.servers.sending.is_empty() {
             Some(Duration::from_millis(500))
         } else if self.list.iter().any(|d| d.state == State::Scheduled) {
             Some(Duration::from_secs(5))
@@ -1030,6 +1043,13 @@ pub fn heard(event: Event, status: event::Status, id: window::Id) -> Option<Mess
         Event::Window(window::Event::Opened { .. }) => Some(Message::Opened(id)),
         Event::Window(window::Event::Resized(size)) => Some(Message::Resized(size)),
         Event::Window(window::Event::Rescaled(scale)) => Some(Message::Scaled(scale)),
+        Event::Window(window::Event::FileHovered(_)) => Some(Message::Uploads(uploads::Message::Over(true))),
+        Event::Window(window::Event::FilesHoveredLeft) => {
+            Some(Message::Uploads(uploads::Message::Over(false)))
+        }
+        Event::Window(window::Event::FileDropped(file)) => {
+            Some(Message::Uploads(uploads::Message::Dropped(file)))
+        }
         Event::Window(window::Event::CloseRequested) => Some(Message::Close),
         Event::Window(window::Event::Focused) => Some(Message::Focused),
         // Keys that are let go in another window are never heard here.

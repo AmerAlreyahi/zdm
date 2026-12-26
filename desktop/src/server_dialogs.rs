@@ -7,7 +7,9 @@ use zdm_ui_kit::{Button, Field, Head, Icon, Kind, Tone, dim, gap};
 use crate::app::{App, Message as AppMessage};
 use crate::dialogs::{Dialog, FIRST, Message, Say};
 use crate::servers::{SSH_PORT, Saved, Way};
+use crate::uploads::Plan;
 use crate::words;
+use zdm_servers::is_a_name;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum With {
@@ -142,6 +144,20 @@ impl App {
             (Some(Dialog::Trust { id, key, .. }), Message::Send) => {
                 let (id, key) = (*id, key.clone());
                 return self.trust_server(id, key);
+            }
+            (Some(Dialog::Name { name, .. }), Message::Name(typed)) => *name = typed,
+            (Some(Dialog::Name { id, from, name }), Message::Send) if is_a_name(name.trim()) => {
+                let (id, from, name) = (*id, from.clone(), name.trim().to_string());
+                return self.name_file(id, from, &name);
+            }
+            (Some(Dialog::DeleteFiles { id, paths }), Message::Send) => {
+                let (id, paths) = (*id, std::mem::take(paths));
+                return self.delete_files(id, paths);
+            }
+            (Some(Dialog::Replace { id, plan }), Message::Replace(replace)) => {
+                let (id, plan) = (*id, std::mem::take(plan));
+                self.close_dialog();
+                return self.send_files(id, plan, replace);
             }
             (Some(Dialog::RemoveServer(id)), Message::Send) => {
                 let id = *id;
@@ -341,6 +357,75 @@ pub fn remove<'a>(app: &'a App, to: Say, id: u32) -> Element<'a, AppMessage> {
         ui.button(Button::Danger, None, words::REMOVE_SERVER, Some(to.say(Message::Send))),
     ])];
     ui.dialog(head, dim::SMALL_DIALOG, AppMessage::CloseDialog, body)
+}
+
+pub fn name<'a>(app: &'a App, to: Say, from: Option<&'a str>, name: &'a str) -> Element<'a, AppMessage> {
+    let ui = app.ui;
+    let mut field = Field::new(name, words::NAME, move |s| to.say(Message::Name(s)));
+    field.id = Some(FIRST);
+    field.on_submit = Some(to.say(Message::Send));
+    let good = is_a_name(name.trim());
+    let bad = (!good && !name.trim().is_empty()).then(|| words::NAME_BAD.into());
+    let (title, press) =
+        if from.is_some() { (words::RENAME, words::RENAME) } else { (words::NEW_FOLDER, words::MAKE_FOLDER) };
+    let body = vec![
+        ui.labelled(words::NAME, ui.field(field), bad),
+        ui.answers(vec![
+            ui.button(Button::Plain, None, words::CANCEL, Some(AppMessage::CloseDialog)),
+            ui.button(Button::Main, None, press, good.then(|| to.say(Message::Send))),
+        ]),
+    ];
+    let sub = from.map(|path| path.rsplit('/').next().unwrap_or_default().to_string());
+    let head = Head { icon: None, title: title.into(), sub, close: words::CLOSE };
+    ui.dialog(head, dim::SMALL_DIALOG, AppMessage::CloseDialog, body)
+}
+
+pub fn delete<'a>(app: &'a App, to: Say, paths: &'a [String]) -> Element<'a, AppMessage> {
+    let ui = app.ui;
+    let title = match paths {
+        [one] => words::delete_title(one.rsplit('/').next().unwrap_or_default()),
+        many => words::delete_title(&words::things(many.len())),
+    };
+    let head = Head {
+        icon: Some((Icon::Trash, Tone::Bad)),
+        title,
+        sub: Some(words::DELETE_SUB.into()),
+        close: words::CLOSE,
+    };
+    let body = vec![ui.answers(vec![
+        ui.button(Button::Plain, None, words::CANCEL, Some(AppMessage::CloseDialog)),
+        ui.button(Button::Danger, None, words::DELETE_THERE, Some(to.say(Message::Send))),
+    ])];
+    ui.dialog(head, dim::SMALL_DIALOG, AppMessage::CloseDialog, body)
+}
+
+pub fn replace<'a>(app: &'a App, to: Say, plan: &'a Plan) -> Element<'a, AppMessage> {
+    const NAMED: usize = 4;
+    let ui = app.ui;
+    let there: Vec<_> = plan.steps.iter().filter(|s| s.is_there()).collect();
+    let mut names = iced::widget::Column::new().spacing(gap::XS);
+    for step in there.iter().take(NAMED) {
+        names = names.push(ui.cut(step.name(), Kind::Body, ui.t.fg));
+    }
+    if there.len() > NAMED {
+        names = names.push(ui.text(words::and_more(there.len() - NAMED), Kind::Small, ui.t.fg_3));
+    }
+    let say = |on| Some(to.say(Message::Replace(on)));
+    let body = vec![
+        ui.found(names),
+        ui.answers(vec![
+            ui.button(Button::Plain, None, words::CANCEL, Some(AppMessage::CloseDialog)),
+            ui.button(Button::Danger, None, words::REPLACE, say(true)),
+            ui.button(Button::Main, None, words::LEAVE_THEM, say(false)),
+        ]),
+    ];
+    let head = Head {
+        icon: Some((Icon::Warn, Tone::Warn)),
+        title: words::already_there(there.len()),
+        sub: Some(words::ALREADY_SUB.into()),
+        close: words::CLOSE,
+    };
+    ui.dialog(head, dim::DIALOG, AppMessage::CloseDialog, body)
 }
 
 #[cfg(test)]

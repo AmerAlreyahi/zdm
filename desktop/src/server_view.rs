@@ -7,6 +7,7 @@ use zdm_ui_kit::{Button, Icon, Kind, Level, MenuEntry, Tone, dim, gap};
 
 use crate::app::{App, Message as AppMessage, Page};
 use crate::servers::{FILES, Live, Message, Saved, Status, above, join, way_to};
+use crate::uploads::{Message as Upload, Sending};
 use crate::{format, words};
 
 const CARDS: usize = 3;
@@ -163,12 +164,56 @@ fn table<'a>(app: &'a App, id: u32, live: &'a Live) -> Element<'a, AppMessage> {
     column![container(head).height(dim::TABLE_HEAD), rows].spacing(gap::M).into()
 }
 
+/// How far an upload is.
+fn uploading<'a>(app: &'a App, id: u32, sending: &'a Sending) -> Element<'a, AppMessage> {
+    let ui = app.ui;
+    let ((at, count), (sent, all)) = (sending.count(), sending.bytes());
+    let stopping = sending.way.stop.load(std::sync::atomic::Ordering::Relaxed);
+    let title = if stopping { words::STOPPING.to_string() } else { words::uploading(at, count) };
+    let words =
+        column![ui.cut(title, Kind::Name, ui.t.fg), ui.cut(sending.now.name(), Kind::Micro, ui.t.fg_3)];
+    let part = if all == 0 { 0.0 } else { sent as f32 / all as f32 };
+    let stop = (!stopping).then(|| AppMessage::Uploads(Upload::Stop(id)));
+    let line = row![
+        container(words).width(Length::FillPortion(2)),
+        container(ui.bar(part, Tone::Good)).width(Length::FillPortion(3)),
+        ui.text(format::size_of(sent, all), Kind::Small, ui.t.fg_2),
+        ui.button(Button::Plain, None, words::STOP, stop),
+    ];
+    ui.card(line.spacing(gap::XL).align_y(Alignment::Center)).into()
+}
+
+/// Shown while files are held over the page.
+pub fn let_go<'a>(app: &'a App, folder: &str) -> Element<'a, AppMessage> {
+    let ui = app.ui;
+    let here = folder.rsplit('/').find(|name| !name.is_empty()).unwrap_or("/");
+    let words = column![
+        ui.icon(Icon::Upload, dim::CONTROL, Tone::Plain),
+        ui.text(words::LET_GO, Kind::DialogTitle, ui.t.fg),
+        ui.text(words::they_go_to(here), Kind::Plain, ui.t.fg_2),
+    ];
+    let words = words.spacing(gap::M).align_x(Alignment::Center);
+    container(ui.card(words).width(Length::Shrink)).center(Length::Fill).into()
+}
+
+/// A long way without its middle: where one is matters more than how one came there.
+fn short(mut steps: Vec<(String, String)>) -> Vec<(String, String)> {
+    const ENDS: usize = 3;
+    if steps.len() > ENDS + 2 {
+        let left_out = steps.len() - ENDS;
+        // It leads to the folder before the ones that are shown.
+        steps[left_out - 1].0 = "…".into();
+        steps.drain(1..left_out - 1);
+    }
+    steps
+}
+
 fn way<'a>(app: &'a App, id: u32, live: &'a Live) -> Element<'a, AppMessage> {
     let ui = app.ui;
     let up = above(&live.folder).map(|f| say(Message::Look(id, Some(f))));
     let up = ui.icon_button(Button::Plain, Icon::Up, words::FOLDER_ABOVE, dim::CONTROL, up);
     let mut crumbs = Row::new().spacing(gap::S).align_y(Alignment::Center);
-    let steps = way_to(&live.folder);
+    let steps = short(way_to(&live.folder));
     let last = steps.len() - 1;
     for (i, (name, path)) in steps.into_iter().enumerate() {
         if i > 0 {
@@ -183,7 +228,10 @@ fn way<'a>(app: &'a App, id: u32, live: &'a Live) -> Element<'a, AppMessage> {
     let again = Some(say(Message::Look(id, Some(live.folder.clone()))));
     let again = ui.icon_button(Button::Plain, Icon::Refresh, words::LOOK_AGAIN, dim::CONTROL, again);
     let crumbs = container(crumbs).width(Length::Fill).clip(true);
-    row![up, crumbs, again].spacing(gap::M).align_y(Alignment::Center).into()
+    let press = |message| Some(AppMessage::Uploads(message));
+    let new = ui.button(Button::Plain, Some(Icon::Plus), words::NEW_FOLDER, press(Upload::AskFolder(id)));
+    let send = ui.button(Button::Plain, Some(Icon::Upload), words::UPLOAD, press(Upload::Pick(id)));
+    row![up, crumbs, again, new, send].spacing(gap::M).align_y(Alignment::Center).into()
 }
 
 /// The menu of the chosen files.
@@ -203,6 +251,13 @@ pub fn entries(app: &App, id: u32) -> Vec<MenuEntry<AppMessage>> {
     let paths: Vec<String> = chosen.iter().map(|e| join(&live.folder, &e.name)).collect();
     let copy = entry(Icon::Copy, words::copy_paths(paths.len()), AppMessage::Copy(paths.join("\n")));
     all.push(MenuEntry { apart: true, ..copy });
+    if chosen.len() == 1 {
+        let press = AppMessage::Uploads(Upload::AskRename(id));
+        all.push(entry(Icon::Edit, words::RENAME.into(), press));
+    }
+    let away = words::several(words::DELETE_THERE, chosen.len());
+    let away = entry(Icon::Trash, away, AppMessage::Uploads(Upload::AskDelete(id)));
+    all.push(MenuEntry { apart: true, danger: true, ..away });
     all
 }
 
@@ -227,6 +282,7 @@ pub fn one<'a>(app: &'a App, server: &'a Saved) -> Element<'a, AppMessage> {
             let get = ui.button(Button::Main, Some(Icon::Download), says, get);
             let trouble = live.trouble.clone().map(|why| ui.notice(why, Tone::Warn));
             let page = Column::new().push(way(app, id, live)).push(trouble).push(table(app, id, live));
+            let page = page.push(app.servers.sending.get(&id).map(|sending| uploading(app, id, sending)));
             (vec![safe, edit, off, get], page.spacing(gap::PAGE).into())
         }
         Some(Live { status: Status::Opening, .. }) => {
@@ -249,4 +305,20 @@ pub fn one<'a>(app: &'a App, server: &'a Saved) -> Element<'a, AppMessage> {
         body
     ];
     ui.still_page(page.spacing(gap::PAGE))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn z23_a_long_way_keeps_its_end() {
+        let names = |folder: &str| {
+            let steps = short(way_to(folder));
+            steps.into_iter().map(|(name, path)| format!("{name}={path}")).collect::<Vec<_>>().join(" ")
+        };
+        assert_eq!(names("/a/b/c/d"), "/=/ a=/a b=/a/b c=/a/b/c d=/a/b/c/d");
+        assert_eq!(names("/a/b/c/d/e"), "/=/ …=/a/b c=/a/b/c d=/a/b/c/d e=/a/b/c/d/e");
+        assert_eq!(names("/"), "/=/");
+    }
 }

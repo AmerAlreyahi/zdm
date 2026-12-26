@@ -18,6 +18,7 @@ These are conditions for release, not wishes. Reporting a problem: [SECURITY.md]
 - Passwords and keys live in the system's own store, never in files, logs or this repository. Without a store they are asked for each time.
 - A server shows its key before it is told anything. A person compares the fingerprint of a new one; a changed one stops the connection.
 - A password goes only into the usual sign-in or one hidden question, and once. Nothing is signed or believed with SHA-1.
+- An upload has a name of its own and is private until it is whole. A replaced file keeps who may read it. Deleting never follows a link.
 - Names that lead out of a folder on the server are not shown. Files are saved here only by the engine, which cleans every name for all three
   systems, also of `\`, `C:` and the names Windows keeps for devices.
 - A browser hands over a site's sign-in for one file. It is deleted when the file is here. No network port is opened for this.

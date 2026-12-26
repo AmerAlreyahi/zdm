@@ -17,6 +17,7 @@ use crate::prefs::{Dock, Mode};
 use crate::sample::{self, Sample};
 use crate::servers::{self, Link, Live, Saved, Status, Way};
 use crate::updates::State;
+use crate::uploads::{Plan, Sending, Step};
 use crate::{look, many};
 
 pub fn app(sample: Sample, size: Size, light: bool) -> App {
@@ -185,6 +186,29 @@ fn pictures() {
         draw(&on, &name("Servers"));
         tell(&mut on, Message::Go(Page::Server(1)));
         draw(&on, &name("ServerFiles"));
+        let file = |name: &str, size, there| Step::File {
+            file: name.into(),
+            path: format!("/var/www/studio-site/{name}"),
+            size,
+            there,
+        };
+        let sending = Sending {
+            now: file("hero.webp", 48_000_000, false),
+            next: vec![file("index.html", 14_000, true), file("intro.mp4", 90_000_000, false)].into(),
+            way: Arc::default(),
+            done: (1, 20_000_000),
+            failed: Vec::new(),
+        };
+        sending.way.sent.store(31_000_000, std::sync::atomic::Ordering::Relaxed);
+        on.servers.sending.insert(1, sending);
+        draw(&on, &name("ServerUpload"));
+        on.files_over = true;
+        draw(&on, &name("ServerDrop"));
+        on.files_over = false;
+        let steps = vec![file("index.html", 14_000, true), file("styles.css", 48_000, true)];
+        on.open_dialog(Dialog::Replace { id: 1, plan: Plan { steps, ..Plan::default() } });
+        draw(&on, &name("ServerReplace"));
+        tell(&mut on, Message::CloseDialog);
         tell(&mut on, Message::Go(Page::Server(4)));
         draw(&on, &name("ServerFailed"));
         tell(&mut on, Message::Servers(servers::Message::Ask(None)));
