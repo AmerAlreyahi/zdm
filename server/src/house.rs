@@ -160,6 +160,36 @@ impl House {
         Ok(done)
     }
 
+    pub fn own(&self) -> &Path {
+        &self.own
+    }
+
+    fn share_of(&self, folder: u32) -> Result<(Arc<Share>, PathBuf), No> {
+        let book = self.book();
+        let folder = book.folders.iter().find(|f| f.id == folder).ok_or(No::NotFound)?;
+        Ok((self.the_share(folder.id, &folder.path)?, folder.path.clone()))
+    }
+
+    /// A hidden place in a shared folder for one download: its name, and where the engine finds it. Nobody but the owner of
+    /// the disk can put anything in the way there: such names are refused to everybody who comes from outside.
+    pub fn place_for(&self, folder: u32, inside: &str) -> Result<(String, PathBuf), No> {
+        let (share, path) = self.share_of(folder)?;
+        let (name, way) = share.new_place(inside)?;
+        Ok((name, path.join(way)))
+    }
+
+    pub fn deliver(&self, folder: u32, place: &str, name: &str, inside: &str) -> Result<String, No> {
+        let new = self.share_of(folder)?.0.deliver(place, name, inside)?;
+        self.note("this server", "downloaded", &new, None);
+        Ok(new)
+    }
+
+    pub fn leave_place(&self, folder: u32, place: &str) {
+        if let Ok((share, _)) = self.share_of(folder) {
+            let _ = share.leave_place(place);
+        }
+    }
+
     pub fn here(&self) -> Vec<Connected> {
         hold(&self.here).clone()
     }

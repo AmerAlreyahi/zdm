@@ -22,3 +22,11 @@ button.nav{border:0;background:none;font:500 13px var(--sans);text-align:start;c
 .crumb button{all:unset;cursor:pointer;color:var(--fg-2)}
 @media(max-width:1080px){.person{grid-template-columns:1fr}}
 @media(max-width:760px){.half{flex-direction:column}.app .side .sp{display:none}}
+.app progress{appearance:none;flex:1;min-width:80px;height:6px;border:0;border-radius:99px;background:var(--line-2);overflow:hidden}
+.app progress::-webkit-progress-bar{background:var(--line-2);border-radius:99px}
+.app progress::-webkit-progress-value{background:var(--good);border-radius:99px}
+.app progress::-moz-progress-bar{background:var(--good);border-radius:99px}
+.part{width:38px;text-align:end}.ends{justify-content:flex-end;gap:2px}
+.app textarea.links{display:block;height:auto;min-height:84px;width:100%;padding:9px 11px;resize:vertical;white-space:pre;overflow:auto;background:var(--sunk);border:1px solid var(--line-2);border-radius:var(--r);box-sizing:border-box}
+.app .fld select{all:unset;flex:1;min-width:0;font:400 13px/20px var(--sans);color:var(--fg)}.app .fld option{background:var(--panel);color:var(--fg)}
+.short{width:110px}

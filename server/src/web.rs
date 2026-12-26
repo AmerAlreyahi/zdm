@@ -14,6 +14,7 @@ use russh::keys::{HashAlg, PublicKey};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::downloads::Downloads;
 use crate::house::{House, Refused};
 use crate::people::{Right, Wrong, hex, now, random};
 use crate::share::No;
@@ -26,6 +27,7 @@ const KEY: &str = "x-zdm-key";
 /// What the page has to know about how the server runs.
 pub struct Page {
     pub house: Arc<House>,
+    pub downloads: Arc<Downloads>,
     pub key: String,
     pub port: u16,
     pub sftp_port: u16,
@@ -149,7 +151,9 @@ fn everything(page: &Page) -> Value {
             })
         })
         .collect();
+    let (down, at_once) = page.downloads.limits();
     json!({
+        "downloads": page.downloads.list(), "speed": page.downloads.speed(), "limit": down, "atOnce": at_once,
         "name": book.name, "address": book.address, "folders": folders, "people": people, "here": house.here(),
         "passwords": book.passwords, "port": page.port, "sftpPort": page.sftp_port,
         "fingerprint": page.fingerprint, "version": env!("CARGO_PKG_VERSION"),
@@ -168,17 +172,70 @@ async fn log(State(page): State<Arc<Page>>) -> Result<Json<Value>, StatusCode> {
 #[derive(Deserialize)]
 #[serde(tag = "what", rename_all = "kebab-case", rename_all_fields = "camelCase", deny_unknown_fields)]
 enum Order {
-    AddPerson { name: String, login: String, rights: Vec<(u32, Right)> },
-    RemovePerson { person: u32 },
-    Allow { person: u32, folder: u32, right: Option<Right> },
-    Limit { person: u32, keeps_all: bool, until: Option<u64> },
-    Invite { person: u32 },
-    Password { person: u32, on: bool },
-    RemoveDevice { person: u32, key: String },
-    Share { name: String, path: PathBuf },
-    RemoveFolder { folder: u32 },
-    Server { name: String, address: String },
-    Passwords { on: bool },
+    AddPerson {
+        name: String,
+        login: String,
+        rights: Vec<(u32, Right)>,
+    },
+    RemovePerson {
+        person: u32,
+    },
+    Allow {
+        person: u32,
+        folder: u32,
+        right: Option<Right>,
+    },
+    Limit {
+        person: u32,
+        keeps_all: bool,
+        until: Option<u64>,
+    },
+    Invite {
+        person: u32,
+    },
+    Password {
+        person: u32,
+        on: bool,
+    },
+    RemoveDevice {
+        person: u32,
+        key: String,
+    },
+    Share {
+        name: String,
+        path: PathBuf,
+    },
+    RemoveFolder {
+        folder: u32,
+    },
+    Server {
+        name: String,
+        address: String,
+    },
+    Passwords {
+        on: bool,
+    },
+    /// Links, one on each line.
+    Download {
+        links: String,
+        folder: u32,
+        inside: String,
+        tonight: bool,
+    },
+    Pause {
+        number: u64,
+        on: bool,
+    },
+    PauseAll {
+        on: bool,
+    },
+    Forget {
+        number: u64,
+    },
+    Limits {
+        down: u64,
+        at_once: u8,
+    },
 }
 
 #[derive(Default, Serialize)]
@@ -234,11 +291,39 @@ fn invitation(page: &Page, person: u32, code: &str, host: &str) -> String {
     format!("{code}@{host}:{}#{finger}?{login}", page.port)
 }
 
+/// What has to do with downloads. None if it is something else.
+async fn download(page: &Page, order: &Order) -> Option<Result<(), String>> {
+    let all = &page.downloads;
+    Some(match order {
+        Order::Download { links, folder, inside, tonight } => all.add(links, *folder, inside, *tonight).await,
+        Order::Forget { number } => all.remove(*number),
+        Order::Pause { number, on } => {
+            all.pause(*number, *on);
+            Ok(())
+        }
+        Order::PauseAll { on } => {
+            all.pause_all(*on);
+            Ok(())
+        }
+        Order::Limits { down, at_once } => {
+            all.set_limits(*down, *at_once);
+            Ok(())
+        }
+        _ => return None,
+    })
+}
+
 fn follow(page: &Page, order: Order, host: &str) -> Result<Done, Refused> {
     let house = &page.house;
     let wrong = Refused::Wrong;
     let nothing = |done: Result<(), Wrong>| done.map(|()| Done::default()).map_err(wrong);
     match order {
+        // Done before.
+        Order::Download { .. }
+        | Order::Forget { .. }
+        | Order::Pause { .. }
+        | Order::PauseAll { .. }
+        | Order::Limits { .. } => Ok(Done::default()),
         Order::AddPerson { name, login, rights } => {
             let id = house.change(|b| {
                 let id = b.add_person(&login, &name)?;
@@ -276,6 +361,12 @@ async fn change(
     headers: HeaderMap,
     Json(order): Json<Order>,
 ) -> Result<Response, StatusCode> {
+    if let Some(done) = download(&page, &order).await {
+        return Ok(match done {
+            Ok(()) => Json(Done::default()).into_response(),
+            Err(why) => (StatusCode::CONFLICT, why).into_response(),
+        });
+    }
     let host = host_of(&headers);
     let done = aside(move || follow(&page, order, &host)).await?;
     Ok(match done {
@@ -306,6 +397,7 @@ mod tests {
         let house = House::open(&dir.join("own")).unwrap();
         let page = Page {
             house: house.clone(),
+            downloads: Downloads::open(house.clone()).unwrap(),
             key: "right".into(),
             port: 7422,
             sftp_port: 7423,
@@ -390,6 +482,9 @@ mod tests {
             let (code, answer) = order(port, bad.clone()).await;
             assert!(code == 409 && answer.contains(says), "{bad} {answer}");
         }
+        let (refused, says) = order(port, json!({ "what": "download", "links": "file:///etc/passwd", "folder": folder, "inside": "", "tonight": false })).await;
+        assert!(refused == 409 && !says.is_empty(), "{says}");
+        good(json!({ "what": "limits", "down": 1_000_000, "atOnce": 2 })).await;
         assert!(order(port, json!({ "what": "run", "command": "id" })).await.0 >= 400);
         // What the page gets has no secret in it.
         let head = "GET /api/all HTTP/1.1\r\nHost: x\r\nx-zdm-key: right";

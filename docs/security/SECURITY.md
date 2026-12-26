@@ -21,6 +21,8 @@ These are conditions for release, not wishes. Reporting a problem: [SECURITY.md]
     runs in it. Passwords and invitations are shown once and never again.
 11. An invitation carries the fingerprint of its server, and ZDM says nothing secret before that fits. The key of a computer is made there, lies in a
     file only that person can read, never leaves it, and is deleted with the server.
+12. Only the owner lets the server download something, and only over http and https. A file comes into a hidden place that nobody from outside can
+    name, and moves to its folder in one step when it is whole, never over another one.
 
 ## Everywhere
 
