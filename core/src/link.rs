@@ -38,7 +38,7 @@ pub(crate) fn web(url: &str) -> Option<Url> {
 /// The link if it is for a file on a server that somebody signs in to.
 pub(crate) fn on_a_server(url: &str) -> Option<Url> {
     let url = Url::parse(url.trim()).ok()?;
-    (url.scheme() == "sftp" && url.host_str().is_some_and(|h| !h.is_empty())).then_some(url)
+    (crate::remote::is_server(url.scheme()) && url.host_str().is_some_and(|h| !h.is_empty())).then_some(url)
 }
 
 /// Asks for a file and follows where the site sends it. The sign-in goes only to the site of `link`, the address the

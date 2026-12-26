@@ -286,7 +286,7 @@ impl Sftp {
 impl Shelf {
     /// None if the server isn't Linux.
     pub async fn health(self, to: Address) -> Result<Option<Reading>, Problem> {
-        let (answer, _) = self.on(&to).await?.ask(LOOK, None, SHORT).await?;
+        let (answer, _) = self.ssh(&to).await?.ask(LOOK, None, SHORT).await?;
         Ok(read(&answer))
     }
 
@@ -295,7 +295,7 @@ impl Shelf {
             return Err(Problem::Other("This name can’t be used.".into()));
         }
         let command = if order == Order::Start { START } else { STOP };
-        let (answer, good) = self.on(&to).await?.ask(command, Some(&name), 2 * SHORT).await?;
+        let (answer, good) = self.ssh(&to).await?.ask(command, Some(&name), 2 * SHORT).await?;
         if good { Ok(()) } else { Err(Problem::Other(clean(&answer))) }
     }
 
@@ -304,18 +304,18 @@ impl Shelf {
         if !is_container(&name) {
             return Err(Problem::Other("This name can’t be used.".into()));
         }
-        Ok(self.on(&to).await?.ask(LOG, Some(&name), SHORT).await?.0)
+        Ok(self.ssh(&to).await?.ask(LOG, Some(&name), SHORT).await?.0)
     }
 
     pub async fn space(self, to: Address, folder: String) -> Result<Space, Problem> {
         // It ends with a complaint when one folder is closed; what it counted is good all the same.
-        let (answer, _) = self.on(&to).await?.ask(SPACE, Some(&folder), LONG).await?;
+        let (answer, _) = self.ssh(&to).await?.ask(SPACE, Some(&folder), LONG).await?;
         space(&answer).ok_or_else(|| Problem::Other(clean(answer.lines().next().unwrap_or("No answer."))))
     }
 
     /// The containers: first those in trouble, then running ones. None if there is no Docker.
     pub async fn containers(self, to: Address) -> Result<Option<Vec<Container>>, Problem> {
-        let (answer, good) = self.on(&to).await?.ask(DOCKER, None, SHORT).await?;
+        let (answer, good) = self.ssh(&to).await?.ask(DOCKER, None, SHORT).await?;
         if good {
             let mut all = containers(&answer);
             all.sort_by_key(|c| (c.state, c.name.to_lowercase()));

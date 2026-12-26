@@ -2,7 +2,7 @@
 use iced::widget::{Column, Row, column, container, row};
 use iced::{Alignment, Element, Length};
 use zdm_protocol::Id;
-use zdm_servers::{Entry, Kind as What};
+use zdm_servers::{Entry, Kind as What, Protocol};
 use zdm_ui_kit::{Button, Icon, Kind, Level, MenuEntry, Tone, dim, gap};
 
 use crate::app::{App, Message as AppMessage, Page};
@@ -54,8 +54,11 @@ fn card<'a>(app: &'a App, server: &'a Saved) -> Element<'a, AppMessage> {
     let all = column![
         head.spacing(gap::L).align_y(Alignment::Center),
         standing(app, live),
-        column![fact(words::KIND, "SFTP".into()), fact(words::SIGNS_IN_AS, server.user.clone())]
-            .spacing(gap::S),
+        column![
+            fact(words::KIND, words::kind_of(server.kind).into()),
+            fact(words::SIGNS_IN_AS, server.user.clone())
+        ]
+        .spacing(gap::S),
         row![press],
     ];
     ui.card(all.spacing(gap::XL)).into()
@@ -275,7 +278,10 @@ pub fn one<'a>(app: &'a App, server: &'a Saved) -> Element<'a, AppMessage> {
         Some(live @ Live { status: Status::Open(_), .. }) => {
             let off = Some(say(Message::Disconnect(id)));
             let off = ui.button(Button::Plain, Some(Icon::Power), words::DISCONNECT, off);
-            let safe = ui.status(Icon::Lock, words::SFTP_SAFE, Tone::Good);
+            let safe = match server.kind {
+                Protocol::OpenDav => ui.status(Icon::Warn, words::OPEN_DAV, Tone::Warn),
+                kind => ui.status(Icon::Lock, words::encrypted(kind), Tone::Good),
+            };
             let count = live.chosen.ids().count();
             let get = (count > 0).then(|| say(Message::Download(id)));
             let says = words::several(words::DOWNLOAD, count.max(1));
@@ -294,6 +300,8 @@ pub fn one<'a>(app: &'a App, server: &'a Saved) -> Element<'a, AppMessage> {
                 tab(words::DOCKER, Part::Docker),
                 tab(words::SPACE_USED, Part::Space),
             ]);
+            // The others need a shell on the server.
+            let tabs = (server.kind == Protocol::Sftp).then_some(tabs);
             let mut buttons = vec![safe, edit, off];
             let page = match live.part {
                 Part::Terminal => console::view(app, id),
@@ -305,7 +313,7 @@ pub fn one<'a>(app: &'a App, server: &'a Saved) -> Element<'a, AppMessage> {
                     page.spacing(gap::PAGE).into()
                 }
             };
-            (buttons, column![tabs, page].spacing(gap::PAGE).into())
+            (buttons, Column::new().push(tabs).push(page).spacing(gap::PAGE).into())
         }
         Some(Live { status: Status::Opening, .. }) => {
             (vec![edit], ui.empty(Icon::Server, words::CONNECTING, server.host.as_str(), Vec::new()))

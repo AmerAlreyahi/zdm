@@ -185,7 +185,7 @@ async fn server(key: &PrivateKey, wants: Wants) -> (Address, Heard) {
             });
         }
     });
-    (Address { host: "127.0.0.1".into(), port, user: "me".into() }, heard)
+    (Address { host: "127.0.0.1".into(), port, user: "me".into(), ..Address::default() }, heard)
 }
 
 fn new_key() -> PrivateKey {
@@ -263,7 +263,12 @@ async fn z22_folders_and_names_that_lead_out() {
 #[tokio::test]
 async fn z22_nobody_there() {
     let door = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let to = Address { host: "127.0.0.1".into(), port: door.local_addr().unwrap().port(), user: "me".into() };
+    let to = Address {
+        host: "127.0.0.1".into(),
+        port: door.local_addr().unwrap().port(),
+        user: "me".into(),
+        ..Address::default()
+    };
     drop(door);
     assert!(matches!(problem(&to, None, &password("x")).await, Problem::Unreachable(_)));
 }

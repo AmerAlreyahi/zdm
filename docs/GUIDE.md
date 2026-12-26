@@ -28,7 +28,9 @@ A queue is a group in the list whose downloads only run in its hours. **Night** 
 
 ## Files on a server
 
-ZDM opens servers you can reach over SSH, such as a NAS, a web server or a Linux computer.
+ZDM opens servers you can reach over SSH, such as a NAS, a web server or a Linux computer. Nextcloud and many storage boxes speak **WebDAV**: choose
+that when you add one, and write the whole address they show in their settings, such as `https://nas.example.org/dav`. Files, downloads and uploads
+work the same there; a terminal, status and Docker need SSH.
 
 1. Press **Servers**, then **Add a server**. Write its address and your user name.
 2. Choose how you sign in: a password, a key file, or the SSH agent of your computer.

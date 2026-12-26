@@ -3,6 +3,7 @@
 //! What a server says is untrusted: its key is checked before anything secret is sent, and names of files that could
 //! lead out of a folder are left out.
 mod change;
+mod dav;
 pub mod health;
 mod keys;
 pub mod secret;
@@ -11,16 +12,43 @@ pub mod shelf;
 mod shell;
 
 pub use change::Way;
+use serde::{Deserialize, Serialize};
 pub use sftp::Sftp;
 pub use shelf::Shelf;
 pub use shell::Shell;
 use zdm_protocol::door::Hidden;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// How a server speaks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Protocol {
+    #[default]
+    Sftp,
+    /// WebDAV over https.
+    Dav,
+    /// WebDAV that everybody on the way can read, for a network at home.
+    OpenDav,
+}
+
+impl Protocol {
+    /// The first word of its links.
+    pub fn scheme(self) -> &'static str {
+        match self {
+            Self::Sftp => "sftp",
+            Self::Dav => "davs",
+            Self::OpenDav => "dav",
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Address {
+    pub kind: Protocol,
     pub host: String,
     pub port: u16,
     pub user: String,
+    /// The folder a person starts in. Empty lets the server say.
+    pub start: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

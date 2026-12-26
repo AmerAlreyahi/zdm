@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use zdm_core::{Engine, New, State, Visit};
 use zdm_protocol::door::Hidden;
+use zdm_servers::shelf::On;
 use zdm_servers::{Address, Kind, Problem, Sftp, Shelf, SignIn, shelf};
 
 const SSHD: &str = "/usr/sbin/sshd";
@@ -61,7 +62,7 @@ async fn start(name: &str) -> Option<Running> {
     std::fs::write(dir.join("config"), config).unwrap();
     let sshd = run(&dir);
     let user = String::from_utf8(Command::new("id").arg("-un").output().unwrap().stdout).unwrap();
-    let to = Address { host: "localhost".into(), port, user: user.trim().into() };
+    let to = Address { host: "localhost".into(), port, user: user.trim().into(), ..Address::default() };
     let running = Running { sshd, dir, to };
     running.answers().await;
     Some(running)
@@ -164,7 +165,7 @@ async fn z23_a_download_survives_a_server_that_falls_over() {
     std::fs::write(on.dir.join("files/big ü.bin"), &file).unwrap();
     let (shelf, key, with) = (Shelf::default(), on.host("host_ed25519"), on.key("mine", None));
     let open = Sftp::connect(&on.to, Some(&key), &with).await.unwrap();
-    shelf.put(on.to.clone(), key, with, std::sync::Arc::new(open));
+    shelf.put(on.to.clone(), Some(key), with, On::Ssh(std::sync::Arc::new(open)));
 
     let engine = Engine::open(&on.dir.join("engine"), std::sync::Arc::new(shelf.clone())).unwrap();
     // Slow enough to be in the middle when the server goes.
@@ -213,7 +214,7 @@ async fn z23_uploads_arrive_whole_or_not_at_all() {
     let Some(mut on) = start("up").await else { return };
     let (shelf, key, with) = (Shelf::default(), on.host("host_ed25519"), on.key("mine", None));
     let open = Sftp::connect(&on.to, Some(&key), &with).await.unwrap();
-    shelf.put(on.to.clone(), key, with, Arc::new(open));
+    shelf.put(on.to.clone(), Some(key), with, On::Ssh(Arc::new(open)));
     let there = on.dir.join("files");
     let at = |name: &str| there.join(name).display().to_string();
     let names = || {
@@ -250,7 +251,7 @@ async fn z23_uploads_arrive_whole_or_not_at_all() {
     std::fs::set_permissions(there.join("hello.txt"), std::fs::Permissions::from_mode(0o600)).unwrap();
     let up = |path: String, replace| {
         let (shelf, to, small) = (shelf.clone(), on.to.clone(), small.clone());
-        async move { shelf.upload(to, &small, &path, replace, &Way::default()).await }
+        async move { shelf.upload(to, &small, &path, replace, &std::sync::Arc::default()).await }
     };
     assert_eq!(up(at("hello.txt"), false).await, Err(Problem::Exists));
     assert_eq!(std::fs::read(there.join("hello.txt")).unwrap(), b"hello");
@@ -270,7 +271,7 @@ async fn z23_uploads_arrive_whole_or_not_at_all() {
     std::os::unix::fs::symlink("real", on.dir.join("swapped")).unwrap();
     std::os::unix::fs::symlink("real/secret", on.dir.join("swapped-file")).unwrap();
     for file in ["swapped/secret", "swapped-file"] {
-        let way = Way::default();
+        let way = std::sync::Arc::new(Way::default());
         let sent = shelf.clone().upload(on.to.clone(), &on.dir.join(file), &at("got"), false, &way).await;
         assert!(matches!(sent, Err(Problem::Here(_))) && !there.join("got").exists(), "{file} {sent:?}");
     }
@@ -318,7 +319,7 @@ async fn z25_a_terminal() {
     let Some(on) = start("shell").await else { return };
     let (shelf, key, with) = (Shelf::default(), on.host("host_ed25519"), on.key("mine", None));
     let open = Sftp::connect(&on.to, Some(&key), &with).await.unwrap();
-    shelf.put(on.to.clone(), key, with, std::sync::Arc::new(open));
+    shelf.put(on.to.clone(), Some(key), with, On::Ssh(std::sync::Arc::new(open)));
     let (shell, mut writes) = shelf.clone().shell(on.to.clone(), 97, 31).await.unwrap();
     // Until these words come, or it ends.
     async fn until(writes: &mut tokio::sync::mpsc::Receiver<Vec<u8>>, words: &str) -> String {
@@ -358,7 +359,7 @@ async fn z25_how_a_server_is_doing() {
     let Some(on) = start("health").await else { return };
     let (shelf, key, with) = (Shelf::default(), on.host("host_ed25519"), on.key("mine", None));
     let open = Sftp::connect(&on.to, Some(&key), &with).await.unwrap();
-    shelf.put(on.to.clone(), key, with, std::sync::Arc::new(open));
+    shelf.put(on.to.clone(), Some(key), with, On::Ssh(std::sync::Arc::new(open)));
     let one = shelf.clone().health(on.to.clone()).await.unwrap().expect("this is Linux");
     let two = shelf.clone().health(on.to.clone()).await.unwrap().unwrap();
     assert!(one.cores > 0 && one.memory_used > 0 && one.memory_used < one.memory, "{one:?}");

@@ -9,7 +9,8 @@ use serde::{Deserialize, Serialize};
 use zdm_protocol::door::Hidden;
 use zdm_protocol::{Download, Id, New, Problem as Waiting, Visit};
 use zdm_servers::health::{Container, Order, Reading, Space};
-use zdm_servers::{Address, Entry, Kind, Problem, Sftp, Shelf, SignIn, Way as Progress, secret, shelf};
+use zdm_servers::shelf::On;
+use zdm_servers::{Address, Entry, Kind, Problem, Protocol, Shelf, SignIn, Way as Progress, secret, shelf};
 use zdm_ui_kit::Press;
 
 use crate::app::{App, Message as AppMessage, Page};
@@ -38,9 +39,15 @@ pub enum Way {
 pub struct Saved {
     pub id: u32,
     pub name: String,
+    /// Lists from before there was more than one kind don't say it.
+    #[serde(default)]
+    pub kind: Protocol,
     pub host: String,
     pub port: u16,
     pub user: String,
+    /// The folder it opens with. Empty lets the server say.
+    #[serde(default)]
+    pub start: String,
     pub way: Way,
     /// Its secret may stay in the store of the system.
     pub remember: bool,
@@ -53,14 +60,31 @@ impl Saved {
     /// to another server when the address changes.
     fn secret(&self) -> Option<String> {
         match &self.way {
-            Way::Password => Some(format!("{}@{}:{}", self.user, self.host, self.port)),
+            Way::Password => {
+                let address = format!("{}@{}:{}", self.user, self.host, self.port);
+                // One that was encrypted never goes out in the open, not even to the same address.
+                let kind = self.kind;
+                let is_ssh = kind == Protocol::Sftp;
+                Some(if is_ssh { address } else { format!("{}://{address}", kind.scheme()) })
+            }
             Way::Key { file } => Some(format!("key {file}")),
             Way::Agent => None,
         }
     }
 
     fn address(&self) -> Address {
-        Address { host: self.host.clone(), port: self.port, user: self.user.clone() }
+        Address {
+            kind: self.kind,
+            host: self.host.clone(),
+            port: self.port,
+            user: self.user.clone(),
+            start: self.start.clone(),
+        }
+    }
+
+    /// ZDM may sign in without a question: its key is known, or TLS checks who it is.
+    fn is_known(&self) -> bool {
+        self.kind != Protocol::Sftp || self.key.is_some()
     }
 }
 
@@ -86,9 +110,9 @@ pub enum Link {
 pub enum Opened {
     Real {
         to: Address,
-        key: String,
+        key: Option<String>,
         with: SignIn,
-        on: Arc<Sftp>,
+        on: On,
     },
     #[cfg(test)]
     Sample(Arc<crate::sample::Server>),
@@ -104,8 +128,8 @@ impl Reach {
     async fn connect(self, to: Address, known: Option<String>, with: SignIn) -> Result<Opened, Problem> {
         match self {
             Self::Real => {
-                let on = Arc::new(Sftp::connect(&to, known.as_deref(), &with).await?);
-                Ok(Opened::Real { to, key: known.unwrap_or_default(), with, on })
+                let on = shelf::connect(&to, known.as_deref(), &with).await?;
+                Ok(Opened::Real { to, key: known, with, on })
             }
             #[cfg(test)]
             Self::Sample(server) => server.connect(known.as_deref(), &with).map(|()| Opened::Sample(server)),
@@ -491,7 +515,8 @@ impl App {
         let remember = new.remember;
         if let Some(old) = self.servers.all.iter_mut().find(|s| s.id == id) {
             // The key belongs to the address.
-            new.key = old.key.take().filter(|_| (&old.host, old.port) == (&new.host, new.port));
+            new.key =
+                old.key.take().filter(|_| (old.kind, &old.host, old.port) == (new.kind, &new.host, new.port));
             *old = new;
         } else {
             new.key = None;
@@ -568,7 +593,7 @@ impl App {
         let waits = |s: &&Saved| {
             let to = s.address();
             let stuck = |d: &Download| d.problem == Some(Waiting::SignIn) && shelf::is_on(&d.url, &to);
-            s.key.is_some() && !self.servers.live.contains_key(&s.id) && self.list.iter().any(stuck)
+            s.is_known() && !self.servers.live.contains_key(&s.id) && self.list.iter().any(stuck)
         };
         let all: Vec<u32> = self.servers.all.iter().filter(waits).map(|s| s.id).collect();
         Task::batch(all.into_iter().map(|id| {
@@ -871,6 +896,8 @@ mod tests {
         let one = Saved {
             id: 1,
             name: "Home".into(),
+            kind: Protocol::Sftp,
+            start: String::new(),
             host: "nas.example".into(),
             port: 22,
             user: "me".into(),
@@ -878,6 +905,10 @@ mod tests {
             remember: true,
             key: None,
         };
+        // As the first version wrote it.
+        let old = r#"[{"id":1,"name":"Home","host":"nas.example","port":22,"user":"me","way":{"with":"key","file":"~/.ssh/id"},"remember":true,"key":null}]"#;
+        std::fs::write(&file, old).unwrap();
+        assert_eq!(Servers::load(Some(file.clone())).0.all, std::slice::from_ref(&one));
         prefs::write(&file, &vec![one.clone()]).unwrap();
         assert_eq!(Servers::load(Some(file)).0.all, [one]);
         std::fs::remove_dir_all(dir).unwrap();

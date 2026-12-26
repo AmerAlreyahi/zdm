@@ -637,6 +637,10 @@
  "changelog": [
   {
    "date": "2026-12-26",
+   "change": "WebDAV works like servers over SSH: folders, downloads, uploads. FTP and S3 follow."
+  },
+  {
+   "date": "2026-12-26",
    "change": "Space used, container logs, start and stop. ZDM connects by itself when downloads wait for a server."
   },
   {

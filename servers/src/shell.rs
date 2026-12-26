@@ -134,7 +134,7 @@ impl Shelf {
         columns: usize,
         lines: usize,
     ) -> Result<(Shell, mpsc::Receiver<Vec<u8>>), Problem> {
-        self.on(&to).await?.shell(columns, lines).await
+        self.ssh(&to).await?.shell(columns, lines).await
     }
 }
 

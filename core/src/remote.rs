@@ -32,3 +32,8 @@ pub enum Refused {
     /// Trying again can't help, and why.
     Said(String),
 }
+
+/// Whether links that begin so belong to a server somebody signs in to.
+pub fn is_server(scheme: &str) -> bool {
+    matches!(scheme, "sftp" | "davs" | "dav")
+}
