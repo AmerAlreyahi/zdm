@@ -40,7 +40,7 @@ work the same there; a terminal, status and Docker need SSH.
 
 These downloads work like all others: in parts, with pause, queues and the speed limit. When the connection breaks, ZDM signs in again by
 itself. After a restart, ZDM connects by itself to servers that downloads wait for, if it knows how to sign in. Not to addresses without https: there
-you press **Connect**, also after the connection broke or you are in another network.
+you press **Connect**, also after the connection broke, after five quiet minutes, or in another network.
 
 **The key has changed?** Then ZDM stops and sends nothing. The server was set up again, or somebody stands between you and it. Ask first.
 

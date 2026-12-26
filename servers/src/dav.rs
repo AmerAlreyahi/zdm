@@ -1,10 +1,10 @@
 //! Files over WebDAV, as Nextcloud and many storage boxes have them.
 //!
 //! Every request carries the password, so it goes to nobody but the address the person gave: ZDM follows no redirect.
-use std::net::{IpAddr, UdpSocket};
-use std::sync::Arc;
+use std::net::{IpAddr, SocketAddr, UdpSocket};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, SystemTime};
 
 use futures_util::stream;
 use percent_encoding::percent_decode_str;
@@ -21,6 +21,8 @@ const PIECE: usize = 256 * 1024;
 const LONGEST: usize = 32 << 20;
 /// For everything but files: a server may take long to move or delete a large folder.
 const PATIENCE: Duration = Duration::from_secs(120);
+/// After this long without a word a connection in the open is over. The computer may have slept, and be elsewhere now.
+const QUIET: Duration = Duration::from_secs(5 * 60);
 const ASK: &str = r#"<?xml version="1.0"?><propfind xmlns="DAV:"><prop><resourcetype/><getcontentlength/><getlastmodified/></prop></propfind>"#;
 
 pub struct Dav {
@@ -35,8 +37,30 @@ pub struct Dav {
 /// somebody else there, who would be told the password with the next question.
 struct Watch {
     /// The address this computer had in the network when a person pressed Connect.
-    here: Option<IpAddr>,
+    here: IpAddr,
+    /// When the server last said something, by the clock on the wall: others stand still while a computer sleeps.
+    heard: Mutex<SystemTime>,
     over: AtomicBool,
+}
+
+impl Watch {
+    fn end(&self) {
+        self.over.store(true, Ordering::Relaxed);
+    }
+
+    fn hears(&self) {
+        *self.heard.lock().unwrap_or_else(PoisonError::into_inner) = SystemTime::now();
+    }
+
+    /// Whether this is still the network, and the time, in which a person pressed Connect.
+    fn look(&self, here: Option<IpAddr>, now: SystemTime) {
+        let heard = *self.heard.lock().unwrap_or_else(PoisonError::into_inner);
+        // A clock that was set back says nothing, and nothing counts as too long.
+        let quiet = now.duration_since(heard).unwrap_or(QUIET);
+        if here != Some(self.here) || quiet >= QUIET {
+            self.end();
+        }
+    }
 }
 
 /// The address this computer has on the way to a server. Nothing is sent.
@@ -175,17 +199,30 @@ impl Dav {
         let SignIn::Password(password) = with else {
             return Err(Problem::Other("WebDAV takes only a password.".into()));
         };
-        let http = Client::builder()
+        let in_the_open = to.kind == Protocol::OpenDav && !stays_here(to);
+        // Looked up once: a name may lead somewhere else in another network.
+        let host = to.host.trim_start_matches('[').trim_end_matches(']').to_string();
+        let places: Vec<SocketAddr> = if in_the_open {
+            let found = tokio::net::lookup_host((host.as_str(), to.port)).await;
+            found.map_err(|e| Problem::Unreachable(e.to_string()))?.collect()
+        } else {
+            Vec::new()
+        };
+        let mut http = Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .referer(false)
             .user_agent(concat!("ZDM/", env!("CARGO_PKG_VERSION")))
             .connect_timeout(Duration::from_secs(20))
-            .read_timeout(Duration::from_secs(60))
-            .build()?;
-        let watch = if to.kind == Protocol::OpenDav && !stays_here(to) {
+            .read_timeout(Duration::from_secs(60));
+        if !places.is_empty() {
+            http = http.resolve_to_addrs(&host, &places);
+        }
+        let http = http.build()?;
+        let watch = if in_the_open {
             let to = to.clone();
             let here = tokio::task::spawn_blocking(move || here(&to)).await.ok().flatten();
-            Some(Watch { here, over: AtomicBool::new(false) })
+            let here = here.ok_or_else(|| Problem::Unreachable("There is no way to it.".into()))?;
+            Some(Watch { here, heard: Mutex::new(SystemTime::now()), over: AtomicBool::new(false) })
         } else {
             None
         };
@@ -206,17 +243,19 @@ impl Dav {
     async fn may_ask(&self) -> Result<(), Problem> {
         let Some(watch) = &self.watch else { return Ok(()) };
         let to = self.to.clone();
-        let now = tokio::task::spawn_blocking(move || here(&to)).await.ok().flatten();
-        if now != watch.here {
-            watch.over.store(true, Ordering::Relaxed);
-        }
+        let here = tokio::task::spawn_blocking(move || here(&to)).await.ok().flatten();
+        watch.look(here, SystemTime::now());
         if self.is_over() { Err(Problem::Unreachable("The network has changed.".into())) } else { Ok(()) }
+    }
+
+    fn hears(&self) {
+        self.watch.iter().for_each(Watch::hears);
     }
 
     /// An answer that broke off.
     fn broke(&self, e: reqwest::Error) -> Problem {
         if let Some(watch) = &self.watch {
-            watch.over.store(true, Ordering::Relaxed);
+            watch.end();
         }
         e.into()
     }
@@ -240,7 +279,11 @@ impl Dav {
     async fn send_it(&self, request: reqwest::RequestBuilder) -> Result<Response, Problem> {
         self.may_ask().await?;
         match tokio::time::timeout(PATIENCE, request.send()).await {
-            Ok(answer) => answer.map_err(|e| self.broke(e)),
+            Ok(answer) => {
+                let answer = answer.map_err(|e| self.broke(e))?;
+                self.hears();
+                Ok(answer)
+            }
             Err(_) => Err(Problem::Unreachable("No answer.".into())),
         }
     }
@@ -336,32 +379,40 @@ impl Dav {
         file.seek(std::io::SeekFrom::Start(0)).await.map_err(|e| Problem::Here(e.to_string()))?;
         let held = file.try_clone().await.map_err(|e| Problem::Here(e.to_string()))?;
         way.sent.store(0, Ordering::Relaxed);
-        let pieces = stream::try_unfold((held, size, way.clone()), |(mut file, left, way)| async move {
-            if left == 0 {
-                return Ok(None);
-            }
-            if way.stop.load(Ordering::Relaxed) {
-                return Err(std::io::Error::other("stopped"));
-            }
-            let most = usize::try_from(left).unwrap_or(PIECE).min(PIECE);
-            let mut piece = vec![0; most];
-            // Never fewer than were announced.
-            let n = file.read(&mut piece).await?;
-            if n == 0 {
-                return Err(std::io::ErrorKind::UnexpectedEof.into());
-            }
-            piece.truncate(n);
-            way.sent.fetch_add(n as u64, Ordering::Relaxed);
-            Ok(Some((Bytes::from(piece), (file, left - n as u64, way))))
-        });
+        // ZDM itself has ended it, because somebody pressed Stop.
+        let ours = Arc::new(AtomicBool::new(false));
+        let pieces = stream::try_unfold(
+            (held, size, way.clone(), ours.clone()),
+            |(mut file, left, way, ours)| async move {
+                if left == 0 {
+                    return Ok(None);
+                }
+                if way.stop.load(Ordering::Relaxed) {
+                    ours.store(true, Ordering::Relaxed);
+                    return Err(std::io::Error::other("stopped"));
+                }
+                let most = usize::try_from(left).unwrap_or(PIECE).min(PIECE);
+                let mut piece = vec![0; most];
+                // Never fewer than were announced.
+                let n = file.read(&mut piece).await?;
+                if n == 0 {
+                    return Err(std::io::ErrorKind::UnexpectedEof.into());
+                }
+                piece.truncate(n);
+                way.sent.fetch_add(n as u64, Ordering::Relaxed);
+                Ok(Some((Bytes::from(piece), (file, left - n as u64, way, ours))))
+            },
+        );
         self.may_ask().await?;
         *begun = true;
         let request = self.request("PUT", part)?.header(header::CONTENT_LENGTH, size);
         let answer = request.body(Body::wrap_stream(pieces)).send().await;
-        if way.stop.load(Ordering::Relaxed) {
+        if ours.load(Ordering::Relaxed) {
             return Err(Problem::Stopped);
         }
+        // Any other end is one of the connection, also if somebody pressed Stop meanwhile.
         good(answer.map_err(|e| self.broke(e))?)?;
+        self.hears();
         match self.about(part).await? {
             Some(there) if there.size.is_none_or(|there| there == size) => Ok(()),
             _ => Err(Problem::Other("The file didn’t arrive whole.".into())),
@@ -421,7 +472,11 @@ pub struct Reading {
 impl Reading {
     pub async fn next(&mut self) -> Result<Option<Bytes>, Problem> {
         match &mut self.answer {
-            Some(answer) => answer.chunk().await.map_err(|e| self.on.broke(e)),
+            Some(answer) => {
+                let piece = answer.chunk().await.map_err(|e| self.on.broke(e))?;
+                self.on.hears();
+                Ok(piece)
+            }
             None => Ok(None),
         }
     }
@@ -430,6 +485,22 @@ impl Reading {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn z27_a_connection_in_the_open_ends_elsewhere_and_after_a_while() {
+        let home: IpAddr = "192.168.1.7".parse().unwrap();
+        let begun = SystemTime::now();
+        let over = |here: Option<&str>, later: Duration| {
+            let watch = Watch { here: home, heard: Mutex::new(begun), over: AtomicBool::new(false) };
+            watch.look(here.map(|h| h.parse().unwrap()), begun + later);
+            watch.over.load(Ordering::Relaxed)
+        };
+        let soon = Duration::from_secs(5);
+        assert!(!over(Some("192.168.1.7"), soon));
+        assert!(over(Some("10.0.0.7"), soon), "another network");
+        assert!(over(None, soon), "nobody knows which");
+        assert!(over(Some("192.168.1.7"), QUIET), "it has slept");
+    }
 
     #[test]
     fn z27_the_answer_of_a_folder() {
