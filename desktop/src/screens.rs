@@ -18,7 +18,7 @@ use crate::sample::{self, Sample};
 use crate::servers::{self, Link, Live, Saved, Status, Way};
 use crate::updates::State;
 use crate::uploads::{Plan, Sending, Step};
-use crate::{look, many};
+use crate::{console, look, many};
 
 pub fn app(sample: Sample, size: Size, light: bool) -> App {
     let mut app = App::new(Ok(Engine::Sample(Arc::new(sample))), None);
@@ -209,6 +209,20 @@ fn pictures() {
         on.open_dialog(Dialog::Replace { id: 1, plan: Plan { steps, ..Plan::default() } });
         draw(&on, &name("ServerReplace"));
         tell(&mut on, Message::CloseDialog);
+        on.servers.sending.clear();
+        tell(&mut on, Message::Console(console::Message::Show(1, true)));
+        let shell = "\x1b[1;32muser@studio\x1b[0m:\x1b[1;34m~\x1b[0m$ cd /var/www/studio-site && ls\r\n\
+            \x1b[1;34massets\x1b[0m  config.toml  \x1b[1;34mcontent\x1b[0m  index.html  \x1b[1;34mlogs\x1b[0m\r\n\
+            \x1b[1;32muser@studio\x1b[0m:\x1b[1;34m/var/www/studio-site\x1b[0m$ systemctl status nginx\r\n\
+            \x1b[1;32m●\x1b[0m nginx.service - A high performance web server\r\n\
+            \x20    Active: \x1b[1;32mactive (running)\x1b[0m since Mon 2026-12-07 04:12:51 UTC; 18 days ago\r\n\
+            \x1b[33mwarning:\x1b[0m 2 old logs, \x1b[31m1 error\x1b[0m, \x1b[36m4 workers\x1b[0m, \x1b[35mpid 812\x1b[0m\r\n\
+            \x1b[1;32muser@studio\x1b[0m:\x1b[1;34m/var/www/studio-site\x1b[0m$ ";
+        let console = on.servers.consoles.get_mut(&1).unwrap();
+        console.term.resize(130, 28);
+        console.term.feed(shell.as_bytes());
+        draw(&on, &name("ServerTerminal"));
+        tell(&mut on, Message::Console(console::Message::Show(1, false)));
         tell(&mut on, Message::Go(Page::Server(4)));
         draw(&on, &name("ServerFailed"));
         tell(&mut on, Message::Servers(servers::Message::Ask(None)));

@@ -22,7 +22,7 @@ use crate::prefs::{Dock, Mode, Prefs};
 use crate::queues::Draft;
 use crate::servers::{self, Servers};
 use crate::updates::{self, Updates};
-use crate::{format, look, prefs, rules, system, tray, uploads, view, words};
+use crate::{console, format, look, prefs, rules, system, tray, uploads, view, words};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
@@ -137,6 +137,7 @@ pub enum Message {
     AskRule(Option<usize>),
     Servers(servers::Message),
     Uploads(uploads::Message),
+    Console(console::Message),
     StartQueue(u32),
     PutIn(Vec<Id>, Option<u32>),
     /// With the number of the dialog it belongs to.
@@ -846,6 +847,7 @@ impl App {
             }
             Message::Servers(message) => return self.update_servers(message),
             Message::Uploads(message) => return self.update_uploads(message),
+            Message::Console(message) => return self.update_console(message),
             Message::StartQueue(id) => {
                 self.engine.start_queue(id);
                 self.look_again();

@@ -13,6 +13,7 @@ use zdm_ui_kit::Press;
 
 use crate::app::{App, Message as AppMessage, Page};
 use crate::choose::{Chosen, How};
+use crate::console::Console;
 use crate::dialogs::{Dialog, FIRST};
 use crate::uploads::Sending;
 use crate::{prefs, words};
@@ -207,6 +208,8 @@ pub struct Live {
     /// Places in `entries`.
     pub chosen: Chosen,
     pub looking: bool,
+    /// The terminal is shown instead of the files.
+    pub terminal: bool,
     /// Why the folder can't be shown.
     pub trouble: Option<String>,
 }
@@ -215,6 +218,9 @@ pub struct Servers {
     pub all: Vec<Saved>,
     /// Files on their way to each server.
     pub sending: HashMap<u32, Sending>,
+    pub consoles: HashMap<u32, Console>,
+    /// Terminals that were ever opened.
+    pub opened: u64,
     pub live: HashMap<u32, Live>,
     pub reach: Reach,
     /// The open connections, shared with the engine.
@@ -355,6 +361,8 @@ impl Servers {
                 all,
                 live: HashMap::new(),
                 sending: HashMap::new(),
+                consoles: HashMap::new(),
+                opened: 0,
                 reach: Reach::Real,
                 shelf: Shelf::default(),
                 file,
@@ -385,7 +393,9 @@ impl Servers {
         self.live.get_mut(&id).filter(|live| live.turn == turn)
     }
 
-    fn end_uploads(&mut self, id: u32) {
+    /// Uploads and the terminal.
+    fn end_work(&mut self, id: u32) {
+        self.consoles.remove(&id);
         if let Some(mut sending) = self.sending.remove(&id) {
             sending.stop();
         }
@@ -430,6 +440,8 @@ impl App {
             self.servers.all.push(new);
         }
         self.keep_servers();
+        // What runs on the old address must not look as if it ran on the new one.
+        self.servers.end_work(id);
         self.servers.close(id, Status::Closed);
         self.close_dialog();
         self.page = Page::Server(id);
@@ -483,7 +495,7 @@ impl App {
     pub fn remove_server(&mut self, id: u32) -> Task<AppMessage> {
         let Some(place) = self.servers.all.iter().position(|s| s.id == id) else { return Task::none() };
         let gone = self.servers.all.remove(place);
-        self.servers.end_uploads(id);
+        self.servers.end_work(id);
         self.servers.live.remove(&id);
         self.keep_servers();
         self.close_dialog();
@@ -699,7 +711,7 @@ impl App {
                 }
             }
             Message::Disconnect(id) => {
-                self.servers.end_uploads(id);
+                self.servers.end_work(id);
                 self.servers.close(id, Status::Closed);
                 return self.servers.get(id).map_or_else(Task::none, |server| self.servers.hang_up(server));
             }

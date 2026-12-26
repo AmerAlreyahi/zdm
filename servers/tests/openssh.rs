@@ -312,3 +312,42 @@ async fn z23_uploads_arrive_whole_or_not_at_all() {
     shelf.delete(to, at("hello.txt")).await.unwrap();
     assert!(!there.join("hello.txt").exists());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn z25_a_terminal() {
+    let Some(on) = start("shell").await else { return };
+    let (shelf, key, with) = (Shelf::default(), on.host("host_ed25519"), on.key("mine", None));
+    let open = Sftp::connect(&on.to, Some(&key), &with).await.unwrap();
+    shelf.put(on.to.clone(), key, with, std::sync::Arc::new(open));
+    let (shell, mut writes) = shelf.clone().shell(on.to.clone(), 97, 31).await.unwrap();
+    // Until these words come, or it ends.
+    async fn until(writes: &mut tokio::sync::mpsc::Receiver<Vec<u8>>, words: &str) -> String {
+        let mut all = String::new();
+        while !all.contains(words) {
+            let next = tokio::time::timeout(Duration::from_secs(20), writes.recv()).await;
+            let Some(bytes) = next.unwrap_or_else(|_| panic!("no {words:?} in {all:?}")) else { return all };
+            all += &String::from_utf8_lossy(&bytes);
+        }
+        all
+    }
+    // The sum is only in the answer, not in what is typed.
+    shell.write(b"stty size; echo sum-$((20+22)); echo $TERM\n".to_vec());
+    let said = until(&mut writes, "sum-42").await;
+    assert!(said.contains("31 97"), "{said:?}");
+    shell.resize(120, 40);
+    shell.write(b"stty size; echo sum-$((40+3))\n".to_vec());
+    let said = until(&mut writes, "sum-43").await;
+    assert!(said.contains("40 120"), "{said:?}");
+    // Much at once arrives whole and in order.
+    shell.write(b"seq 1 200000; echo sum-$((40+4))\n".to_vec());
+    let said = until(&mut writes, "sum-44").await;
+    assert!(said.contains("\r\n199999\r\n200000\r\n"), "{} letters", said.len());
+    shell.write(b"exit\n".to_vec());
+    until(&mut writes, "never said").await;
+    assert!(writes.recv().await.is_none(), "over");
+    // Files work beside it, and one that is dropped ends.
+    let (shell, mut writes) = shelf.clone().shell(on.to.clone(), 80, 24).await.unwrap();
+    assert!(shelf.look(on.to.clone(), None).await.is_ok());
+    drop(shell);
+    until(&mut writes, "never said").await;
+}

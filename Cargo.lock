@@ -7601,6 +7601,7 @@ dependencies = [
  "zdm-door",
  "zdm-protocol",
  "zdm-servers",
+ "zdm-terminal",
  "zdm-ui-kit",
  "zdm-update",
 ]

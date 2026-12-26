@@ -1060,3 +1060,79 @@ fn z23_folders_names_and_deleting_on_a_server() {
     s.click(words::DELETE_THERE);
     assert_eq!(did(), [format!("delete {on}/styles.css")]);
 }
+
+#[test]
+fn z25_the_terminal_of_a_server() {
+    use crate::console::{Event as Heard, Message as Console};
+    let (mut s, server) = with_a_server();
+    s.click(words::IT_MATCHES);
+    s.click(words::TERMINAL);
+    let typed = || std::mem::take(&mut *server.typed.lock().unwrap());
+    assert!(s.app.servers.consoles[&1].term.words().starts_with("user@studio"));
+    // It has the keyboard at once, with every key: Escape and Tab don't leave the page.
+    s.write("ls");
+    s.key(Named::Enter);
+    s.key(Named::Tab);
+    s.key(Named::Escape);
+    s.hold(Modifiers::CTRL);
+    s.stroke(Key::Character("c".into()), Code::KeyC);
+    s.hold(Modifiers::empty());
+    assert_eq!(typed(), b"ls\r\t\x1b\x03");
+    assert_eq!(s.app.page, Page::Server(1));
+    // As many letters as fit.
+    s.event(iced::Event::Window(iced::window::Event::RedrawRequested(std::time::Instant::now())));
+    let (columns, lines) = s.app.servers.consoles[&1].term.size();
+    assert!(columns > 120 && lines > 25, "{columns} {lines}");
+    // A question of a program is answered, pasted words don't run by themselves.
+    let heard = |s: &mut Stage, number, bytes: &[u8]| {
+        s.tell(Message::Console(Console::Heard(1, number, Heard::Said(bytes.to_vec()))));
+    };
+    heard(&mut s, 1, b"\x1b[?2004h\x1b[6n");
+    assert_eq!(typed(), b"\x1b[1;16R");
+    s.tell(Message::Console(Console::Pasted(1, Some("rm\n".into()))));
+    assert_eq!(typed(), b"\x1b[200~rm\r\x1b[201~");
+    // Words are chosen with the mouse and copied, and then it still has the keyboard.
+    s.event(iced::Event::Window(iced::window::Event::RedrawRequested(std::time::Instant::now())));
+    let corner = s.find(words::TERMINAL_KEYS).unwrap();
+    // In the empty edge: that is a part of it as well.
+    let first = Point::new(corner.x + 3.0, 265.0);
+    s.point_at(first);
+    s.down();
+    s.point_at(first + iced::Vector::new(70.0, 0.0));
+    s.up();
+    assert_eq!(s.app.servers.consoles[&1].term.picked().as_deref(), Some("user@stu"));
+    s.hold(Modifiers::COMMAND | Modifiers::SHIFT);
+    s.stroke(Key::Character("c".into()), Code::KeyC);
+    s.hold(Modifiers::empty());
+    assert!(typed().is_empty());
+    s.write("x");
+    assert_eq!(typed(), b"x");
+    // What is written in the search isn't for the server.
+    s.click(words::SEARCH);
+    s.write("x");
+    assert!(typed().is_empty() && s.app.search == "x");
+    s.app.page = Page::Server(1);
+
+    // The files and back: it is still the same one. After its end a new one takes nothing from the old.
+    s.click(words::FILES);
+    assert!(s.find("index.html").is_some());
+    s.click(words::TERMINAL);
+    assert!(s.app.servers.consoles[&1].term.words().starts_with("user@studio"));
+    s.tell(Message::Console(Console::Heard(1, 1, Heard::Over(None))));
+    s.click(words::NEW_TERMINAL);
+    heard(&mut s, 1, b"late");
+    assert!(!s.app.servers.consoles[&1].term.words().contains("late"));
+    // Another address is another server: nothing of the old one stays on its page.
+    s.click(words::EDIT);
+    let host = crate::server_dialogs::Change::Host("other.example".into());
+    s.tell(Message::Dialog(s.app.dialog_number, Ask::Server(host)));
+    s.click(words::CONNECT);
+    assert!(s.app.servers.consoles.is_empty());
+    s.write("right");
+    s.key(Named::Enter);
+    s.click(words::IT_MATCHES);
+    s.click(words::TERMINAL);
+    assert_eq!(s.app.servers.consoles.len(), 1);
+    s.click(words::DISCONNECT);
+    assert!(s.app.servers.consoles.is_empty());
+}

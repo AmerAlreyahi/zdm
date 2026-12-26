@@ -637,6 +637,10 @@
  "changelog": [
   {
    "date": "2026-12-26",
+   "change": "A terminal on servers over SSH. Status, Docker and space used of Z-25 follow."
+  },
+  {
+   "date": "2026-12-26",
    "change": "Uploads, new folders, renaming and deleting on servers over SSH."
   },
   {
