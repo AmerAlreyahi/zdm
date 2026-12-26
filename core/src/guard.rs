@@ -52,18 +52,25 @@ fn place_v4(ip: Ipv4Addr) -> Place {
     if machines { Place::Never } else { Place::Public }
 }
 
+/// The address of the old kind that some new ones carry in them, and lead to.
+fn inner(ip: Ipv6Addr) -> Option<Ipv4Addr> {
+    let (a, b) = match ip.segments() {
+        [0x64, 0xff9b, 0, 0, 0, 0, a, b] => (a, b),
+        [0, 0, 0, 0, 0, 0xffff, a, b] | [0, 0, 0, 0, 0xffff, 0, a, b] => (a, b),
+        // `::` and `::1` are something else.
+        [0, 0, 0, 0, 0, 0, a, b] if a != 0 || b > 1 => (a, b),
+        [0x2002, a, b, ..] => (a, b),
+        _ => return None,
+    };
+    Some(Ipv4Addr::from((u32::from(a) << 16) | u32::from(b)))
+}
+
 fn place_v6(ip: Ipv6Addr) -> Place {
     let s = ip.segments();
-    let old = |a: u16, b: u16| place_v4(Ipv4Addr::from((u32::from(a) << 16) | u32::from(b)));
+    if let Some(old) = inner(ip) {
+        return place_v4(old);
+    }
     match s {
-        // Ways that carry an address of the old kind in them.
-        [0x64, 0xff9b, 0, 0, 0, 0, a, b] | [0, 0, 0, 0, 0 | 0xffff, 0, a, b]
-            if (a, b) != (0, 0) && (a, b) != (0, 1) =>
-        {
-            old(a, b)
-        }
-        [0, 0, 0, 0, 0, 0xffff, a, b] => old(a, b),
-        [0x2002, a, b, ..] => old(a, b),
         // Only what is given out on the internet.
         [first, ..] if first & 0xe000 == 0x2000 => {
             if s[0] == 0x2001 && (s[1] < 0x200 || s[1] == 0xdb8) {
@@ -80,7 +87,8 @@ fn place_v6(ip: Ipv6Addr) -> Place {
 fn prefix(addr: &IfAddr) -> u8 {
     match addr {
         IfAddr::V4(a) => a.prefixlen,
-        IfAddr::V6(a) => a.prefixlen,
+        // One alone (/128) is usual where a router gives them out. Those beside it are in the same /64 all the same.
+        IfAddr::V6(a) => a.prefixlen.min(64),
     }
 }
 
@@ -115,8 +123,11 @@ impl Guard {
         };
         // Asked each time: a server may move to another network. Without an answer nothing is taken for public.
         match if_addrs::get_if_addrs() {
-            Ok(own) => place
-                .max(own.iter().map(|one| beside(ip, one.ip(), prefix(&one.addr))).max().unwrap_or(place)),
+            Ok(own) => {
+                let carried = if let IpAddr::V6(ip) = ip { inner(ip).map(IpAddr::V4) } else { None };
+                let near = |ip: IpAddr| own.iter().map(move |one| beside(ip, one.ip(), prefix(&one.addr)));
+                std::iter::once(ip).chain(carried).flat_map(near).fold(place, Place::max)
+            }
             Err(_) => place.max(Place::Near),
         }
     }
@@ -252,9 +263,25 @@ mod tests {
             "a way to everywhere is no network"
         );
         assert_eq!(place("203.0.114.9", "2a01::1", 1), Place::Public);
-        // The addresses this very computer has now.
+        let one = if_addrs::Ifv6Addr {
+            ip: "2a01:4f8:1:2::5".parse().unwrap(),
+            netmask: Ipv6Addr::from(u128::MAX),
+            prefixlen: 128,
+            broadcast: None,
+        };
+        assert_eq!(place("2a01:4f8:1:2::9", "2a01:4f8:1:2::5", prefix(&IfAddr::V6(one))), Place::Near);
+        // The addresses this very computer has now, also inside of new ones.
         for own in if_addrs::get_if_addrs().unwrap() {
             assert_eq!(Guard::On.place(own.ip()), Place::Never, "{own:?}");
+            if let IpAddr::V4(ip) = own.ip() {
+                let [a, b, c, d] = ip.octets();
+                for new in [
+                    format!("64:ff9b::{a:x}{b:02x}:{c:x}{d:02x}"),
+                    format!("2002:{a:x}{b:02x}:{c:x}{d:02x}::1"),
+                ] {
+                    assert_eq!(Guard::On.place(new.parse().unwrap()), Place::Never, "{new}");
+                }
+            }
         }
     }
 
