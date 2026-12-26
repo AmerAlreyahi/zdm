@@ -577,6 +577,9 @@ fn the_browser_hands_a_download_over() {
     assert_eq!(ask(&mut s, many), Answer::Count { count: 1 });
     assert!(matches!(ask(&mut s, Ask::Hello { browser: "Firefox".into() }), Answer::App { .. }));
     assert!(s.app.prefs.browsers.contains("Firefox"));
+    s.tell(Message::Go(Page::Settings));
+    s.click(words::BROWSER);
+    assert!(s.find(words::CONNECTED).is_some() && s.find(words::NOT_CONNECTED).is_some());
     let _ = s.begin(Message::Quit);
     assert!(matches!(ask(&mut s, add("https://a.example/2")), Answer::No { .. }), "the browser keeps it");
 }

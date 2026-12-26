@@ -107,6 +107,22 @@ is read every three seconds, and only while you look at it. Containers have a lo
 | **Checksum doesn't match** | The file isn't the one the site described. Resume fetches it again; if it stays wrong, don't open it |
 | **No answer** | ZDM tried several times. Check the connection, then press resume |
 
+## The browser extension
+
+It hands downloads and links from the browser to ZDM. It isn't in the stores yet, so for now you add it by hand. Get it from the
+[releases](https://github.com/AmerAlreyahi/zdm/releases), and start ZDM once before, so that the browser can find it.
+
+**Chrome and Edge:** unpack `ZDM-Extension-…-chrome.zip` into a folder that stays where it is. Open `chrome://extensions` or
+`edge://extensions`, switch on **Developer mode**, press **Load unpacked** and choose the folder.
+
+**Firefox:** open `about:debugging#/runtime/this-firefox`, press **Load Temporary Add-on** and choose `ZDM-Extension-…-firefox.zip`. Firefox forgets it
+when it closes: it only keeps what its own store has signed.
+
+Then press the icon of ZDM in the browser and allow it to see downloads. **Settings**, **Browser** in ZDM shows which browsers have reached it.
+
+- A download that ZDM can't take goes on in the browser. Nothing is lost.
+- Right-click a link for **Download with ZDM**, **Download with ZDM to…** and **Download all links**.
+
 ## On the command line
 
 `zdm` asks the ZDM that is running, and starts it if there is none.

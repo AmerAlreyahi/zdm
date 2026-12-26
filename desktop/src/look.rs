@@ -1,7 +1,7 @@
 //! Settings: what a new download starts with, how the window looks, and updates.
 use iced::widget::{Column, Row, column, container, row};
 use iced::{Alignment, Element, Task};
-use zdm_ui_kit::{Button, Field, Icon, Kind, THEMES, Theme, dim, gap};
+use zdm_ui_kit::{Button, Field, Icon, Kind, THEMES, Theme, Tone, dim, gap};
 
 use crate::app::{App, Message};
 use crate::prefs::Mode;
@@ -31,6 +31,7 @@ pub enum Part {
     #[default]
     Downloads,
     Appearance,
+    Browser,
     Updates,
 }
 
@@ -191,11 +192,42 @@ fn appearance(app: &App) -> Element<'_, Message> {
     .into()
 }
 
+/// As the extension calls them.
+const BROWSERS: [&str; 3] = ["Chrome", "Edge", "Firefox"];
+const HOW: &str = "https://github.com/AmerAlreyahi/zdm/blob/main/docs/GUIDE.md#the-browser-extension";
+
+fn browsers(app: &App) -> Element<'_, Message> {
+    let ui = app.ui;
+    let mut all = Column::new().spacing(gap::PAGE);
+    for (n, name) in BROWSERS.into_iter().enumerate() {
+        // An extension can't be seen from outside: ZDM only knows whether it has ever called.
+        let (says, state) = if app.prefs.browsers.contains(name) {
+            (words::BROWSER_CALLED, ui.status(Icon::Check, words::CONNECTED, Tone::Good))
+        } else {
+            (words::BROWSER_SILENT, ui.text(words::NOT_CONNECTED, Kind::Small, ui.t.fg_3))
+        };
+        all = all.push((n > 0).then(|| ui.rule())).push(line(app, name, says, state));
+    }
+    let how = ui.button(Button::Plain, Some(Icon::Link), words::SHOW_ME, Some(Message::OpenPage(HOW.into())));
+    column![
+        section(app, words::YOUR_BROWSERS, ui.card(all).into()),
+        ui.rule(),
+        section(
+            app,
+            words::EXTENSION,
+            ui.card(line(app, words::ADD_EXTENSION, words::ADD_EXTENSION_SUB, how)).into()
+        ),
+    ]
+    .spacing(gap::PAGE)
+    .into()
+}
+
 pub fn view(app: &App) -> Element<'_, Message> {
     let ui = app.ui;
     let (says, page) = match app.settings_part {
         Part::Downloads => (words::DOWNLOADS_SUB.to_string(), downloads(app)),
         Part::Appearance => (words::themes(THEMES.len()), appearance(app)),
+        Part::Browser => (words::BROWSER_SUB.to_string(), browsers(app)),
         Part::Updates => {
             (words::ONCE_A_DAY.to_string(), section(app, words::UPDATES, updates::settings(app)))
         }
@@ -204,6 +236,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
     let tabs = ui.page_tabs(vec![
         part(words::DOWNLOADS, Part::Downloads),
         part(words::APPEARANCE, Part::Appearance),
+        part(words::BROWSER, Part::Browser),
         part(words::UPDATES, Part::Updates),
     ]);
     let head =
