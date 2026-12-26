@@ -364,6 +364,20 @@ async fn z25_how_a_server_is_doing() {
     assert!(one.cores > 0 && one.memory_used > 0 && one.memory_used < one.memory, "{one:?}");
     assert!(two.up >= one.up && two.ticks >= one.ticks && !one.kernel.is_empty());
     assert!(!one.disks.is_empty() && !one.tasks.is_empty(), "{one:?}");
+    // A folder whose name would be an order, if it ever became a part of the command.
+    let evil = "files/a'; touch hacked; $(touch hacked2) `touch hacked3` \\' \"b";
+    std::fs::create_dir_all(on.dir.join(evil)).unwrap();
+    std::fs::write(on.dir.join(evil).join("big one"), vec![1; 300_000]).unwrap();
+    std::fs::write(on.dir.join(evil).join("small"), "x").unwrap();
+    let space = shelf.clone().space(on.to.clone(), on.dir.join(evil).display().to_string()).await.unwrap();
+    assert!(space.parts[0].0 == "big one" && space.parts[0].1 >= 300_000 && space.all >= space.parts[0].1);
+    assert_eq!(space.parts.len(), 2);
+    let home = PathBuf::from(shelf.clone().look(on.to.clone(), None).await.unwrap().0);
+    for name in ["hacked", "hacked2", "hacked3"] {
+        assert!(!on.dir.join(evil).join(name).exists() && !home.join(name).exists(), "{name}");
+    }
+    assert!(shelf.clone().space(on.to.clone(), "/no/such/folder".into()).await.is_err());
+    assert!(shelf.clone().log(on.to.clone(), "x; id".into()).await.is_err());
     // There may be no Docker, or one for others; it must only not hang or crash.
     let docker = shelf.containers(on.to.clone()).await;
     assert!(!matches!(docker, Err(Problem::Unreachable(_))), "{docker:?}");

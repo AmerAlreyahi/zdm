@@ -148,6 +148,7 @@ impl App {
                         self.servers.health.entry(id).or_default();
                         self.ask_docker(id)
                     }
+                    Part::Space => self.show_space(id),
                     Part::Files | Part::Terminal => Task::none(),
                 };
                 return Task::batch([let_go, begin]);
@@ -259,17 +260,26 @@ fn palette(t: Tokens) -> Palette {
     Palette { ground: t.sunk, letters: t.fg, cursor: t.accent, picked, sixteen: sixteen.map(rgb) }
 }
 
+/// A terminal in its box.
+pub fn screen<'a>(
+    app: &App,
+    term: &'a Terminal,
+    say: impl Fn(Input) -> AppMessage + 'a,
+) -> Element<'a, AppMessage> {
+    let (colors, line) = (palette(app.ui.t), app.ui.t.line);
+    let picture = container(term.view(colors).map(say)).width(Length::Fill).height(Length::Fill);
+    let style = move |_: &iced::Theme| container::Style {
+        background: Some(colors.ground.into()),
+        border: iced::Border { color: line, width: 1.0, radius: 12.0.into() },
+        ..container::Style::default()
+    };
+    picture.style(style).into()
+}
+
 pub fn view(app: &App, id: u32) -> Element<'_, AppMessage> {
     let ui = app.ui;
     let Some(console) = app.servers.consoles.get(&id) else { return Column::new().into() };
-    let colors = palette(ui.t);
-    let picture = console.term.view(colors).map(move |input| say(Message::Input(id, input)));
-    let picture = container(picture).width(Length::Fill).height(Length::Fill);
-    let picture = picture.style(move |_| container::Style {
-        background: Some(colors.ground.into()),
-        border: iced::Border { color: ui.t.line, width: 1.0, radius: 12.0.into() },
-        ..container::Style::default()
-    });
+    let picture = screen(app, &console.term, move |input| say(Message::Input(id, input)));
     let over = console.over.as_deref().map(|why| {
         let again = Some(say(Message::Open(id)));
         let again = ui.button(Button::Main, Some(Icon::Plus), words::NEW_TERMINAL, again);

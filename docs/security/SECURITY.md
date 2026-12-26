@@ -19,6 +19,8 @@ These are conditions for release, not wishes. Reporting a problem: [SECURITY.md]
 - A server shows its key before it is told anything. A person compares the fingerprint of a new one; a changed one stops the connection.
 - What a server writes in the terminal stays in its picture: it can't read or change the clipboard, the window or anything else here. Pasted
   text loses its hidden control characters.
+- Names of folders and containers never become a part of a command on a server: the command reads them as a line. Containers must also
+  follow Docker's own rule for names.
 - A password goes only into the usual sign-in or one hidden question, and once. Nothing is signed or believed with SHA-1.
 - An upload has a name of its own and is private until it is whole. A new file is as
   private as it is here, a replaced one keeps who may read it. Neither uploading nor deleting follows a link that was put in the place of a file.

@@ -1162,7 +1162,75 @@ fn z25_the_status_is_read_only_while_somebody_looks() {
     s.app.servers.health.get_mut(&1).unwrap().note(odd);
     assert!(s.find(words::DISKS).is_some());
     s.click(words::DOCKER);
-    assert!(s.find(&words::containers(4, 3)).is_some() && s.find("worker").is_some());
+    assert!(s.find(&words::containers(5, 3)).is_some() && s.find("worker").is_some());
     s.click(words::DISCONNECT);
     assert!(s.app.servers.health.is_empty());
+}
+
+#[test]
+fn z25_containers_and_space() {
+    let (mut s, server) = with_a_server();
+    s.click(words::IT_MATCHES);
+    let did = || std::mem::take(&mut *server.did.lock().unwrap());
+    s.click(words::DOCKER);
+    s.click(words::START_IT);
+    assert_eq!(did(), ["Start worker"]);
+    s.click(words::STOP);
+    assert!(did().is_empty() && s.find(&words::stop_title("cache")).is_some(), "not without asking");
+    s.point(words::CANCEL);
+    let cancel = s.find(words::CANCEL).unwrap();
+    s.point_at(cancel.center() + iced::Vector::new(80.0, 0.0));
+    s.down();
+    s.up();
+    assert_eq!(did(), ["Stop cache"]);
+    assert!(s.app.dialog.is_none());
+    s.click(words::LOG);
+    let Some(crate::dialogs::Dialog::Log { term, .. }) = &s.app.dialog else { panic!("no log") };
+    assert_eq!(term.words(), "cache started\nready");
+    // Its picture takes the keys, but Escape closes it.
+    s.key(Named::Escape);
+    assert!(s.app.dialog.is_none());
+
+    s.click(words::SPACE_USED);
+    assert!(s.find("backups-old").is_some() && s.find("/var/www/studio-site").is_some());
+    s.click("content");
+    s.down();
+    s.up();
+    assert_eq!(s.app.servers.health[&1].space.folder, "/var/www/studio-site/content");
+    // One that can't be counted leaves what is there.
+    s.tell(Message::Health(crate::health::Message::Count(1, "/root".into())));
+    let space = &s.app.servers.health[&1].space;
+    assert!(space.trouble.is_some() && space.folder.ends_with("content") && space.counting.is_none());
+}
+
+#[test]
+fn z23_zdm_connects_by_itself_when_downloads_wait() {
+    let (mut s, server) = with_a_server();
+    s.click(words::IT_MATCHES);
+    let wait = |s: &mut Stage| {
+        s.sample.edit(Id(1), |d| {
+            d.url = "sftp://me@nas.example:22/a.iso".into();
+            (d.state, d.problem) = (State::NeedsYou, Some(zdm_protocol::Problem::SignIn));
+        });
+        s.app.page = Page::List(None);
+        s.tell(Message::Tick);
+    };
+    // Closed by hand: it stays closed.
+    s.click(words::DISCONNECT);
+    wait(&mut s);
+    assert!(!s.app.servers.is_open(1));
+    // After a start.
+    s.app.servers.live.clear();
+    wait(&mut s);
+    assert!(s.app.servers.is_open(1) && s.get(1).state != State::NeedsYou);
+    assert_eq!(s.app.page, Page::List(None), "nobody is taken elsewhere");
+    // With another key it says nothing and asks nothing; whoever opens the page sees why.
+    *server.key.lock().unwrap() = "second".into();
+    server.heard.lock().unwrap().clear();
+    s.app.servers.live.clear();
+    wait(&mut s);
+    assert!(!s.app.servers.is_open(1) && s.app.dialog.is_none() && server.heard.lock().unwrap().is_empty());
+    s.tell(Message::Tick);
+    s.tell(Message::Servers(crate::servers::Message::Connect(1)));
+    assert!(s.find(words::KEY_CHANGED).is_some());
 }

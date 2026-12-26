@@ -340,7 +340,7 @@
     {
      "id": "Z-25",
      "title": "Terminal, status, Docker and space used",
-     "status": "todo",
+     "status": "done",
      "depends": [
       "Z-21",
       "Z-22"
@@ -635,6 +635,10 @@
  ],
  "archive": [],
  "changelog": [
+  {
+   "date": "2026-12-26",
+   "change": "Space used, container logs, start and stop. ZDM connects by itself when downloads wait for a server."
+  },
   {
    "date": "2026-12-26",
    "change": "Status and Docker of servers, for looking. Space used and starting or stopping containers follow."
