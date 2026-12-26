@@ -531,6 +531,10 @@ impl Shelf {
             on.is_as_seen(path, there).await?;
         }
         let target = on.target(path, replace).await?;
+        if there.is_some() && target.path != path {
+            // A link was put there after the question before.
+            return Err(Problem::Other("It changed after ZDM looked.".into()));
+        }
         let who = target.who.unwrap_or_else(|| like_here(&about));
         let part = on.part_name(&target.path);
         drop(on);

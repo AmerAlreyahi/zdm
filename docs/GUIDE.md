@@ -69,7 +69,8 @@ would send, delete or keep, and why. You can switch each one off. Nothing is tou
 - A file that is newer in the place it would go to is kept, unless you switch it on.
 - Files that are only on the server are deleted only if you ask for it, and ZDM shows their names again before. Empty folders stay.
 - On your computer sync deletes nothing, and over FTPS it deletes nothing on the server either.
-- Links, folders ZDM can't read, and files that changed after the look are left alone.
+- Links, folders ZDM can't read, and files that changed after the look are left alone. Only over FTPS a link to a folder can look like a folder:
+  what you send into it lands where the link leads.
 - WebDAV, S3 and FTPS servers only know when a file arrived there. If one is newer there and has the same size, ZDM takes it for the same file.
 
 **New folder, rename, delete:** the button above the list, and the right mouse button. What is deleted on a server is gone at once.
