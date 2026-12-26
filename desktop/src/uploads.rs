@@ -120,16 +120,22 @@ fn say(message: Message) -> AppMessage {
 /// Everything in these files and folders. Links in folders are left out: they may lead anywhere on this computer.
 fn walk(chosen: Vec<PathBuf>, folder: &str) -> Plan {
     let mut plan = Plan::default();
-    let mut open: Vec<_> = chosen.into_iter().rev().map(|file| (file, folder.to_string(), 0)).collect();
-    while let Some((file, inside, deep)) = open.pop() {
+    // The real path of each, and where it goes.
+    let mut open: Vec<(PathBuf, String, usize)> = Vec::new();
+    for file in chosen.into_iter().rev() {
+        let name = file.file_name().and_then(|n| n.to_str()).filter(|n| is_a_name(n));
+        // Somebody who chose a link means what it leads to.
+        match (name, std::fs::canonicalize(&file)) {
+            (Some(name), Ok(real)) => open.push((real, join(folder, name), 0)),
+            _ => plan.left_out += 1,
+        }
+    }
+    while let Some((file, path, deep)) = open.pop() {
         if plan.steps.len() >= MOST_FILES {
             plan.more = true;
             break;
         }
-        // Somebody who chose a link means what it leads to.
-        let about = if deep == 0 { std::fs::metadata(&file) } else { std::fs::symlink_metadata(&file) };
-        let name = file.file_name().and_then(|n| n.to_str()).filter(|n| is_a_name(n));
-        let (Some(path), Ok(about)) = (name.map(|n| join(&inside, n)), about) else {
+        let Ok(about) = std::fs::symlink_metadata(&file) else {
             plan.left_out += 1;
             continue;
         };
@@ -141,7 +147,12 @@ fn walk(chosen: Vec<PathBuf>, folder: &str) -> Plan {
             Ok(entries) if about.is_dir() && deep < DEEPEST => {
                 let mut entries: Vec<_> = entries.flatten().map(|e| e.path()).collect();
                 entries.sort();
-                open.extend(entries.into_iter().rev().map(|e| (e, path.clone(), deep + 1)));
+                for entry in entries.into_iter().rev() {
+                    match entry.file_name().and_then(|n| n.to_str()).map(|name| join(&path, name)) {
+                        Some(to) => open.push((entry, to, deep + 1)),
+                        None => plan.left_out += 1,
+                    }
+                }
                 plan.steps.push(Step::Folder(path));
             }
             _ => plan.left_out += 1,

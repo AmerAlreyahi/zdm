@@ -47,19 +47,60 @@ fn part_name(path: &str) -> String {
     format!("{folder}/.{}.{:016x}.zdmpart", &name[..end], RandomState::new().hash_one(path))
 }
 
+/// Who may read and write a file once it has arrived.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Who {
+    /// Like the file that was there, or the one on this computer.
+    These(u32),
+    /// There was one, and the server doesn't say who may read it.
+    OnlyMe,
+    /// Whatever is usual there. For Windows, which has no such numbers.
+    #[cfg_attr(unix, expect(dead_code))]
+    Server,
+}
+
+/// A new file is as private as it is here. Others may never write to it.
+#[cfg(unix)]
+fn like_here(about: &std::fs::Metadata) -> Who {
+    Who::These(std::os::unix::fs::PermissionsExt::mode(&about.permissions()) & 0o755)
+}
+
+/// Windows has no such numbers.
+#[cfg(not(unix))]
+fn like_here(_: &std::fs::Metadata) -> Who {
+    Who::Server
+}
+
+/// Whether the open file is still the one at this path, and the path leads through no link: somebody may have put one
+/// in its place since the folder was looked through.
+fn still_there(path: &Path, open: &std::fs::Metadata) -> bool {
+    let named = std::fs::canonicalize(path).ok().filter(|real| real == path).and_then(|p| p.metadata().ok());
+    #[cfg(unix)]
+    let same = |named: std::fs::Metadata| {
+        use std::os::unix::fs::MetadataExt as _;
+        (named.dev(), named.ino()) == (open.dev(), open.ino())
+    };
+    // ponytail: stable std has no file number on Windows; size and date are nearly as good for this.
+    #[cfg(not(unix))]
+    let same =
+        |named: std::fs::Metadata| (named.len(), named.modified().ok()) == (open.len(), open.modified().ok());
+    named.is_some_and(same)
+}
+
 /// Where a file really goes: a link on the server stays, and what it leads to is written.
 struct Target {
     path: String,
-    /// The permissions of the file that is there now.
-    mode: Option<u32>,
+    /// Who may read the file that is there now. None if there is none.
+    who: Option<Who>,
 }
 
 impl Sftp {
     async fn target(&self, path: &str, replace: bool) -> Result<Target, Problem> {
         in_time(async {
+            let as_before = |mode: Option<u32>| mode.map_or(Who::OnlyMe, Who::These);
             let there = match self.files.symlink_metadata(path).await {
                 Ok(there) => there,
-                Err(e) if missing(&e) => return Ok(Target { path: path.into(), mode: None }),
+                Err(e) if missing(&e) => return Ok(Target { path: path.into(), who: None }),
                 Err(e) => return Err(e.into()),
             };
             if !replace {
@@ -71,12 +112,12 @@ impl Sftp {
                 if mode.is_dir() {
                     return Err(Problem::Exists);
                 }
-                return Ok(Target { path: real, mode: mode.permissions });
+                return Ok(Target { path: real, who: Some(as_before(mode.permissions)) });
             }
             if there.is_dir() {
                 return Err(Problem::Exists);
             }
-            Ok(Target { path: path.into(), mode: there.permissions })
+            Ok(Target { path: path.into(), who: Some(as_before(there.permissions)) })
         })
         .await
     }
@@ -87,7 +128,7 @@ impl Sftp {
         file: &mut tokio::fs::File,
         size: u64,
         part: &str,
-        mode: Option<u32>,
+        who: Who,
         begun: &mut bool,
         way: &Way,
     ) -> Result<(), Problem> {
@@ -95,10 +136,13 @@ impl Sftp {
             if *begun {
                 return Ok(self.files.open_with_flags(part, OpenFlags::WRITE).await?);
             }
-            // Private until it is whole: then it gets the permissions of the one before, or the usual ones.
-            let private = Metadata { permissions: Some(0o600), ..Metadata::empty() };
+            // Private until it is whole, unless nobody here knows better than the server who may read it.
+            let start = match who {
+                Who::Server => Metadata::empty(),
+                Who::These(_) | Who::OnlyMe => Metadata { permissions: Some(0o600), ..Metadata::empty() },
+            };
             let flags = OpenFlags::WRITE | OpenFlags::CREATE | OpenFlags::EXCLUDE;
-            Ok(self.files.open_with_flags_and_attributes(part, flags, private).await?)
+            Ok(self.files.open_with_flags_and_attributes(part, flags, start).await?)
         })
         .await?;
         *begun = true;
@@ -128,9 +172,11 @@ impl Sftp {
         in_time(async {
             to.flush().await.map_err(|e| Problem::Unreachable(e.to_string()))?;
             let _ = to.sync_all().await;
-            // Not every server lets a file be anything but its own.
-            let mode = Metadata { permissions: Some(mode.unwrap_or(0o644) & 0o777), ..Metadata::empty() };
-            let _ = to.set_metadata(mode).await;
+            if let Who::These(mode) = who {
+                // Where this isn't possible the file stays private.
+                let mode = Metadata { permissions: Some(mode & 0o777), ..Metadata::empty() };
+                let _ = to.set_metadata(mode).await;
+            }
             let whole = to.metadata().await?.size;
             to.close().await.map_err(|e| Problem::Unreachable(e.to_string()))?;
             if whole.is_some_and(|whole| whole != size) {
@@ -204,8 +250,15 @@ impl Sftp {
         if !about.is_dir() {
             return in_time(async { Ok(self.files.remove_file(path).await?) }).await;
         }
+        // From here on only real paths, without a link in them.
+        let path = path.trim_end_matches('/');
+        let (above, name) = path.rsplit_once('/').ok_or(Problem::NotFound)?;
+        let above = if above.is_empty() { "/" } else { above };
+        let above = in_time(async { Ok(self.files.canonicalize(above).await?) }).await?;
+        let above = above.to_string_lossy().into_owned();
+        let path = format!("{}/{name}", above.trim_end_matches('/'));
         // Emptied from the inside out. A folder stands here twice: before its content, and after it.
-        let mut left = vec![(path.trim_end_matches('/').to_string(), false, 0)];
+        let mut left = vec![(path, false, 0)];
         while let Some((folder, empty, deep)) = left.pop() {
             if empty {
                 in_time(async { Ok(self.files.remove_dir(folder.as_str()).await?) }).await?;
@@ -213,6 +266,13 @@ impl Sftp {
             }
             if deep > DEEPEST {
                 return Err(Problem::Other("There are too many folders inside of each other.".into()));
+            }
+            // Somebody may have put a link in its place since it was seen: it would lead to files that are not meant.
+            let real = in_time(async { Ok(self.files.canonicalize(folder.as_str()).await?) }).await?;
+            if real.to_string_lossy() != folder {
+                return Err(Problem::Other(
+                    "Somebody changed this folder while it was being deleted.".into(),
+                ));
             }
             left.push((folder.clone(), true, deep));
             for entry in self.list(&folder).await? {
@@ -238,7 +298,7 @@ async fn state(file: &tokio::fs::File) -> Result<(u64, Option<SystemTime>), Prob
 }
 
 impl Shelf {
-    /// Sends a file. Until it is whole it has another name, so that nobody on the server sees half of one. After a break
+    /// Sends a file. `file` is its real path, without a link in it. Until it is whole it has another name, so that nobody on the server sees half of one. After a break
     /// it goes on where it was. Without `replace` a file that is already there stays.
     pub async fn upload(
         self,
@@ -253,13 +313,20 @@ impl Shelf {
         }
         let mut open = tokio::fs::File::open(file).await.map_err(|e| local(&e))?;
         let before = state(&open).await?;
+        let about = open.metadata().await.map_err(|e| local(&e))?;
+        let (named, seen) = (file.to_path_buf(), about.clone());
+        let same = tokio::task::spawn_blocking(move || still_there(&named, &seen)).await;
+        if !same.unwrap_or(false) {
+            return Err(Problem::Here("It was moved, or a link was put in its place.".into()));
+        }
         let target = self.on(&to).await?.target(path, replace).await?;
+        let who = target.who.unwrap_or_else(|| like_here(&about));
         let part = part_name(&target.path);
         let (mut begun, mut tries, mut furthest) = (false, 0, 0);
         let sent = loop {
             let work = async {
                 let on = self.on(&to).await?;
-                on.send(&mut open, before.0, &part, target.mode, &mut begun, way).await
+                on.send(&mut open, before.0, &part, who, &mut begun, way).await
             };
             match work.await {
                 Ok(()) => break Ok(()),

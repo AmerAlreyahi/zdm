@@ -36,6 +36,8 @@ async fn start(name: &str) -> Option<Running> {
     }
     let dir = std::env::temp_dir().join(format!("zdm-sshd-{name}-{}", std::process::id()));
     std::fs::create_dir_all(dir.join("files/inside")).unwrap();
+    // On a Mac the folder for such things is behind a link.
+    let dir = dir.canonicalize().unwrap();
     std::fs::write(dir.join("files/hello.txt"), "hello").unwrap();
     std::os::unix::fs::symlink("inside", dir.join("files/link")).unwrap();
     // Two keys of its own, as servers have.
@@ -255,6 +257,23 @@ async fn z23_uploads_arrive_whole_or_not_at_all() {
     up(at("hello.txt"), true).await.unwrap();
     assert_eq!(std::fs::read(there.join("hello.txt")).unwrap(), b"new");
     assert_eq!(std::fs::metadata(there.join("hello.txt")).unwrap().permissions().mode() & 0o777, 0o600);
+    // A new one is as private as it is here, and never open for others to write.
+    for (here, there_is) in [(0o600, 0o600), (0o777, 0o755), (0o644, 0o644)] {
+        std::fs::set_permissions(&small, std::fs::Permissions::from_mode(here)).unwrap();
+        up(at("fresh"), false).await.unwrap();
+        assert_eq!(std::fs::metadata(there.join("fresh")).unwrap().permissions().mode() & 0o777, there_is);
+        std::fs::remove_file(there.join("fresh")).unwrap();
+    }
+    // A link that was put in the place of a file, or of a folder on the way, is not followed.
+    std::fs::create_dir(on.dir.join("real")).unwrap();
+    std::fs::write(on.dir.join("real/secret"), "secret").unwrap();
+    std::os::unix::fs::symlink("real", on.dir.join("swapped")).unwrap();
+    std::os::unix::fs::symlink("real/secret", on.dir.join("swapped-file")).unwrap();
+    for file in ["swapped/secret", "swapped-file"] {
+        let way = Way::default();
+        let sent = shelf.clone().upload(on.to.clone(), &on.dir.join(file), &at("got"), false, &way).await;
+        assert!(matches!(sent, Err(Problem::Here(_))) && !there.join("got").exists(), "{file} {sent:?}");
+    }
     // A link stays a link; a folder is never replaced by a file.
     std::os::unix::fs::symlink("hello.txt", there.join("to-hello")).unwrap();
     std::fs::write(&small, "newer").unwrap();
@@ -286,6 +305,10 @@ async fn z23_uploads_arrive_whole_or_not_at_all() {
     shelf.clone().rename(to.clone(), at("made"), at("moved")).await.unwrap();
     shelf.clone().delete(to.clone(), at("moved")).await.unwrap();
     assert!(!there.join("moved").exists() && there.join("inside/keep").exists());
+    // Deleted through a link on the way there, which is honest: only the folder itself goes.
+    shelf.clone().make_folder(to.clone(), at("inside/old")).await.unwrap();
+    shelf.clone().delete(to.clone(), at("link/old")).await.unwrap();
+    assert!(!there.join("inside/old").exists() && there.join("inside/keep").exists());
     shelf.delete(to, at("hello.txt")).await.unwrap();
     assert!(!there.join("hello.txt").exists());
 }
