@@ -6,6 +6,8 @@ use crate::Problem;
 /// A thing has begun, or ended with these words in it. Names come without what stands before a colon.
 pub enum Step<'a> {
     Open(&'a str),
+    /// Something that is written in the thing that has just begun.
+    With(&'a str, &'a str),
     Close(&'a str, &'a str),
 }
 
@@ -21,6 +23,10 @@ pub fn read(xml: &str, mut on: impl FnMut(Step<'_>)) -> Result<(), Problem> {
             Event::Start(tag) => {
                 words.clear();
                 on(Step::Open(&String::from_utf8_lossy(tag.local_name().as_ref())));
+                for with in tag.attributes().flatten() {
+                    let name = String::from_utf8_lossy(with.key.local_name().as_ref()).into_owned();
+                    on(Step::With(&name, &String::from_utf8_lossy(&with.value)));
+                }
             }
             Event::Empty(tag) => {
                 let name = String::from_utf8_lossy(tag.local_name().as_ref()).into_owned();

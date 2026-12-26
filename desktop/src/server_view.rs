@@ -68,8 +68,9 @@ pub fn all(app: &App) -> Element<'_, AppMessage> {
     let ui = app.ui;
     let servers = &app.servers.all;
     let add = ui.button(Button::Main, Some(Icon::Plus), words::ADD_SERVER, Some(say(Message::Ask(None))));
+    let import = ui.button(Button::Plain, Some(Icon::Download), words::IMPORT, Some(say(Message::Import)));
     if servers.is_empty() {
-        let empty = ui.empty(Icon::Server, words::NO_SERVERS, words::NO_SERVERS_SUB, vec![add]);
+        let empty = ui.empty(Icon::Server, words::NO_SERVERS, words::NO_SERVERS_SUB, vec![add, import]);
         return ui.still_page(empty);
     }
     let open = servers.iter().filter(|s| app.servers.is_open(s.id)).count();
@@ -87,7 +88,10 @@ pub fn all(app: &App) -> Element<'_, AppMessage> {
         level.into()
     });
     let cards = Column::with_children(cards).spacing(gap::PAGE);
-    ui.page(column![ui.between(title.spacing(gap::HAIR), add), cards].spacing(gap::PAGE))
+    ui.page(
+        column![ui.between(title.spacing(gap::HAIR), row![import, add].spacing(gap::M)), cards]
+            .spacing(gap::PAGE),
+    )
 }
 
 fn cells<'a>(all: [Element<'a, AppMessage>; 4]) -> Row<'a, AppMessage> {

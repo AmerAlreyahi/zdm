@@ -375,6 +375,8 @@ pub struct Servers {
 pub enum Message {
     /// The dialog for one, or for a new one.
     Ask(Option<u32>),
+    /// The sites of FileZilla.
+    Import,
     Connect(u32),
     Found(u32, u64, Option<Hidden>),
     Answered(u32, u64, Result<Opened, Problem>),
@@ -570,6 +572,28 @@ impl App {
         if file.is_some_and(|file| prefs::write(file, &self.servers.all).is_err()) {
             self.notice = Some(words::NOT_SAVED.into());
         }
+    }
+
+    /// Adds what another program knew. Nothing is connected: each key is still to be seen by a person.
+    pub fn add_servers(&mut self, all: Vec<(Saved, Option<Hidden>)>) -> Task<AppMessage> {
+        let (mut tasks, count) = (Vec::new(), all.len());
+        let mut id = self.servers.all.iter().map(|s| s.id).max().unwrap_or(0);
+        for (mut server, words) in all {
+            id += 1;
+            server.id = id;
+            if let (Some(name), Some(words)) = (server.secret(), words)
+                && !self.servers.typed.contains_key(&name)
+            {
+                self.servers.typed.insert(name.clone(), (words.clone(), false));
+                let keep = self.servers.reach.clone().keep(name.clone(), words);
+                tasks.push(Task::perform(keep, move |kept| say(Message::Kept(name.clone(), kept))));
+            }
+            self.servers.all.push(server);
+        }
+        self.keep_servers();
+        self.page = Page::Servers;
+        self.notice = Some(words::servers_added(count));
+        Task::batch(tasks)
     }
 
     /// Remembers which folders were compared.
@@ -858,6 +882,7 @@ impl App {
                 self.open_dialog(Dialog::server(&self.servers.all, id));
                 return focus(FIRST);
             }
+            Message::Import => return self.import_sites(),
             Message::Connect(id) => {
                 self.servers.quiet.remove(&id);
                 self.page = Page::Server(id);

@@ -5,6 +5,7 @@
 mod cert;
 mod change;
 mod dav;
+pub mod filezilla;
 mod ftp;
 pub mod health;
 mod keys;

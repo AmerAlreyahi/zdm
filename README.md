@@ -55,8 +55,8 @@ A free, open source download manager for Windows, macOS and Linux, written in Ru
 | ✅ | Rules for sites: always this folder, or this queue | Works |
 | ✅ | Servers over SSH: download, upload by dragging in, rename and delete, a terminal, status and Docker | 0.1.0 |
 | ✅ | Sync of a folder with one on a server. You see what would change first | 0.1.0 |
+| ✅ | Brings in the sites you have in FileZilla | 0.1.0 |
 | ✅ | WebDAV, for Nextcloud and storage boxes, S3, and FTP with encryption | 0.1.0 |
-| 🔜 | Import servers from FileZilla | 0.3.0 |
 | 🔜 | ZDM Server: one home for files, for ZerOS and Linux | 0.4.0 |
 | 🔜 | Arabic, signed installers, an outside security test | 1.0 |
 
