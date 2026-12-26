@@ -440,6 +440,8 @@ impl App {
             self.servers.all.push(new);
         }
         self.keep_servers();
+        // What runs on the old address must not look as if it ran on the new one.
+        self.servers.end_work(id);
         self.servers.close(id, Status::Closed);
         self.close_dialog();
         self.page = Page::Server(id);

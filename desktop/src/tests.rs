@@ -1122,6 +1122,17 @@ fn z25_the_terminal_of_a_server() {
     s.click(words::NEW_TERMINAL);
     heard(&mut s, 1, b"late");
     assert!(!s.app.servers.consoles[&1].term.words().contains("late"));
+    // Another address is another server: nothing of the old one stays on its page.
+    s.click(words::EDIT);
+    let host = crate::server_dialogs::Change::Host("other.example".into());
+    s.tell(Message::Dialog(s.app.dialog_number, Ask::Server(host)));
+    s.click(words::CONNECT);
+    assert!(s.app.servers.consoles.is_empty());
+    s.write("right");
+    s.key(Named::Enter);
+    s.click(words::IT_MATCHES);
+    s.click(words::TERMINAL);
+    assert_eq!(s.app.servers.consoles.len(), 1);
     s.click(words::DISCONNECT);
     assert!(s.app.servers.consoles.is_empty());
 }

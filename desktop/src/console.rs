@@ -35,6 +35,15 @@ impl Line {
         }
     }
 
+    /// What the terminal itself says, such as where its cursor stands.
+    fn answer(&self, bytes: Vec<u8>) {
+        match self {
+            Self::Real(shell) => shell.answer(bytes),
+            #[cfg(test)]
+            Self::Sample(_) => self.write(bytes),
+        }
+    }
+
     fn resize(&self, (columns, lines): (usize, usize)) {
         match self {
             Self::Real(shell) => shell.resize(columns, lines),
@@ -203,13 +212,14 @@ impl Console {
     /// What a person sends.
     fn write(&mut self, bytes: Vec<u8>) {
         self.term.wake();
-        self.answer(bytes);
+        if let Some(line) = &self.line {
+            line.write(bytes);
+        }
     }
 
-    /// What the terminal itself says, such as where its cursor stands.
     fn answer(&self, bytes: Vec<u8>) {
         if let Some(line) = self.line.as_ref().filter(|_| !bytes.is_empty()) {
-            line.write(bytes);
+            line.answer(bytes);
         }
     }
 
