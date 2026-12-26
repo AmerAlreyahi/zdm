@@ -45,7 +45,11 @@ jobs:
           packaging/server/build.sh "$VERSION"
       - name: Install ZDM Server and use it
         if: runner.os == 'Linux'
-        run: sudo --preserve-env=CI packaging/server/try.sh "dist/zdm-server_${VERSION}_amd64.deb"
+        run: |
+          sudo --preserve-env=CI packaging/server/try.sh "dist/zdm-server_${VERSION}_amd64.deb"
+          packaging/zeros/image.sh context "dist/zdm-server_${VERSION}_amd64.deb"
+          docker buildx build context --load -t zdm-server:try
+          packaging/zeros/try.sh zdm-server:try
       - name: Windows
         if: runner.os == 'Windows'
         shell: pwsh
@@ -68,9 +72,28 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  # ZDM Server for a Raspberry Pi and others like it.
+  server-arm:
+    runs-on: ubuntu-22.04-arm
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          cargo build --release --locked -p zdm-server
+          packaging/server/build.sh "$version"
+          sudo --preserve-env=CI packaging/server/try.sh "dist/zdm-server_${version}_arm64.deb"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Linux-arm64
+          path: dist/*
+          if-no-files-found: error
+
   # The only place with the key. It may read, and nothing else; the environment gives the key only to version tags.
   sign:
-    needs: build
+    needs: [build, server-arm]
     if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-latest
     environment: release

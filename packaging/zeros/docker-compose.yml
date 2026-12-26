@@ -1,0 +1,71 @@
+# ZDM Server on ZerOS. The page (7420) lies behind the sign-in of ZerOS; its key stands in the log of the app and is asked for once in
+# each browser. Ports 7422 and 7423 are encrypted and check by themselves who comes.
+name: zdm-server
+services:
+  zdm-server:
+    image: ghcr.io/ameralreyahi/zdm-server:0.1.0
+    container_name: zdm-server
+    restart: unless-stopped
+    user: "1000:1000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    ports:
+      - target: 7420
+        published: "7420"
+        protocol: tcp
+      - target: 7422
+        published: "7422"
+        protocol: tcp
+      - target: 7423
+        published: "7423"
+        protocol: tcp
+    volumes:
+      - type: bind
+        source: /DATA/AppData/zdm-server
+        target: /data
+      # Only what stands here can be shared on the page. Add a line for each folder you want to share.
+      - type: bind
+        source: /DATA/Downloads
+        target: /shares/Downloads
+      - type: bind
+        source: /DATA/Media
+        target: /shares/Media
+    x-casaos:
+      volumes:
+        - container: /data
+          description:
+            en_us: People, keys and the log
+        - container: /shares/Downloads
+          description:
+            en_us: Can be shared as /shares/Downloads
+        - container: /shares/Media
+          description:
+            en_us: Can be shared as /shares/Media
+      ports:
+        - container: "7420"
+          description:
+            en_us: The page
+        - container: "7422"
+          description:
+            en_us: ZDM
+        - container: "7423"
+          description:
+            en_us: FileZilla, once it is switched on
+x-casaos:
+  architectures: [amd64, arm64]
+  main: zdm-server
+  author: AmerAlreyahi
+  developer: AmerAlreyahi
+  category: Files
+  icon: https://raw.githubusercontent.com/AmerAlreyahi/zdm/main/assets/icons/zdm.png
+  tagline:
+    en_us: Folders for several people, and downloads while your computer is off
+  description:
+    en_us: >-
+      Give each person the folders they may see. They open them from Zero Download Manager or FileZilla. The server also downloads by itself.
+  title:
+    en_us: ZDM Server
+  port_map: "7420"
+  index: /
+  scheme: http

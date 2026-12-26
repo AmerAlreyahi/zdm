@@ -18,7 +18,7 @@
 | ZDM on Windows, macOS, AppImage | Itself |
 | ZDM as `.deb` or `.rpm` | It tells the person; the package system installs |
 | ZDM Server on ZerOS | ZerOS, from ZerOStore |
-| ZDM Server on Linux | Its own package source, to be set up in 0.4.0 |
+| ZDM Server on Linux | By hand with the new `.deb`, until it has a package source of its own |
 | The extension | The browsers' stores |
 
 ZDM and the extension can differ in age: both say which protocol they speak, and ZDM accepts the version before.
@@ -36,6 +36,7 @@ ZDM and the extension can differ in age: both say which protocol they speak, and
 2. **Update test:** build two versions with `ZDM_UPDATE_TEST=http://127.0.0.1:8765/`, serve the newer one there with a list signed by
    `cargo run -p zdm-update --example sign`, press "Restart now" in the older one **in the middle of a download**. The file must arrive whole.
 3. The owner says yes to this version. Tag. CI makes the draft.
-4. The owner publishes. Download every file again and compare with `SHA256SUMS`.
+4. The owner publishes. That also puts the image of ZDM Server at `ghcr.io/ameralreyahi/zdm-server`; the first time, make it public in the
+   settings of the package. Download every file again and compare with `SHA256SUMS`.
 
 A bad version is never withdrawn silently: make a higher one, and delete the bad one so new people don't get it.
