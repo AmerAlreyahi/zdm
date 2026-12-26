@@ -1,6 +1,7 @@
 //! What changes something on a server: sending files, new folders, other names, deleting.
 use std::io::SeekFrom;
 use std::path::Path;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -10,6 +11,7 @@ use russh_sftp::protocol::{OpenFlags, StatusCode};
 use tokio::io::{AsyncReadExt as _, AsyncSeekExt as _, AsyncWriteExt as _};
 
 use crate::sftp::in_time;
+use crate::shelf::On;
 use crate::{Address, Problem, Sftp, Shelf, is_a_name};
 
 const PIECE: usize = 256 * 1024;
@@ -51,13 +53,12 @@ fn part_name(path: &str) -> String {
 
 /// Who may read and write a file once it has arrived.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Who {
+pub(crate) enum Who {
     /// Like the file that was there, or the one on this computer.
     These(u32),
     /// There was one, and the server doesn't say who may read it.
     OnlyMe,
-    /// Whatever is usual there. For Windows, which has no such numbers.
-    #[cfg_attr(unix, expect(dead_code))]
+    /// Whatever is usual there: for a kind of server, or a system here, without such numbers.
     Server,
 }
 
@@ -83,10 +84,10 @@ fn still_there(path: &Path, open: std::fs::File) -> bool {
 }
 
 /// Where a file really goes: a link on the server stays, and what it leads to is written.
-struct Target {
-    path: String,
+pub(crate) struct Target {
+    pub path: String,
     /// Who may read the file that is there now. None if there is none.
-    who: Option<Who>,
+    pub who: Option<Who>,
 }
 
 impl Sftp {
@@ -305,6 +306,55 @@ async fn state(file: &tokio::fs::File) -> Result<(u64, Option<SystemTime>), Prob
     Ok((about.len(), about.modified().ok()))
 }
 
+/// The steps of an upload, for each kind of server.
+impl On {
+    async fn target(&self, path: &str, replace: bool) -> Result<Target, Problem> {
+        match self {
+            Self::Ssh(on) => on.target(path, replace).await,
+            Self::Dav(on) => on.target(path, replace).await,
+        }
+    }
+
+    async fn send(
+        &self,
+        file: &mut tokio::fs::File,
+        size: u64,
+        part: &str,
+        who: Who,
+        begun: &mut bool,
+        way: &Arc<Way>,
+    ) -> Result<(), Problem> {
+        match self {
+            Self::Ssh(on) => on.send(file, size, part, who, begun, way).await,
+            Self::Dav(on) => on.send(file, size, part, begun, way).await,
+        }
+    }
+
+    async fn settle(&self, part: &str, target: &str, replace: bool) -> Result<(), Problem> {
+        match self {
+            Self::Ssh(on) => on.settle(part, target, replace).await,
+            Self::Dav(on) => on.settle(part, target, replace).await,
+        }
+    }
+
+    async fn discard(&self, part: &str) -> Result<(), Problem> {
+        match self {
+            Self::Ssh(on) => in_time(async { Ok(on.files.remove_file(part).await?) }).await,
+            Self::Dav(on) => on.delete(part).await,
+        }
+    }
+}
+
+/// The same order for each kind of server.
+macro_rules! each {
+    ($on:expr, $on_it:ident => $call:expr) => {
+        match $on {
+            On::Ssh($on_it) => $call,
+            On::Dav($on_it) => $call,
+        }
+    };
+}
+
 impl Shelf {
     /// Sends a file. `file` is its real path, without a link in it. Until it is whole it has another name, so that nobody on the server sees half of one. After a break
     /// it goes on where it was. Without `replace` a file that is already there stays.
@@ -314,7 +364,7 @@ impl Shelf {
         file: &Path,
         path: &str,
         replace: bool,
-        way: &Way,
+        way: &Arc<Way>,
     ) -> Result<(), Problem> {
         if !path.rsplit('/').next().is_some_and(is_a_name) {
             return Err(Problem::Other("This name can’t be used.".into()));
@@ -368,25 +418,25 @@ impl Shelf {
         if done.is_err() && begun {
             // Nothing half is left behind, if the server can still be reached.
             if let Ok(on) = self.on(&to).await {
-                let _ = in_time(async { Ok(on.files.remove_file(part.as_str()).await?) }).await;
+                let _ = on.discard(&part).await;
             }
         }
         done
     }
 
     pub async fn make_folder(self, to: Address, path: String) -> Result<(), Problem> {
-        self.on(&to).await?.make_folder(&path).await
+        each!(self.on(&to).await?, on => on.make_folder(&path).await)
     }
 
     pub async fn make_new_folder(self, to: Address, path: String) -> Result<(), Problem> {
-        self.on(&to).await?.make_new_folder(&path).await
+        each!(self.on(&to).await?, on => on.make_new_folder(&path).await)
     }
 
     pub async fn rename(self, to: Address, from: String, path: String) -> Result<(), Problem> {
-        self.on(&to).await?.rename(&from, &path).await
+        each!(self.on(&to).await?, on => on.rename(&from, &path).await)
     }
 
     pub async fn delete(self, to: Address, path: String) -> Result<(), Problem> {
-        self.on(&to).await?.delete(&path).await
+        each!(self.on(&to).await?, on => on.delete(&path).await)
     }
 }

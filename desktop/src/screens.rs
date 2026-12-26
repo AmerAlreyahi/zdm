@@ -7,6 +7,7 @@ use iced::{Point, Size};
 use zdm_protocol::{Id, Probe, Rule};
 use zdm_ui_kit::{FONTS, Press, SANS};
 
+use zdm_servers::Protocol;
 use zdm_update::{Kind, Release};
 
 use crate::app::{App, Filter, Message, Page, Tab};
@@ -15,6 +16,7 @@ use crate::engine::Engine;
 use crate::kinds::Category;
 use crate::prefs::{Dock, Mode};
 use crate::sample::{self, Sample};
+use crate::server_dialogs::Change;
 use crate::servers::{self, Link, Live, Part, Saved, Status, Way};
 use crate::updates::State;
 use crate::uploads::{Plan, Sending, Step};
@@ -164,6 +166,8 @@ fn pictures() {
             name: name.into(),
             host: host.into(),
             port: 22,
+            kind: Protocol::Sftp,
+            start: String::new(),
             user: user.into(),
             way: Way::Password,
             remember: true,
@@ -249,6 +253,11 @@ fn pictures() {
         draw(&on, &name("ServerFailed"));
         tell(&mut on, Message::Servers(servers::Message::Ask(None)));
         draw(&on, &name("ServerAdd"));
+        for change in [Change::Dav(true), Change::Host("http://nas.home.example/dav".into())] {
+            let number = on.dialog_number;
+            tell(&mut on, Message::Dialog(number, Ask::Server(change)));
+        }
+        draw(&on, &name("ServerAddDav"));
         tell(&mut on, Message::Servers(servers::Message::Ask(Some(1))));
         draw(&on, &name("ServerEdit"));
         let print = |c: &str| format!("SHA256:{}", c.repeat(21));

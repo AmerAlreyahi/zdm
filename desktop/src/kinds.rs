@@ -76,7 +76,7 @@ pub fn link(words: &str) -> Option<Url> {
 
 /// The site or server a link really goes to. Letters that only look like others are written out (xn--…).
 pub fn host(url: &str) -> String {
-    let server = || Url::parse(url).ok().filter(|u| u.scheme() == "sftp");
+    let server = || Url::parse(url).ok().filter(|u| zdm_core::remote::is_server(u.scheme()));
     link(url).or_else(server).and_then(|url| url.host_str().map(str::to_string)).unwrap_or_default()
 }
 

@@ -12,6 +12,7 @@ Newest first. Versions follow [semver](https://semver.org).
 - Servers: sign in over SSH, walk through the folders, and download files or whole folders in parts, with pause and resume. ZDM shows the
   key of a new server before it signs in, and stops when a known one has changed.
 - The status of a Linux server, with its disks and busiest tasks, and its Docker containers: their log, start and stop.
+- WebDAV, for Nextcloud and storage boxes: folders, downloads in parts, uploads, renaming and deleting.
 - What takes room on a server, folder by folder.
 - After a restart ZDM connects by itself to servers that downloads wait for.
 - A terminal on the server, with colours, copy and paste, and 10,000 lines to scroll back to.

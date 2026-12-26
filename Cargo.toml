@@ -26,13 +26,16 @@ iced = { version = "0.14", default-features = false, features = [
 iced_test = "0.14"
 wgpu = { version = "27", default-features = false }
 # The download engine. HTTP/1.1 only; TLS with rustls and the system's trusted roots.
-reqwest = { version = "0.13", default-features = false, features = ["rustls", "system-proxy"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "system-proxy", "stream"] }
 fs4 = "1"
 sha2 = "0.11"
 httpdate = "1"
 percent-encoding = "2"
 same-file = "1"
 bytes = "1"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+# What WebDAV and S3 answer.
+quick-xml = "0.41"
 dirs = "6"
 url = "2"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }

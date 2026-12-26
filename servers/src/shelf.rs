@@ -8,7 +8,8 @@ use tokio::io::AsyncReadExt as _;
 use url::{Position, Url};
 use zdm_core::remote::{Body, Bytes, Found, Refused, Remote, Soon};
 
-use crate::{Address, Entry, Problem, Sftp, SignIn};
+use crate::dav::Dav;
+use crate::{Address, Entry, Problem, Protocol, Sftp, SignIn};
 
 /// As much as is read before it is handed on.
 const PIECE: usize = 64 * 1024;
@@ -16,28 +17,104 @@ const PLAIN: &AsciiSet = &NON_ALPHANUMERIC.remove(b'-').remove(b'_').remove(b'.'
 
 struct Place {
     to: Address,
-    key: String,
+    /// Only servers over SSH have one.
+    key: Option<String>,
     with: SignIn,
     /// Locked while signing in, so that eight parts don't do it eight times.
-    on: tokio::sync::Mutex<Arc<Sftp>>,
+    on: tokio::sync::Mutex<On>,
+}
+
+/// An open connection of one kind or the other.
+#[derive(Clone)]
+pub enum On {
+    Ssh(Arc<Sftp>),
+    Dav(Arc<Dav>),
+}
+
+impl std::fmt::Debug for On {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("On")
+    }
+}
+
+/// Signs in. `known` is the key remembered for a server over SSH; what others show is checked by TLS.
+pub async fn connect(to: &Address, known: Option<&str>, with: &SignIn) -> Result<On, Problem> {
+    match to.kind {
+        Protocol::Sftp => Sftp::connect(to, known, with).await.map(|on| On::Ssh(Arc::new(on))),
+        Protocol::Dav | Protocol::OpenDav => Dav::connect(to, with).await.map(|on| On::Dav(Arc::new(on))),
+    }
+}
+
+impl On {
+    fn is_open(&self) -> bool {
+        match self {
+            Self::Ssh(on) => on.is_open(),
+            // Each request stands for itself.
+            Self::Dav(on) => !on.is_over(),
+        }
+    }
+
+    async fn close(&self) {
+        if let Self::Ssh(on) = self {
+            on.close().await;
+        }
+    }
+
+    async fn look(&self, folder: Option<String>) -> Result<(String, Vec<Entry>), Problem> {
+        let folder = match (folder, self) {
+            (Some(folder), _) => folder,
+            (None, Self::Ssh(on)) => on.home().await?,
+            (None, Self::Dav(on)) => on.home(),
+        };
+        let all = match self {
+            Self::Ssh(on) => on.list(&folder).await?,
+            Self::Dav(on) => on.list(&folder).await?,
+        };
+        Ok((folder, all))
+    }
+
+    async fn read(&self, path: &str, from: u64) -> Result<Found, Problem> {
+        match self {
+            Self::Ssh(on) => {
+                let (file, size, changed) = on.read(path, from).await?;
+                // Without a date nobody can tell whether it is still the same file.
+                let version = size.zip(changed).map(|(size, changed)| format!("{size} {changed}"));
+                Ok(Found { size, version, body: Box::new(Reading { file, _on: on.clone() }) })
+            }
+            Self::Dav(on) => {
+                let (reading, size, version) = on.read(path, from).await?;
+                Ok(Found { size, version, body: Box::new(reading) })
+            }
+        }
+    }
 }
 
 #[derive(Clone, Default)]
 pub struct Shelf(Arc<Mutex<HashMap<String, Arc<Place>>>>);
 
+/// Name and port, as they stand in an address.
+pub(crate) fn host(to: &Address) -> String {
+    let host = to.host.trim_start_matches('[').trim_end_matches(']');
+    if host.contains(':') { format!("[{host}]:{}", to.port) } else { format!("{host}:{}", to.port) }
+}
+
+/// A path, with everything written out that means something else in an address.
+pub(crate) fn path(path: &str) -> String {
+    let names: Vec<String> =
+        path.split('/').map(|name| utf8_percent_encode(name, PLAIN).to_string()).collect();
+    let slash = if names.first().is_some_and(String::is_empty) { "" } else { "/" };
+    format!("{slash}{}", names.join("/"))
+}
+
 /// The link of a file or folder on a server. It says who signs in, never with what.
 pub fn link(to: &Address, path: &str) -> String {
-    let host = to.host.trim_start_matches('[').trim_end_matches(']');
-    let host = if host.contains(':') { format!("[{host}]") } else { host.to_string() };
-    let path: Vec<String> =
-        path.split('/').map(|name| utf8_percent_encode(name, PLAIN).to_string()).collect();
-    let slash = if path.first().is_some_and(String::is_empty) { "" } else { "/" };
-    format!("sftp://{}@{host}:{}{slash}{}", utf8_percent_encode(&to.user, PLAIN), to.port, path.join("/"))
+    let user = utf8_percent_encode(&to.user, PLAIN);
+    format!("{}://{user}@{}{}", to.kind.scheme(), host(to), self::path(path))
 }
 
 /// Which server a link belongs to, and the path there.
 fn parts(link: &str) -> Option<(String, String)> {
-    let url = Url::parse(link).ok().filter(|u| u.scheme() == "sftp")?;
+    let url = Url::parse(link).ok().filter(|u| zdm_core::remote::is_server(u.scheme()))?;
     let path = percent_decode_str(url.path()).decode_utf8().ok()?.into_owned();
     Some((url[..Position::BeforePath].to_string(), path))
 }
@@ -54,7 +131,7 @@ impl Shelf {
     }
 
     /// Keeps an open connection, and how it was made: in the memory only.
-    pub fn put(&self, to: Address, key: String, with: SignIn, on: Arc<Sftp>) {
+    pub fn put(&self, to: Address, key: Option<String>, with: SignIn, on: On) {
         if let Some((name, _)) = parts(&link(&to, "/")) {
             let place = Place { to, key, with, on: tokio::sync::Mutex::new(on) };
             self.all().insert(name, Arc::new(place));
@@ -69,25 +146,30 @@ impl Shelf {
         }
     }
 
-    async fn get(&self, name: &str) -> Result<Arc<Sftp>, Refusal> {
+    async fn get(&self, name: &str) -> Result<On, Refusal> {
         let place = self.all().get(name).cloned().ok_or(Refusal::Nobody)?;
         let mut on = place.on.lock().await;
+        if matches!(&*on, On::Dav(on) if on.is_over()) {
+            // In the open the password is only sent again when a person says so.
+            self.all().retain(|_, now| !Arc::ptr_eq(now, &place));
+            return Err(Refusal::Nobody);
+        }
         if !on.is_open() {
             // The same key and the same sign-in as before, or none at all.
-            let again = Sftp::connect(&place.to, Some(&place.key), &place.with).await;
+            let again = connect(&place.to, place.key.as_deref(), &place.with).await;
             let again = again.map_err(Refusal::Problem)?;
             // Somebody may have disconnected meanwhile.
             if !self.all().get(name).is_some_and(|now| Arc::ptr_eq(now, &place)) {
                 again.close().await;
                 return Err(Refusal::Nobody);
             }
-            *on = Arc::new(again);
+            *on = again;
         }
         Ok(on.clone())
     }
 
     /// The connection to this server, made again if it broke.
-    pub(crate) async fn on(&self, to: &Address) -> Result<Arc<Sftp>, Problem> {
+    pub(crate) async fn on(&self, to: &Address) -> Result<On, Problem> {
         let (name, _) = parts(&link(to, "/")).ok_or(Problem::NotFound)?;
         self.get(&name).await.map_err(|why| match why {
             Refusal::Nobody => Problem::Unreachable("Disconnected.".into()),
@@ -95,15 +177,17 @@ impl Shelf {
         })
     }
 
+    /// The same, for what only servers over SSH can do.
+    pub(crate) async fn ssh(&self, to: &Address) -> Result<Arc<Sftp>, Problem> {
+        match self.on(to).await? {
+            On::Ssh(on) => Ok(on),
+            On::Dav(_) => Err(Problem::Other("This kind of server can’t do that.".into())),
+        }
+    }
+
     /// A folder and what is in it. None is the one a person starts in.
     pub async fn look(self, to: Address, folder: Option<String>) -> Result<(String, Vec<Entry>), Problem> {
-        let on = self.on(&to).await?;
-        let folder = match folder {
-            Some(folder) => folder,
-            None => on.home().await?,
-        };
-        let all = on.list(&folder).await?;
-        Ok((folder, all))
+        self.on(&to).await?.look(folder).await
     }
 }
 
@@ -132,10 +216,7 @@ impl Remote for Shelf {
                 Refusal::Nobody => Refused::SignIn,
                 Refusal::Problem(problem) => refused(problem),
             })?;
-            let (file, size, changed) = on.read(&path, from).await.map_err(refused)?;
-            // Without a date nobody can tell whether it is still the same file.
-            let version = size.zip(changed).map(|(size, changed)| format!("{size} {changed}"));
-            Ok(Found { size, version, body: Box::new(Reading { file, _on: on }) })
+            on.read(&path, from).await.map_err(refused)
         })
     }
 }
@@ -144,6 +225,12 @@ struct Reading {
     file: russh_sftp::client::fs::File,
     /// The connection ends with the last one who holds it.
     _on: Arc<Sftp>,
+}
+
+impl Body for crate::dav::Reading {
+    fn next(&mut self) -> Soon<'_, Result<Option<Bytes>, Refused>> {
+        Box::pin(async move { crate::dav::Reading::next(self).await.map_err(refused) })
+    }
 }
 
 impl Body for Reading {
@@ -165,7 +252,12 @@ mod tests {
 
     #[test]
     fn z23_links_of_files_on_servers() {
-        let to = |host: &str, user: &str| Address { host: host.into(), port: 2222, user: user.into() };
+        let to = |host: &str, user: &str| Address {
+            host: host.into(),
+            port: 2222,
+            user: user.into(),
+            ..Address::default()
+        };
         let table = [
             (
                 to("nas.example", "me"),

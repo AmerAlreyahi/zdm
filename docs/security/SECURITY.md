@@ -19,6 +19,10 @@ These are conditions for release, not wishes. Reporting a problem: [SECURITY.md]
 - A server shows its key before it is told anything. A person compares the fingerprint of a new one; a changed one stops the connection.
 - What a server writes in the terminal stays in its picture: it can't read or change the clipboard, the window or anything else here. Pasted
   text loses its hidden control characters.
+- WebDAV: the password goes only to the address the person gave. ZDM follows no redirect there, checks certificates like a browser, and warns
+  before it uses an address without https. It never signs in to such a one by itself: in another network anybody could answer.
+  Such a connection also ends when it breaks, after five quiet minutes, or when this computer gets another address, and only a person can
+  begin it again. What remains: without https nothing can prove who answers. That is why ZDM warns.
 - Names of folders and containers never become a part of a command on a server: the command reads them as a line. Containers must also
   follow Docker's own rule for names.
 - A password goes only into the usual sign-in or one hidden question, and once. Nothing is signed or believed with SHA-1.

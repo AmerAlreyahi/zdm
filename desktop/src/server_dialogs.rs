@@ -9,7 +9,9 @@ use crate::dialogs::{Dialog, FIRST, Message, Say};
 use crate::servers::{SSH_PORT, Saved, Way};
 use crate::uploads::Plan;
 use crate::words;
-use zdm_servers::is_a_name;
+use percent_encoding::percent_decode_str;
+use url::Url;
+use zdm_servers::{Protocol, is_a_name};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum With {
@@ -22,6 +24,8 @@ pub enum With {
 pub struct Draft {
     id: u32,
     new: bool,
+    /// Over SSH, or WebDAV with one address for everything.
+    dav: bool,
     name: String,
     host: String,
     port: String,
@@ -34,6 +38,7 @@ pub struct Draft {
 
 #[derive(Debug, Clone)]
 pub enum Change {
+    Dav(bool),
     Name(String),
     Host(String),
     Port(String),
@@ -59,8 +64,9 @@ impl Draft {
         Self {
             id: old.map_or_else(|| all.iter().map(|s| s.id).max().unwrap_or(0) + 1, |s| s.id),
             new: old.is_none(),
+            dav: old.is_some_and(|s| s.kind != Protocol::Sftp),
             name: text(|s| &s.name),
-            host: text(|s| &s.host),
+            host: old.map(address_of).unwrap_or_default(),
             port: old.map_or(SSH_PORT, |s| s.port).to_string(),
             user: text(|s| &s.user),
             with,
@@ -72,22 +78,71 @@ impl Draft {
 
     /// The server, once enough is written to reach it.
     pub fn ready(&self) -> Option<Saved> {
-        let host = host_of(&self.host)?;
-        let port = self.port.trim().parse().ok().filter(|p| *p > 0)?;
+        let Place { kind, host, port, start } = if self.dav {
+            dav_of(&self.host)?
+        } else {
+            let port = self.port.trim().parse().ok().filter(|p| *p > 0)?;
+            Place { kind: Protocol::Sftp, host: host_of(&self.host)?, port, start: String::new() }
+        };
         let user = self.user.trim();
         let way = match self.with {
+            _ if self.dav => Way::Password,
             With::Password => Way::Password,
             With::Key => Way::Key { file: Some(self.file.trim()).filter(|f| !f.is_empty()).map(Into::into)? },
             With::Agent => Way::Agent,
         };
         let name = Some(self.name.trim()).filter(|n| !n.is_empty()).unwrap_or(&host).to_string();
         let (id, user, remember) = (self.id, user.to_string(), self.remember);
-        (!user.is_empty()).then_some(Saved { id, name, host, port, user, way, remember, key: None })
+        let saved = Saved { id, name, kind, host, port, user, start, way, remember, key: None };
+        (!saved.user.is_empty()).then_some(saved)
     }
 
     fn typed(&self) -> Option<Hidden> {
-        (self.with != With::Agent && !self.password.is_empty()).then(|| Hidden(self.password.clone()))
+        ((self.dav || self.with != With::Agent) && !self.password.is_empty())
+            .then(|| Hidden(self.password.clone()))
     }
+}
+
+struct Place {
+    kind: Protocol,
+    host: String,
+    port: u16,
+    start: String,
+}
+
+/// `https://nas.example/dav`, or the same without its first word. `http` only if somebody writes it.
+fn dav_of(words: &str) -> Option<Place> {
+    let words = words.trim();
+    if words.contains(|c: char| c.is_whitespace() || c.is_control()) {
+        return None;
+    }
+    let whole = if words.contains("://") { words.to_string() } else { format!("https://{words}") };
+    let url = Url::parse(&whole).ok()?;
+    let kind = match url.scheme() {
+        "https" => Protocol::Dav,
+        "http" => Protocol::OpenDav,
+        _ => return None,
+    };
+    // A password in the address would stay in the list of servers.
+    if !url.username().is_empty() || url.password().is_some() || url.query().is_some() {
+        return None;
+    }
+    let start = percent_decode_str(url.path()).decode_utf8().ok()?.into_owned();
+    let host = url.host_str().filter(|h| !h.is_empty())?.to_string();
+    Some(Place { kind, host, port: url.port_or_known_default()?, start })
+}
+
+/// The address as somebody would write it.
+fn address_of(server: &Saved) -> String {
+    let (scheme, usual) = match server.kind {
+        Protocol::Sftp => return server.host.clone(),
+        Protocol::Dav => ("https", 443),
+        Protocol::OpenDav => ("http", 80),
+    };
+    let port = if server.port == usual { String::new() } else { format!(":{}", server.port) };
+    // Written out again by the same rules when it is read.
+    let start = server.start.replace('%', "%25").replace('?', "%3F").replace('#', "%23").replace(' ', "%20");
+    format!("{scheme}://{}{port}{start}", server.host)
 }
 
 /// A name or an address, also out of `sftp://name/`.
@@ -103,6 +158,7 @@ impl App {
     pub fn change_server(&mut self, number: u64, message: Message) -> Task<AppMessage> {
         match (&mut self.dialog, message) {
             (Some(Dialog::Server(draft)), Message::Server(change)) => match change {
+                Change::Dav(on) => draft.dav = on,
                 Change::Name(name) => draft.name = name,
                 Change::Host(host) => draft.host = host,
                 Change::Port(port) => draft.port = port,
@@ -202,20 +258,31 @@ pub fn edit<'a>(app: &'a App, to: Say, draft: &'a Draft) -> Element<'a, AppMessa
         field.on_submit = Some(to.say(Message::Send));
         field
     };
-    let mut host = field(&draft.host, "files.example.org", Some(Icon::Server), Change::Host);
+    let example = if draft.dav { "https://nas.example.org/dav" } else { "files.example.org" };
+    let mut host = field(&draft.host, example, Some(Icon::Server), Change::Host);
     host.id = Some(FIRST);
-    let bad = !draft.host.trim().is_empty() && host_of(&draft.host).is_none();
+    let place = dav_of(&draft.host).filter(|_| draft.dav);
+    let good = if draft.dav { place.is_some() } else { host_of(&draft.host).is_some() };
+    let bad = !draft.host.trim().is_empty() && !good;
+    let bad_says = if draft.dav { words::ADDRESS_BAD_DAV } else { words::ADDRESS_BAD };
+    let kind = |words: &str, dav| (words.to_string(), draft.dav == dav, say(Change::Dav(dav)));
     let port = ui.field(field(&draft.port, "22", None, Change::Port));
     let with = |words: &str, with| (words.to_string(), draft.with == with, say(Change::With(with)));
     let mut body = vec![
         ui.labelled(words::NAME, ui.field(field(&draft.name, words::OPTIONAL, None, Change::Name)), None),
-        row![
-            ui.labelled(words::ADDRESS, ui.field(host), bad.then(|| words::ADDRESS_BAD.into())),
-            iced::widget::container(ui.labelled(words::PORT, port, None)).width(dim::SHORT_FIELD),
-        ]
-        .spacing(gap::L)
-        .into(),
-        ui.labelled(
+        ui.labelled(words::KIND, ui.choice(vec![kind("SFTP (SSH)", false), kind("WebDAV", true)]), None),
+        row![ui.labelled(words::ADDRESS, ui.field(host), bad.then(|| bad_says.into()))]
+            .push((!draft.dav).then(|| {
+                iced::widget::container(ui.labelled(words::PORT, port, None)).width(dim::SHORT_FIELD)
+            }))
+            .spacing(gap::L)
+            .into(),
+    ];
+    if place.is_some_and(|p| p.kind == Protocol::OpenDav) {
+        body.push(ui.notice(words::NOT_ENCRYPTED.into(), Tone::Warn));
+    }
+    if !draft.dav {
+        body.push(ui.labelled(
             words::SIGN_IN_WITH,
             ui.choice(vec![
                 with(words::PASSWORD, With::Password),
@@ -223,15 +290,16 @@ pub fn edit<'a>(app: &'a App, to: Say, draft: &'a Draft) -> Element<'a, AppMessa
                 with(words::KEY_AGENT, With::Agent),
             ]),
             None,
-        ),
-        ui.labelled(
-            words::USER_NAME,
-            ui.field(field(&draft.user, words::USER_NAME, Some(Icon::User), Change::User)),
-            None,
-        ),
-    ];
+        ));
+    }
+    body.push(ui.labelled(
+        words::USER_NAME,
+        ui.field(field(&draft.user, words::USER_NAME, Some(Icon::User), Change::User)),
+        None,
+    ));
+    let way = if draft.dav { With::Password } else { draft.with };
     let kept = if draft.new { "" } else { words::AS_BEFORE };
-    match draft.with {
+    match way {
         With::Password => body.push(password(app, to, words::PASSWORD, kept, &draft.password)),
         With::Key => {
             let file = ui.field(field(&draft.file, "~/.ssh/id_ed25519", Some(Icon::Key), Change::File));
@@ -242,7 +310,7 @@ pub fn edit<'a>(app: &'a App, to: Say, draft: &'a Draft) -> Element<'a, AppMessa
         }
         With::Agent => body.push(ui.note(words::KEY_AGENT_SUB, Kind::Small, ui.t.fg_3)),
     }
-    if draft.with != With::Agent {
+    if way != With::Agent {
         body.push(remember(app, to, draft.remember));
     }
     let mut left = Row::new();
@@ -255,8 +323,8 @@ pub fn edit<'a>(app: &'a App, to: Say, draft: &'a Draft) -> Element<'a, AppMessa
     ];
     body.push(ui.between(left, yes.spacing(gap::M)));
     let title = if draft.new { words::ADD_SERVER } else { words::EDIT_SERVER };
-    let head =
-        Head { icon: None, title: title.into(), sub: Some(words::SERVER_SUB.into()), close: words::CLOSE };
+    let sub = if draft.dav { words::SERVER_SUB_DAV } else { words::SERVER_SUB };
+    let head = Head { icon: None, title: title.into(), sub: Some(sub.into()), close: words::CLOSE };
     ui.dialog(head, dim::DIALOG, AppMessage::CloseDialog, body)
 }
 
@@ -455,5 +523,33 @@ mod tests {
         }
         (draft.port, draft.with) = ("2222".into(), With::Key);
         assert!(draft.ready().is_none(), "no key file");
+    }
+
+    #[test]
+    fn z27_addresses_of_webdav() {
+        let table = [
+            (
+                "https://nas.example/remote.php/dav/files/me/",
+                Some((Protocol::Dav, 443, "/remote.php/dav/files/me/")),
+            ),
+            ("nas.example:8443/my%20files%3F", Some((Protocol::Dav, 8443, "/my files?"))),
+            ("http://nas.example", Some((Protocol::OpenDav, 80, "/"))),
+            ("https://me:secret@nas.example/", None),
+            ("ftp://nas.example/", None),
+            ("https://nas.example/?a=b", None),
+            ("", None),
+            ("two words", None),
+        ];
+        for (words, is) in table {
+            let place = dav_of(words);
+            assert_eq!(place.as_ref().map(|p| (p.kind, p.port, p.start.as_str())), is, "{words}");
+            // Shown again in the dialog it means the same.
+            let mut draft = Draft::of(&[], None);
+            (draft.dav, draft.host, draft.user) = (true, words.into(), "me".into());
+            let Some(saved) = draft.ready() else { continue };
+            let again = dav_of(&address_of(&saved)).unwrap();
+            assert_eq!((again.kind, again.port, again.start), (saved.kind, saved.port, saved.start));
+            assert_eq!(saved.way, Way::Password);
+        }
     }
 }

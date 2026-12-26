@@ -1,6 +1,6 @@
 //! Every word the window says, in one place, so that other languages can follow.
 use zdm_protocol::Problem;
-use zdm_servers::Problem as ServerProblem;
+use zdm_servers::{Problem as ServerProblem, Protocol};
 
 use crate::format;
 
@@ -539,7 +539,7 @@ pub const EDIT_SERVER: &str = "Edit the server";
 pub const EDIT: &str = "Edit";
 pub const REMOVE_SERVER: &str = "Remove the server";
 pub const NO_SERVERS: &str = "No servers yet";
-pub const NO_SERVERS_SUB: &str = "Add one of your own to see its files here. ZDM signs in over SSH.";
+pub const NO_SERVERS_SUB: &str = "Add one of your own to see its files here, over SSH or WebDAV.";
 pub const CONNECT: &str = "Connect";
 pub const DISCONNECT: &str = "Disconnect";
 pub const CONNECTED: &str = "Connected";
@@ -550,7 +550,12 @@ pub const NOT_OPEN_SUB: &str = "Connect to see its files.";
 pub const OPEN_FILES: &str = "Open files";
 pub const KIND: &str = "Kind";
 pub const SIGNS_IN_AS: &str = "Signs in as";
-pub const SFTP_SAFE: &str = "SFTP, encrypted";
+pub const OPEN_DAV: &str = "WebDAV, not encrypted";
+pub const NOT_ENCRYPTED: &str =
+    "Without https others on the network can read your password and files. Use it only at home.";
+pub const ADDRESS_BAD_DAV: &str =
+    "The whole address, like https://nas.example.org/dav, without name or password in it.";
+pub const SERVER_SUB_DAV: &str = "For Nextcloud and storage boxes. They show this address in their settings.";
 pub const CHANGED: &str = "Changed";
 pub const MODE_COLUMN: &str = "Mode";
 pub const OPENING: &str = "Opening…";
@@ -747,6 +752,17 @@ pub fn left_out(count: usize, more: bool) -> String {
         says += "There were more files than ZDM takes at once.";
     }
     says
+}
+
+pub fn kind_of(kind: Protocol) -> &'static str {
+    match kind {
+        Protocol::Sftp => "SFTP",
+        Protocol::Dav | Protocol::OpenDav => "WebDAV",
+    }
+}
+
+pub fn encrypted(kind: Protocol) -> String {
+    format!("{}, encrypted", kind_of(kind))
 }
 
 pub fn copy_paths(count: usize) -> String {
