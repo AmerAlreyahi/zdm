@@ -14,6 +14,7 @@ use tokio::io::{AsyncReadExt as _, AsyncSeekExt as _};
 use tokio::net::TcpStream;
 use zdm_core::remote::Bytes;
 
+use crate::cert::Check;
 use crate::change::{Target, Way, Who};
 use crate::{Address, Entry, Kind, Problem, Protocol, SignIn, is_a_name, shelf};
 
@@ -199,7 +200,9 @@ fn bare(path: &str) -> &str {
 }
 
 impl Dav {
-    pub async fn connect(to: &Address, with: &SignIn) -> Result<Self, Problem> {
+    /// `known` is the certificate a person has said yes to. Without it, or with another one, the password isn't sent if
+    /// the system doesn't vouch for the server.
+    pub async fn connect(to: &Address, known: Option<&str>, with: &SignIn) -> Result<Self, Problem> {
         let SignIn::Password(password) = with else {
             return Err(Problem::Other("WebDAV takes only a password.".into()));
         };
@@ -218,7 +221,9 @@ impl Dav {
         } else {
             None
         };
+        let (check, tls) = Check::new(known)?;
         let mut http = Client::builder()
+            .tls_backend_preconfigured(tls)
             .redirect(reqwest::redirect::Policy::none())
             .referer(false)
             .user_agent(concat!("ZDM/", env!("CARGO_PKG_VERSION")))
@@ -234,7 +239,9 @@ impl Dav {
         let http = http.build()?;
         let on = Self { http, to: to.clone(), password: password.0.clone(), watch };
         let home = on.home();
-        match on.ask(&home, "0").await?.iter().any(|t| t.folder) {
+        let answer = on.ask(&home, "0").await;
+        let all = answer.map_err(|why| check.question().unwrap_or(why))?;
+        match all.iter().any(|t| t.folder) {
             true => Ok(on),
             false => Err(Problem::Other("This address is not a folder.".into())),
         }

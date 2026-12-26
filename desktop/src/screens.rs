@@ -266,6 +266,11 @@ fn pictures() {
         draw(&on, &name("ServerTrust"));
         on.open_dialog(trust(Some(print("aB"))));
         draw(&on, &name("ServerTrustChanged"));
+        on.servers.all[0].kind = Protocol::Dav;
+        let fingerprint = ["4F", "A1", "09", "C7"].repeat(8).join(":");
+        on.open_dialog(Dialog::Trust { id: 1, key: "k".into(), fingerprint, before: None });
+        draw(&on, &name("ServerCertificate"));
+        on.servers.all[0].kind = Protocol::Sftp;
         on.open_dialog(Dialog::sign_in(4, true, true));
         draw(&on, &name("ServerSignIn"));
 

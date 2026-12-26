@@ -365,6 +365,16 @@ pub fn sign_in<'a>(
     ui.dialog(head, dim::SMALL_DIALOG, AppMessage::CloseDialog, body)
 }
 
+/// The fingerprint of a certificate is too long for one line, and all of it has to be compared.
+fn in_lines(fingerprint: &str) -> String {
+    let pairs: Vec<&str> = fingerprint.split(':').collect();
+    // That of an SSH key is one short word after its kind.
+    if pairs.len() < 20 {
+        return fingerprint.into();
+    }
+    pairs.chunks(16).map(|line| line.join(":")).collect::<Vec<_>>().join("\n")
+}
+
 pub fn trust<'a>(
     app: &'a App,
     to: Say,
@@ -373,8 +383,11 @@ pub fn trust<'a>(
     before: Option<&'a str>,
 ) -> Element<'a, AppMessage> {
     let ui = app.ui;
-    let host = app.servers.get(id).map_or("", |s| s.host.as_str());
-    let print = |words: &'a str, color| ui.found(ui.note(words, Kind::Body, color));
+    let server = app.servers.get(id);
+    let host = server.map_or("", |s| s.host.as_str());
+    // A certificate nobody vouches for is usual at home, and a bad sign anywhere else.
+    let certificate = server.is_some_and(|s| s.kind != Protocol::Sftp);
+    let print = |words: &str, color| ui.found(ui.note(in_lines(words), Kind::Body, color));
     let cancel = Some(AppMessage::CloseDialog);
     let send = Some(to.say(Message::Send));
     if let Some(before) = before {
@@ -388,8 +401,25 @@ pub fn trust<'a>(
         ];
         let head = Head {
             icon: Some((Icon::Warn, Tone::Bad)),
-            title: words::KEY_CHANGED.into(),
+            title: if certificate { words::CERT_CHANGED } else { words::KEY_CHANGED }.into(),
             sub: Some(words::KEY_CHANGED_SUB.into()),
+            close: words::CLOSE,
+        };
+        return ui.dialog(head, dim::DIALOG, AppMessage::CloseDialog, body);
+    }
+    if certificate {
+        let body = vec![
+            print(fingerprint, ui.t.fg),
+            ui.note(words::CERT_WHERE, Kind::Small, ui.t.fg_3),
+            ui.answers(vec![
+                ui.button(Button::Plain, None, words::CERT_YES, send),
+                ui.button(Button::Main, None, words::DONT_CONNECT, cancel),
+            ]),
+        ];
+        let head = Head {
+            icon: Some((Icon::Warn, Tone::Warn)),
+            title: words::CERT_NEW.into(),
+            sub: Some(words::cert_sub(host)),
             close: words::CLOSE,
         };
         return ui.dialog(head, dim::DIALOG, AppMessage::CloseDialog, body);
@@ -523,6 +553,15 @@ mod tests {
         }
         (draft.port, draft.with) = ("2222".into(), With::Key);
         assert!(draft.ready().is_none(), "no key file");
+    }
+
+    #[test]
+    fn z27_all_of_a_fingerprint_can_be_seen() {
+        let print = vec!["4F"; 32].join(":");
+        let lines = in_lines(&print);
+        assert_eq!(lines.lines().map(str::len).collect::<Vec<_>>(), [47, 47]);
+        assert_eq!(lines.lines().collect::<Vec<_>>().join(":"), print);
+        assert_eq!(in_lines("SHA256:abc"), "SHA256:abc");
     }
 
     #[test]

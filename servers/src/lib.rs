@@ -2,6 +2,7 @@
 //!
 //! What a server says is untrusted: its key is checked before anything secret is sent, and names of files that could
 //! lead out of a folder are left out.
+mod cert;
 mod change;
 mod dav;
 pub mod health;

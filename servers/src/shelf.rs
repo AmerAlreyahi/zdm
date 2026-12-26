@@ -17,7 +17,7 @@ const PLAIN: &AsciiSet = &NON_ALPHANUMERIC.remove(b'-').remove(b'_').remove(b'.'
 
 struct Place {
     to: Address,
-    /// Only servers over SSH have one.
+    /// What a person has said yes to, if that was needed.
     key: Option<String>,
     with: SignIn,
     /// Locked while signing in, so that eight parts don't do it eight times.
@@ -37,11 +37,14 @@ impl std::fmt::Debug for On {
     }
 }
 
-/// Signs in. `known` is the key remembered for a server over SSH; what others show is checked by TLS.
+/// Signs in. `known` is what a person has said yes to: the key of a server over SSH, or a certificate the system doesn't
+/// vouch for.
 pub async fn connect(to: &Address, known: Option<&str>, with: &SignIn) -> Result<On, Problem> {
     match to.kind {
         Protocol::Sftp => Sftp::connect(to, known, with).await.map(|on| On::Ssh(Arc::new(on))),
-        Protocol::Dav | Protocol::OpenDav => Dav::connect(to, with).await.map(|on| On::Dav(Arc::new(on))),
+        Protocol::Dav | Protocol::OpenDav => {
+            Dav::connect(to, known, with).await.map(|on| On::Dav(Arc::new(on)))
+        }
     }
 }
 
