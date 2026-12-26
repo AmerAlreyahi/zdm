@@ -1,0 +1,85 @@
+//! Signs in to servers and looks at their files.
+//!
+//! What a server says is untrusted: its key is checked before anything secret is sent, and names of files that could
+//! lead out of a folder are left out.
+mod keys;
+pub mod secret;
+mod sftp;
+
+pub use sftp::Sftp;
+use zdm_protocol::door::Hidden;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Address {
+    pub host: String,
+    pub port: u16,
+    pub user: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SignIn {
+    Password(Hidden),
+    /// A file with a private key, and the words that open it.
+    Key {
+        file: String,
+        words: Option<Hidden>,
+    },
+    /// The program of the system that keeps keys.
+    Agent,
+}
+
+/// Why there is no connection, or why something on the server didn't work.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Problem {
+    /// Never seen before. `key` is to be remembered once a person has compared the fingerprint.
+    NewKey {
+        key: String,
+        fingerprint: String,
+    },
+    /// Another key than the one remembered: the server was set up again, or somebody stands in between.
+    KeyChanged {
+        before: String,
+        key: String,
+        fingerprint: String,
+    },
+    /// The server didn't accept the password, or none of the keys.
+    Refused,
+    /// The key file is locked. With `wrong`, the words given don't open it.
+    KeyLocked {
+        wrong: bool,
+    },
+    KeyUnreadable(String),
+    NoAgent,
+    /// It wants a code or another step after the password.
+    SecondStep,
+    Unreachable(String),
+    NotFound,
+    NotAllowed,
+    Other(String),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Kind {
+    Folder,
+    /// Leads to another place, which may be a folder.
+    Link,
+    File,
+    Other,
+}
+
+/// One line in a folder of a server.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Entry {
+    pub name: String,
+    pub kind: Kind,
+    pub size: Option<u64>,
+    /// Seconds since 1970.
+    pub changed: Option<i64>,
+    /// Who may read, write and run it, as in `chmod`.
+    pub mode: Option<u32>,
+}
+
+/// Whether this can be the name of something inside of a folder, here and on the server.
+fn is_a_name(name: &str) -> bool {
+    !matches!(name, "" | "." | "..") && !name.contains(['/', '\0'])
+}
