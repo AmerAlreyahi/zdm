@@ -445,11 +445,14 @@ impl Dav {
 
     pub async fn make_new_folder(&self, path: &str) -> Result<(), Problem> {
         let answer = self.send_it(self.request("MKCOL", &format!("{}/", bare(path)))?).await?;
-        // What is there can't be made.
-        if answer.status() == StatusCode::METHOD_NOT_ALLOWED {
-            return Err(Problem::Exists);
+        if answer.status().is_success() {
+            return Ok(());
         }
-        good(answer).map(drop)
+        // Servers refuse one that is there in many ways, some with an error of their own.
+        match self.about(path).await {
+            Ok(Some(_)) => Err(Problem::Exists),
+            _ => Err(refusal(&answer)),
+        }
     }
 
     pub async fn make_folder(&self, path: &str) -> Result<(), Problem> {
