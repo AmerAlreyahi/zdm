@@ -245,29 +245,33 @@ const nameOf = (person, sub) => h("button.nm", { type: "button", onclick: () => 
 
 const STATES = { running: null, waiting: ["f2", "timer", "Waiting"], tonight: ["f2", "timer", "Tonight"], paused: ["f2", "pause", "Paused"], stuck: ["warn", "warn", "Stopped"], done: ["good", "check", "Ready"] };
 const downloads = () => {
-  const all = state.downloads;
+  // Torrents are Transmission's. They stand in the same list.
+  const all = [...state.downloads, ...state.torrents];
   const is = (...names) => all.filter((d) => names.includes(d.state));
   const running = is("running", "waiting", "tonight", "paused", "stuck");
   const tabs = [[null, "All", all], ["running", "Running", is("running")], ["waiting", "Waiting", is("waiting", "tonight", "paused", "stuck")], ["done", "Finished", is("done")]];
   const shown = (tabs.find(([name]) => name === (place.show ?? null)) ?? tabs[0])[2];
-  const add = button("Add a link", addLinks, { kind: "pri", icon: "plus", off: !state.folders.length });
+  const add = button("Add a link", addLinks, { kind: "pri", icon: "plus", off: !state.folders.length && !state.transmission });
   if (!all.length) {
-    return [head("Downloads", "Saved on this server."), h("section.p.empty", {}, icon("down", 28), h("h2.h2", {}, "No downloads yet"), h("p.f2", {}, state.folders.length ? "Files land on this server, so your own computer can be off." : "Share a folder first. Files go there."), state.folders.length ? add : button("Folders", () => show({ page: "folders" })))];
+    return [head("Downloads", "Saved on this server."), h("section.p.empty", {}, icon("down", 28), h("h2.h2", {}, "No downloads yet"), h("p.f2", {}, state.torrentsMissing ?? (state.folders.length || state.transmission ? "Files land on this server, so your own computer can be off." : "Share a folder first. Files go there.")), state.folders.length || state.transmission ? add : button("Folders", () => show({ page: "folders" })))];
   }
+  const pause = (d, on) => order(d.torrent ? { what: "pause-torrent", torrent: d.torrent, on } : { what: "pause", number: d.number, on });
   const row = (d) => {
     const part = d.size ? Math.min(100, Math.floor((d.done / d.size) * 100)) : 0;
     const bar = h("progress", { max: 100, value: part, "aria-label": `${part}% done` });
     const looks = STATES[d.state];
     const says = looks ? status(...looks) : h("span", {}, h("span.b", {}, size(d.speed)), h("span.f3.xs", {}, " a second"));
     const press = (name, words, act) => h("button.btn.ic.q.sm", { type: "button", "aria-label": `${words} ${d.name}`, title: words, onclick: act }, icon(name));
-    const going = d.state !== "done" && (d.state === "paused" || d.state === "stuck" ? press("play", "Go on with", () => order({ what: "pause", number: d.number, on: false })) : press("pause", "Pause", () => order({ what: "pause", number: d.number, on: true })));
-    const forget = () => (d.state === "done" ? order({ what: "forget", number: d.number }) : sure(`Stop ${d.name}?`, "What is here of it is deleted.", "Stop and delete", () => order({ what: "forget", number: d.number })));
+    const going = d.state !== "done" && (d.state === "paused" || d.state === "stuck" ? press("play", "Go on with", () => pause(d, false)) : press("pause", "Pause", () => pause(d, true)));
+    const forget = () => (d.torrent ? sure(`Take ${d.name} off the list?`, "Transmission stops with it. Its files stay.", "Take off", () => order({ what: "forget-torrent", torrent: d.torrent })) : d.state === "done" ? order({ what: "forget", number: d.number }) : sure(`Stop ${d.name}?`, "What is here of it is deleted.", "Stop and delete", () => order({ what: "forget", number: d.number })));
     return h("tr", {}, h("th", { scope: "row" }, h("span.nm", {}, icon("file", 18), h("span.words", {}, h("b", {}, d.name || d.link), h("small", {}, d.trouble ?? (d.size ? size(d.size) : "Size not known"))))), h("td", {}, h(".row", {}, bar, h("span.sm.f2.part", {}, `${part}%`))), h("td.f2.words", {}, d.goes), h("td", {}, says), h("td.r", {}, h("span.row.ends", {}, going, press("close", "Take off the list:", forget))));
   };
-  const paused = running.length > 0 && running.every((d) => d.state === "paused");
+  const ours = running.filter((d) => !d.torrent);
+  const paused = ours.length > 0 && ours.every((d) => d.state === "paused");
   return [
-    head("Downloads", state.speed ? `${size(state.speed)} a second, straight to the disk of this server.` : "Saved on this server.", running.length > 0 && button(paused ? "Go on with all" : "Pause all", () => order({ what: "pause-all", on: !paused }), { icon: paused ? "play" : "pause" }), add),
+    head("Downloads", state.speed ? `${size(state.speed)} a second, straight to the disk of this server.` : "Saved on this server.", ours.length > 0 && button(paused ? "Go on with all" : "Pause all", () => order({ what: "pause-all", on: !paused }), { icon: paused ? "play" : "pause" }), add),
     choice("Show", tabs.map(([name, words, list]) => [name, `${words}, ${list.length}`]), place.show ?? null, (name) => { place.show = name; draw(); }),
+    state.torrentsMissing && h("p.sm.warn", {}, state.torrentsMissing),
     table(["Name", "Progress", "Goes to", "Speed", ""], shown.map(row)),
   ];
 };
@@ -289,10 +293,10 @@ const addLinks = () => {
     Object.assign(place, { folder: Number(folder.value), inside: inside.value.trim() });
     box.close();
   };
-  const box = dialog("Add a link", "Several go too, one on each line.",
+  const box = dialog("Add a link", `Several go too, one on each line.${state.transmission ? " Magnet links go to Transmission, into its own folder." : ""}${state.folders.length ? "" : " For other links, share a folder first."}`,
     h("label.col.gap6", {}, h("span.sm.f2", {}, "Link"), links),
-    h(".half", {}, field("Goes to", [folder, icon("open")]), field("Folder in there", inside, "Optional. It has to be there already.")),
-    h(".col.gap6", {}, h("span.sm.f2", {}, "Start"), when, h("span.xs.f3", {}, "Tonight is from 2 to 7.")),
+    state.folders.length > 0 && h(".half", {}, field("Goes to", [folder, icon("open")]), field("Folder in there", inside, "Optional. It has to be there already.")),
+    state.folders.length > 0 && h(".col.gap6", {}, h("span.sm.f2", {}, "Start"), when, h("span.xs.f3", {}, "Tonight is from 2 to 7.")),
     h(".ft", {}, button("Cancel", () => box.close()), button("Download", add, { kind: "pri" })));
   links.focus();
 };
@@ -360,6 +364,18 @@ const jellyfinForm = () => {
   return h("div", {}, h(".half", {}, field("Address", address), field("Key", key, "In Jellyfin: Dashboard, API Keys.")), h(".ft", {}, button("Connect", connect, { kind: "pri" })));
 };
 
+const transmissionForm = () => {
+  const keep = (what, set) => h("input", { type: "text", autocomplete: "off", spellcheck: "false", value: place[what], oninput: (e) => { place[what] = e.target.value; }, ...set });
+  const address = keep("transmission", { placeholder: "http://192.168.1.5:9091" });
+  const login = keep("transmissionLogin");
+  const password = h("input", { type: "password", autocomplete: "off", spellcheck: "false" });
+  const connect = async (e) => {
+    e.currentTarget.disabled = true;
+    if (await order({ what: "transmission", address: address.value, login: login.value, password: password.value })) say("Transmission is connected.");
+  };
+  return h("div", {}, h(".half", {}, field("Address", address), field("Name", login, "Empty if it asks for none."), field("Password", password)), h(".ft", {}, button("Connect", connect, { kind: "pri" })));
+};
+
 const settings = () => {
   // What somebody is writing stays when the page is drawn again.
   const text = (what, set) => h("input", { type: "text", spellcheck: "false", value: place[what] ?? state[what], oninput: (e) => { place[what] = e.target.value; }, ...set });
@@ -378,6 +394,10 @@ const settings = () => {
       state.jellyfin
         ? line("check", state.jellyfin, "Told after each download", button("Take it away", () => order({ what: "jellyfin", address: "", key: "" }), { kind: "sm" }))
         : jellyfinForm()),
+    titled("Transmission", h("p.sm.f2", {}, "It loads torrents. ZDM Server hands it magnet links and shows how far it is."),
+      state.transmission
+        ? line(state.torrentsMissing ? "warn" : "check", state.transmission, state.torrentsMissing ?? "Gets magnet links", button("Take it away", () => order({ what: "transmission", address: "", login: "", password: "" }), { kind: "sm" }))
+        : transmissionForm()),
     titled("Connections", h("div", {},
       line("lock", "ZDM", `Port ${state.port}, encrypted. With the key of each computer.`, status("good", "check", "On")),
       line("key", "FileZilla and SFTP", `Port ${state.sftpPort}, encrypted. With name and password. No plain FTP.`, toggle("FileZilla and SFTP", state.passwords, (on) => order({ what: "passwords", on }))),

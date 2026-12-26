@@ -79,6 +79,12 @@ People at home reach the server under its address there. From outside, use Tails
 Give ZDM Server the folder where Jellyfin has its films. In Jellyfin make a key under **Dashboard**, **API Keys**, and write it with the address of
 Jellyfin in the settings of the page. From then on Jellyfin looks for new films after each download.
 
+## Transmission
+
+ZDM Server doesn't load torrents itself. Write the address of your Transmission, and its name and password, in the settings of the page. Then magnet
+links under **Add a link** go to it, and its torrents stand in the list of downloads. They go into Transmission's own folder; share that one too if
+people should get them. Transmission has to let the server in: `rpc-whitelist` in its settings.
+
 ## What is where
 
 - `/var/lib/zdm-server`: people, keys and the log. Only its own user can read it.

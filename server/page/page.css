@@ -1,6 +1,6 @@
 /* What the approved screens set in place, and what a page needs that is used and not only looked at. */
 body{margin:0}
-.app .side{padding-top:14px}@media(min-width:761px){.app.srv .side{position:sticky;top:0;height:100vh;overflow:auto}}
+.app .side{padding-top:14px}@media(min-width:761px){.app.srv .side{position:sticky;top:16px;height:calc(100vh - 32px);overflow:auto}}
 .brand{padding:6px 12px 14px}.brand img{width:26px;height:26px}
 .app.srv .body{min-height:100vh}
 .win .li{padding-inline:14px}

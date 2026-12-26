@@ -107,7 +107,7 @@ folders to share. Sync also copies mistakes and deletions, so it isn't a backup.
 | FileZilla | Port 7423, SFTP with name and password. Off until someone needs it. No plain FTP |
 | From outside | Tailscale. No port opened on the router |
 | Jellyfin | Its API can be asked to scan the library (`POST /Library/Refresh` with a key). To be tried on a real one |
-| Transmission | ZDM hands it magnet links and shows its progress. No torrent engine of our own before 1.0 |
+| Transmission | ZDM Server hands it magnet links and shows its progress, over its RPC. No torrent engine of our own before 1.0 |
 
 **People, not accounts.** The server's owner makes each person on the server: name, folders, read or write, end date.
 An invitation (works once) sets up the ZDM app by key; name and password serve FileZilla. Each person sees only their

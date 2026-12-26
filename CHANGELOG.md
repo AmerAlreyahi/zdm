@@ -32,5 +32,7 @@ Newest first. Versions follow [semver](https://semver.org).
 - An icon beside the clock: downloads go on when the window is closed. A second start shows the open window.
 - Installers: a setup for Windows, a disk image for both kinds of Mac, an AppImage and a .deb for Linux.
 - Signed updates: ZDM only installs what was signed with our key.
+- ZDM Server, for Linux: folders for several people, invitations, downloads while your computer is off, SFTP for FileZilla. It tells Jellyfin
+  about new files, and hands magnet links to Transmission.
 - The browser extension for Chrome, Edge and Firefox hands downloads over, with the sign-in for that one site. ZDM keeps it in memory only,
   and never sends it to another site.

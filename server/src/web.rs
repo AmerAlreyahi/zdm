@@ -17,8 +17,9 @@ use serde_json::{Value, json};
 use crate::downloads::Downloads;
 use crate::house::{House, Refused};
 use crate::jellyfin::Jellyfin;
-use crate::people::{Right, Wrong, hex, now, random};
+use crate::people::{Book, Right, Wrong, hex, now, random};
 use crate::share::No;
+use crate::transmission::{Transmission, is_magnet};
 
 /// Lines of the log on the page.
 const LINES: usize = 500;
@@ -166,7 +167,18 @@ fn everything(page: &Page) -> Value {
 }
 
 async fn all(State(page): State<Arc<Page>>) -> Result<Json<Value>, StatusCode> {
-    aside(move || Json(everything(&page))).await
+    let transmission = page.house.book().transmission.clone();
+    let torrents = match &transmission {
+        Some(transmission) => transmission.list().await,
+        None => Ok(Vec::new()),
+    };
+    let mut all = aside(move || everything(&page)).await?;
+    all["transmission"] = transmission.map(|t| t.address).into();
+    match torrents {
+        Ok(torrents) => all["torrents"] = json!(torrents),
+        Err(why) => (all["torrents"], all["torrentsMissing"]) = (json!([]), why.into()),
+    }
+    Ok(Json(all))
 }
 
 async fn log(State(page): State<Arc<Page>>) -> Result<Json<Value>, StatusCode> {
@@ -246,6 +258,19 @@ enum Order {
         address: String,
         key: String,
     },
+    /// An empty address takes it away.
+    Transmission {
+        address: String,
+        login: String,
+        password: String,
+    },
+    PauseTorrent {
+        torrent: String,
+        on: bool,
+    },
+    ForgetTorrent {
+        torrent: String,
+    },
 }
 
 #[derive(Default, Serialize)]
@@ -314,9 +339,49 @@ async fn jellyfin(page: &Page, address: &str, key: &str) -> Result<(), String> {
         new.is_there().await?;
         Some(new)
     };
+    keep(page, move |b| b.set_jellyfin(new)).await
+}
+
+async fn keep(
+    page: &Page,
+    change: impl FnOnce(&mut Book) -> Result<(), Wrong> + Send + 'static,
+) -> Result<(), String> {
     let house = page.house.clone();
-    let saved = tokio::task::spawn_blocking(move || house.change(|b| b.set_jellyfin(new))).await;
+    let saved = tokio::task::spawn_blocking(move || house.change(change)).await;
     saved.is_ok_and(|s| s.is_ok()).then_some(()).ok_or_else(|| words(Refused::Wrong(Wrong::NotSaved)).into())
+}
+
+/// Kept only if it is there and lets this server in.
+async fn transmission(page: &Page, address: &str, login: &str, password: &str) -> Result<(), String> {
+    let new = if address.trim().is_empty() {
+        None
+    } else {
+        let new = Transmission::new(address, login, password);
+        let new = new.ok_or("Write the address as http://… and the name and password as in Transmission.")?;
+        new.is_there().await?;
+        Some(new)
+    };
+    keep(page, move |b| b.set_transmission(new)).await
+}
+
+fn torrents(page: &Page) -> Result<Transmission, String> {
+    page.house.book().transmission.clone().ok_or_else(|| "First connect Transmission in the settings.".into())
+}
+
+/// Magnet links go to Transmission. They go first: when something is wrong and everything is sent again, it knows them.
+async fn links(page: &Page, all: &str, folder: u32, inside: &str, tonight: bool) -> Result<(), String> {
+    let (magnets, links): (Vec<&str>, Vec<&str>) =
+        all.lines().map(str::trim).filter(|l| !l.is_empty()).partition(|l| is_magnet(l));
+    if !magnets.is_empty() {
+        let transmission = torrents(page)?;
+        for magnet in &magnets {
+            transmission.add(magnet).await?;
+        }
+        if links.is_empty() {
+            return Ok(());
+        }
+    }
+    page.downloads.add(&links.join("\n"), folder, inside, tonight).await
 }
 
 /// What has to do with downloads. None if it is something else.
@@ -324,7 +389,20 @@ async fn download(page: &Page, order: &Order) -> Option<Result<(), String>> {
     let all = &page.downloads;
     Some(match order {
         Order::Jellyfin { address, key } => jellyfin(page, address, key).await,
-        Order::Download { links, folder, inside, tonight } => all.add(links, *folder, inside, *tonight).await,
+        Order::Download { links, folder, inside, tonight } => {
+            self::links(page, links, *folder, inside, *tonight).await
+        }
+        Order::Transmission { address, login, password } => {
+            transmission(page, address, login, password).await
+        }
+        Order::PauseTorrent { torrent, on } => match torrents(page) {
+            Ok(transmission) => transmission.pause(torrent, *on).await,
+            Err(why) => Err(why),
+        },
+        Order::ForgetTorrent { torrent } => match torrents(page) {
+            Ok(transmission) => transmission.forget(torrent).await,
+            Err(why) => Err(why),
+        },
         Order::Forget { number } => all.remove(*number),
         Order::Pause { number, on } => {
             all.pause(*number, *on);
@@ -353,7 +431,10 @@ fn follow(page: &Page, order: Order, host: &str) -> Result<Done, Refused> {
         | Order::Pause { .. }
         | Order::PauseAll { .. }
         | Order::Limits { .. }
-        | Order::Jellyfin { .. } => Ok(Done::default()),
+        | Order::Jellyfin { .. }
+        | Order::Transmission { .. }
+        | Order::PauseTorrent { .. }
+        | Order::ForgetTorrent { .. } => Ok(Done::default()),
         Order::AddPerson { name, login, rights } => {
             let id = house.change(|b| {
                 let id = b.add_person(&login, &name)?;
