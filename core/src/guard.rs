@@ -3,6 +3,7 @@
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
 
+use if_addrs::IfAddr;
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use url::{Host, Url};
 
@@ -76,14 +77,47 @@ fn place_v6(ip: Ipv6Addr) -> Place {
     }
 }
 
+fn prefix(addr: &IfAddr) -> u8 {
+    match addr {
+        IfAddr::V4(a) => a.prefixlen,
+        IfAddr::V6(a) => a.prefixlen,
+    }
+}
+
+/// What an address is for a computer that has `own` itself. With IPv6 a computer at home often has a public one, and so do
+/// those beside it.
+fn beside(ip: IpAddr, own: IpAddr, prefix: u8) -> Place {
+    let bits = |ip: IpAddr| match ip {
+        IpAddr::V4(ip) => (u128::from(u32::from(ip)) << 96, 32),
+        IpAddr::V6(ip) => (u128::from(ip), 128),
+    };
+    let ((a, size), (b, other)) = (bits(ip), bits(own));
+    if size != other {
+        Place::Public
+    } else if a == b {
+        Place::Never
+    } else if prefix > 0 && (a ^ b).leading_zeros() >= u32::from(prefix) {
+        Place::Near
+    } else {
+        Place::Public
+    }
+}
+
 impl Guard {
     pub(crate) fn place(self, ip: IpAddr) -> Place {
         if self == Self::Test && ip.is_loopback() {
             return Place::Near;
         }
-        match ip {
+        let ip = ip.to_canonical();
+        let place = match ip {
             IpAddr::V4(ip) => place_v4(ip),
             IpAddr::V6(ip) => place_v6(ip),
+        };
+        // Asked each time: a server may move to another network. Without an answer nothing is taken for public.
+        match if_addrs::get_if_addrs() {
+            Ok(own) => place
+                .max(own.iter().map(|one| beside(ip, one.ip(), prefix(&one.addr))).max().unwrap_or(place)),
+            Err(_) => place.max(Place::Near),
         }
     }
 }
@@ -201,6 +235,26 @@ mod tests {
             "fec0::1",
         ] {
             assert_eq!(place(ip), Place::Never, "{ip}");
+        }
+    }
+
+    #[test]
+    fn z38_the_computers_beside_a_server_are_at_home() {
+        let place = |ip: &str, own: &str, prefix| beside(ip.parse().unwrap(), own.parse().unwrap(), prefix);
+        assert_eq!(place("2a01:4f8:1:2::5", "2a01:4f8:1:2::5", 64), Place::Never);
+        assert_eq!(place("2a01:4f8:1:2::9", "2a01:4f8:1:2::5", 64), Place::Near);
+        assert_eq!(place("2a01:4f8:1:3::9", "2a01:4f8:1:2::5", 64), Place::Public);
+        assert_eq!(place("203.0.114.9", "203.0.114.5", 24), Place::Near);
+        assert_eq!(place("203.0.115.9", "203.0.114.5", 24), Place::Public);
+        assert_eq!(
+            place("203.0.115.9", "203.0.114.5", 0),
+            Place::Public,
+            "a way to everywhere is no network"
+        );
+        assert_eq!(place("203.0.114.9", "2a01::1", 1), Place::Public);
+        // The addresses this very computer has now.
+        for own in if_addrs::get_if_addrs().unwrap() {
+            assert_eq!(Guard::On.place(own.ip()), Place::Never, "{own:?}");
         }
     }
 
