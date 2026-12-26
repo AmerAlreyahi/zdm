@@ -38,6 +38,18 @@ pub async fn down_and_same(shelf: &Shelf, to: &Address, folder: &str, dir: &Path
     assert!(matches!(other, Err(Problem::Other(_))), "one that changed stays: {other:?}");
     let still = there(root.clone(), true, look).await.unwrap();
     assert!(still.nodes.contains_key(gone));
+    // The same when one is replaced: only the very file that was seen, and none unseen.
+    let file = dir.canonicalize().unwrap().join(gone);
+    let path = format!("{}/{gone}", root.trim_end_matches('/'));
+    let put = |seen: Option<Stamp>| {
+        let (shelf, to, file, path) = (shelf.clone(), to.clone(), file.clone(), path.clone());
+        async move { shelf.upload_seen(to, &file, &path, seen, &Arc::default()).await }
+    };
+    assert!(matches!(put(Some(Stamp { size: seen.size + 1, ..seen })).await, Err(Problem::Other(_))));
+    assert_eq!(put(None).await, Err(Problem::Exists));
+    put(Some(seen)).await.unwrap();
+    let now = there(root.clone(), true, look).await.unwrap();
+    let Some(Node::File(seen)) = now.nodes.get(gone).copied() else { panic!("{gone}") };
     let deleted = delete(seen).await;
     if to.kind == zdm_servers::Protocol::Ftps {
         assert!(deleted.is_err(), "never over FTP");

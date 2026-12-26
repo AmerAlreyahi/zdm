@@ -444,6 +444,14 @@ async fn z24_a_folder_becomes_like_another() {
         .set_modified(std::fs::metadata(aside.join("page")).unwrap().modified().unwrap())
         .unwrap();
     assert!(delete(page).await.is_err());
+    // Nothing is sent through it either.
+    for (name, seen) in [("page", Some(page)), ("fresh", None)] {
+        let (file, path) = (mine.join("new"), format!("{root}/old/{name}"));
+        let sent = shelf.clone().upload_seen(on.to.clone(), &file, &path, seen, &Arc::default()).await;
+        assert!(matches!(sent, Err(Problem::Other(_))), "{sent:?}");
+    }
+    assert_eq!(std::fs::read(on.dir.join("precious/page")).unwrap(), b"old");
+    assert_eq!(std::fs::read_dir(on.dir.join("precious")).unwrap().count(), 1);
     assert!(on.dir.join("precious/page").exists(), "deleted through a link");
     std::fs::remove_file(&old).unwrap();
     std::fs::rename(&aside, &old).unwrap();

@@ -30,6 +30,13 @@ pub enum Step {
         /// Something with this name is on the server already.
         there: bool,
     },
+    /// Takes the place of the very file that was seen, or of none.
+    Put {
+        file: PathBuf,
+        path: String,
+        size: u64,
+        seen: Option<Stamp>,
+    },
     /// Files of one folder on the server, each only if it is still the one that was seen.
     Delete {
         folder: String,
@@ -42,7 +49,7 @@ pub enum Step {
 impl Step {
     fn path(&self) -> &str {
         match self {
-            Self::Folder(path) | Self::File { path, .. } => path,
+            Self::Folder(path) | Self::File { path, .. } | Self::Put { path, .. } => path,
             Self::Delete { folder, .. } => folder,
             Self::Get(file) => &file.path,
         }
@@ -54,14 +61,14 @@ impl Step {
 
     pub fn size(&self) -> u64 {
         match self {
-            Self::File { size, .. } => *size,
+            Self::File { size, .. } | Self::Put { size, .. } => *size,
             Self::Get(file) => file.from.size,
             Self::Folder(_) | Self::Delete { .. } => 0,
         }
     }
 
     fn is_file(&self) -> bool {
-        matches!(self, Self::File { .. } | Self::Get(_))
+        matches!(self, Self::File { .. } | Self::Put { .. } | Self::Get(_))
     }
 
     pub fn is_there(&self) -> bool {
@@ -256,6 +263,7 @@ impl App {
             match step {
                 Step::Folder(path) => link.make_folder(path).await,
                 Step::File { file, path, there, .. } => link.upload(file, path, there, way).await,
+                Step::Put { file, path, seen, .. } => link.upload_seen(file, path, seen, way).await,
                 Step::Delete { folder, files } => link.delete_seen(folder, files, way).await,
                 Step::Get(file) => link.fetch(file, way).await,
             }

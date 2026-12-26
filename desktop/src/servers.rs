@@ -220,6 +220,20 @@ impl Link {
         }
     }
 
+    pub async fn upload_seen(
+        self,
+        file: PathBuf,
+        path: String,
+        seen: Option<Stamp>,
+        way: Arc<Progress>,
+    ) -> Result<(), Problem> {
+        match self {
+            Self::Real(shelf, to) => shelf.upload_seen(to, &file, &path, seen, &way).await,
+            #[cfg(test)]
+            Self::Sample(server) => server.does(&[if seen.is_some() { "replace" } else { "upload" }, &path]),
+        }
+    }
+
     pub async fn fetch(self, file: sync::Wanted, way: Arc<Progress>) -> Result<(), Problem> {
         match self {
             Self::Real(shelf, to) => shelf.fetch(to, file, way).await,

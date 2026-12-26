@@ -73,7 +73,7 @@ impl On {
         }
     }
 
-    async fn look(&self, folder: Option<String>) -> Result<(String, Vec<Entry>), Problem> {
+    pub(crate) async fn look(&self, folder: Option<String>) -> Result<(String, Vec<Entry>), Problem> {
         let folder = match (folder, self) {
             (Some(folder), _) => folder,
             (None, Self::Ssh(on)) => on.home().await?,

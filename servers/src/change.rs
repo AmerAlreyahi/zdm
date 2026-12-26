@@ -12,6 +12,7 @@ use tokio::io::{AsyncReadExt as _, AsyncSeekExt as _, AsyncWriteExt as _};
 
 use crate::sftp::in_time;
 use crate::shelf::On;
+use crate::sync::Stamp;
 use crate::{Address, Problem, Sftp, Shelf, is_a_name};
 
 const PIECE: usize = 256 * 1024;
@@ -316,7 +317,7 @@ impl Sftp {
         if self.real(folder).await? == folder {
             return Ok(());
         }
-        Err(Problem::Other("Somebody changed this folder while it was being deleted.".into()))
+        Err(Problem::Other("Somebody put a link in the place of this folder.".into()))
     }
 
     /// Deletes a file, or a folder with everything in it. A link goes, what it leads to stays.
@@ -378,6 +379,32 @@ async fn state(file: &tokio::fs::File) -> Result<(u64, Option<SystemTime>), Prob
 
 /// The steps of an upload, for each kind of server.
 impl On {
+    /// The file on the server is still the one ZDM saw. If it saw none, whoever sends one finds out by itself.
+    async fn is_as_seen(&self, path: &str, seen: Option<Stamp>) -> Result<(), Problem> {
+        let (folder, name) = path.rsplit_once('/').ok_or(Problem::NotFound)?;
+        let folder = if folder.is_empty() { "/" } else { folder };
+        let now = match self {
+            Self::Ssh(on) => {
+                on.is_real(folder).await?;
+                if seen.is_none() {
+                    return Ok(());
+                }
+                let about = in_time(async { Ok(on.files.symlink_metadata(path).await?) }).await?;
+                about
+                    .file_type()
+                    .is_file()
+                    .then(|| Stamp { size: about.size.unwrap_or(0), changed: about.mtime.map(i64::from) })
+            }
+            _ if seen.is_none() => return Ok(()),
+            _ => {
+                let (_, all) = self.look(Some(folder.into())).await?;
+                let file = all.into_iter().find(|e| e.name == name && e.kind == crate::Kind::File);
+                file.and_then(|e| Some(Stamp { size: e.size?, changed: e.changed }))
+            }
+        };
+        if now == seen { Ok(()) } else { Err(Problem::Other("It changed after ZDM looked.".into())) }
+    }
+
     async fn target(&self, path: &str, replace: bool) -> Result<Target, Problem> {
         match self {
             Self::Ssh(on) => on.target(path, replace).await,
@@ -462,6 +489,30 @@ impl Shelf {
         replace: bool,
         way: &Arc<Way>,
     ) -> Result<(), Problem> {
+        self.upload_over(to, file, path, replace, None, way).await
+    }
+
+    /// The same, but it only takes the place of the very file ZDM saw, or of none, and goes through no link on the server.
+    pub async fn upload_seen(
+        self,
+        to: Address,
+        file: &Path,
+        path: &str,
+        seen: Option<Stamp>,
+        way: &Arc<Way>,
+    ) -> Result<(), Problem> {
+        self.upload_over(to, file, path, seen.is_some(), Some(seen), way).await
+    }
+
+    async fn upload_over(
+        self,
+        to: Address,
+        file: &Path,
+        path: &str,
+        replace: bool,
+        there: Option<Option<Stamp>>,
+        way: &Arc<Way>,
+    ) -> Result<(), Problem> {
         if !path.rsplit('/').next().is_some_and(is_a_name) {
             return Err(Problem::Other("This name can’t be used.".into()));
         }
@@ -476,6 +527,9 @@ impl Shelf {
             return Err(Problem::Here("It was moved, or a link was put in its place.".into()));
         }
         let on = self.on(&to).await?;
+        if let Some(there) = there {
+            on.is_as_seen(path, there).await?;
+        }
         let target = on.target(path, replace).await?;
         let who = target.who.unwrap_or_else(|| like_here(&about));
         let part = on.part_name(&target.path);
@@ -511,6 +565,10 @@ impl Shelf {
             // S3 has asked by itself, before the file could be seen there.
             if !matches!(on, On::S3(_)) {
                 seen.is_the_same().await?;
+                if let Some(there) = there {
+                    // It may have taken long to get here.
+                    on.is_as_seen(path, there).await?;
+                }
             }
             on.settle(&part, &target.path, replace).await
         };

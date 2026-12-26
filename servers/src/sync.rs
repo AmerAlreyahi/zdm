@@ -102,7 +102,8 @@ pub struct Rules {
 fn has_name(name: &str, skip: bool) -> bool {
     // Files that are on their way right now.
     let part = name.starts_with('.') && name.ends_with(PART);
-    !part && !(skip && LEFT_OUT.contains(&name))
+    // Windows and macOS don't tell .GIT from .git.
+    !part && !(skip && LEFT_OUT.iter().any(|out| out.eq_ignore_ascii_case(name)))
 }
 
 fn too_many() -> Problem {
@@ -213,11 +214,18 @@ fn above(path: &str) -> impl Iterator<Item = &str> {
     .skip(1)
 }
 
+/// Other names some disks have for `.git`. What lies in there is run by programs, so nobody may put it there unseen.
+fn poses_as_git(name: &str) -> bool {
+    let ignored = |c: char| matches!(c, '\u{200c}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{206a}'..='\u{206f}' | '\u{feff}');
+    let short = name.get(..4).is_some_and(|n| n.eq_ignore_ascii_case("git~"));
+    short || (name.contains(ignored) && name.replace(ignored, "").eq_ignore_ascii_case(".git"))
+}
+
 /// Whether a file with this name can be on this computer. A server may call one `..\x` or `CON`.
 fn can_be_here(path: &str) -> bool {
     path.split('/').all(|name| {
         let bare = name.strip_prefix('.').unwrap_or(name);
-        is_a_name(name) && zdm_core::safe_name(bare) == bare
+        is_a_name(name) && zdm_core::safe_name(bare) == bare && !poses_as_git(name)
     })
 }
 
@@ -590,6 +598,10 @@ mod tests {
         for good in ["a/b.txt", ".htaccess", "a/.b/c", "ü ö"] {
             assert!(can_be_here(good), "{good}");
         }
+        for alias in ["GIT~1/hooks/x", ".g\u{200c}it/config"] {
+            assert!(!can_be_here(alias), "{alias:?}");
+        }
+        assert!(!has_name(".GIT", true) && !has_name("Node_Modules", true) && has_name(".GIT", false));
         for bad in
             ["..", "a/../b", "..\\x", "C:\\x", "CON", "a/nul.txt", "a//b", "", ".", "a/b:c", "x.", "a/.."]
         {

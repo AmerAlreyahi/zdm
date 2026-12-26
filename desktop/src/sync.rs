@@ -170,11 +170,11 @@ impl Found {
                     steps.push(Step::Folder(path));
                 }
             }
-            steps.push(Step::File {
+            steps.push(Step::Put {
                 file: step_in(&self.here, &change.path),
                 path: on_server(&change.path),
                 size: from.size,
-                there: change.to.is_some(),
+                seen: change.to,
             });
         }
         steps
@@ -547,7 +547,8 @@ mod tests {
             .into_iter()
             .map(|step| match step {
                 Step::Folder(path) => format!("folder {path}"),
-                Step::File { path, there, .. } => format!("send {path} {there}"),
+                Step::Put { path, seen, .. } => format!("send {path} {}", seen.is_some()),
+                Step::File { .. } => "file".into(),
                 Step::Delete { folder, files } => format!("delete {folder} {}", files[0].0),
                 Step::Get(_) => "get".into(),
             })
