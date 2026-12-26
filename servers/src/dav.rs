@@ -11,6 +11,7 @@ use percent_encoding::percent_decode_str;
 use quick_xml::events::Event;
 use reqwest::{Body, Client, Method, Response, StatusCode, Url, header};
 use tokio::io::{AsyncReadExt as _, AsyncSeekExt as _};
+use tokio::net::TcpStream;
 use zdm_core::remote::Bytes;
 
 use crate::change::{Target, Way, Who};
@@ -30,15 +31,17 @@ pub struct Dav {
     to: Address,
     password: String,
     /// Only for an address without https, where nothing proves who answers.
-    watch: Option<Watch>,
+    watch: Option<Arc<Watch>>,
 }
 
 /// Ends a connection in the open when it breaks or this computer is in another network: the same address may belong to
 /// somebody else there, who would be told the password with the next question.
 struct Watch {
-    /// The address this computer had in the network when a person pressed Connect.
+    /// The one address of the server that is used, and the one this computer had on the way there when a person pressed
+    /// Connect.
+    peer: SocketAddr,
     here: IpAddr,
-    /// When the server last said something, by the clock on the wall: others stand still while a computer sleeps.
+    /// When the server last said or took something, by the clock on the wall: others stand still while a computer sleeps.
     heard: Mutex<SystemTime>,
     over: AtomicBool,
 }
@@ -48,30 +51,31 @@ impl Watch {
         self.over.store(true, Ordering::Relaxed);
     }
 
-    fn hears(&self) {
-        *self.heard.lock().unwrap_or_else(PoisonError::into_inner) = SystemTime::now();
+    /// Something went through the connection. After too long a silence that comes too late.
+    fn hears(&self, now: SystemTime) {
+        let mut heard = self.heard.lock().unwrap_or_else(PoisonError::into_inner);
+        // A clock that was set back says nothing, and nothing counts as too long.
+        if now.duration_since(*heard).unwrap_or(QUIET) >= QUIET {
+            self.end();
+        }
+        *heard = now;
     }
 
     /// Whether this is still the network, and the time, in which a person pressed Connect.
     fn look(&self, here: Option<IpAddr>, now: SystemTime) {
         let heard = *self.heard.lock().unwrap_or_else(PoisonError::into_inner);
-        // A clock that was set back says nothing, and nothing counts as too long.
-        let quiet = now.duration_since(heard).unwrap_or(QUIET);
-        if here != Some(self.here) || quiet >= QUIET {
+        if here != Some(self.here) || now.duration_since(heard).unwrap_or(QUIET) >= QUIET {
             self.end();
         }
     }
-}
 
-/// The address this computer has on the way to a server. Nothing is sent.
-fn here(to: &Address) -> Option<IpAddr> {
-    let host = to.host.trim_start_matches('[').trim_end_matches(']');
-    let way = |own: &str| {
+    /// The address this computer has on the way to the server now. Nothing is sent.
+    fn here(&self) -> Option<IpAddr> {
+        let own = if self.peer.is_ipv4() { "0.0.0.0:0" } else { "[::]:0" };
         let socket = UdpSocket::bind(own).ok()?;
-        socket.connect((host, to.port)).ok()?;
+        socket.connect(self.peer).ok()?;
         Some(socket.local_addr().ok()?.ip())
-    };
-    way("0.0.0.0:0").or_else(|| way("[::]:0"))
+    }
 }
 
 /// This very computer needs no protection from a network.
@@ -200,13 +204,19 @@ impl Dav {
             return Err(Problem::Other("WebDAV takes only a password.".into()));
         };
         let in_the_open = to.kind == Protocol::OpenDav && !stays_here(to);
-        // Looked up once: a name may lead somewhere else in another network.
         let host = to.host.trim_start_matches('[').trim_end_matches(']').to_string();
-        let places: Vec<SocketAddr> = if in_the_open {
-            let found = tokio::net::lookup_host((host.as_str(), to.port)).await;
-            found.map_err(|e| Problem::Unreachable(e.to_string()))?.collect()
+        let watch = if in_the_open {
+            // Looked up once, and only the address that answers is used from then on: a name may lead somewhere else in
+            // another network.
+            let far = |e: std::io::Error| Problem::Unreachable(e.to_string());
+            let knock = TcpStream::connect((host.as_str(), to.port));
+            let knock = tokio::time::timeout(Duration::from_secs(20), knock).await;
+            let knock = knock.map_err(|_| Problem::Unreachable("No answer.".into()))?.map_err(far)?;
+            let (peer, here) = (knock.peer_addr().map_err(far)?, knock.local_addr().map_err(far)?.ip());
+            let heard = Mutex::new(SystemTime::now());
+            Some(Arc::new(Watch { peer, here, heard, over: AtomicBool::new(false) }))
         } else {
-            Vec::new()
+            None
         };
         let mut http = Client::builder()
             .redirect(reqwest::redirect::Policy::none())
@@ -214,18 +224,10 @@ impl Dav {
             .user_agent(concat!("ZDM/", env!("CARGO_PKG_VERSION")))
             .connect_timeout(Duration::from_secs(20))
             .read_timeout(Duration::from_secs(60));
-        if !places.is_empty() {
-            http = http.resolve_to_addrs(&host, &places);
+        if let Some(watch) = &watch {
+            http = http.resolve(&host, watch.peer);
         }
         let http = http.build()?;
-        let watch = if in_the_open {
-            let to = to.clone();
-            let here = tokio::task::spawn_blocking(move || here(&to)).await.ok().flatten();
-            let here = here.ok_or_else(|| Problem::Unreachable("There is no way to it.".into()))?;
-            Some(Watch { here, heard: Mutex::new(SystemTime::now()), over: AtomicBool::new(false) })
-        } else {
-            None
-        };
         let on = Self { http, to: to.clone(), password: password.0.clone(), watch };
         let home = on.home();
         match on.ask(&home, "0").await?.iter().any(|t| t.folder) {
@@ -242,14 +244,12 @@ impl Dav {
     /// Asked before each question that carries the password.
     async fn may_ask(&self) -> Result<(), Problem> {
         let Some(watch) = &self.watch else { return Ok(()) };
-        let to = self.to.clone();
-        let here = tokio::task::spawn_blocking(move || here(&to)).await.ok().flatten();
-        watch.look(here, SystemTime::now());
+        watch.look(watch.here(), SystemTime::now());
         if self.is_over() { Err(Problem::Unreachable("The network has changed.".into())) } else { Ok(()) }
     }
 
     fn hears(&self) {
-        self.watch.iter().for_each(Watch::hears);
+        self.watch.iter().for_each(|w| w.hears(SystemTime::now()));
     }
 
     /// An answer that broke off.
@@ -382,8 +382,8 @@ impl Dav {
         // ZDM itself has ended it, because somebody pressed Stop.
         let ours = Arc::new(AtomicBool::new(false));
         let pieces = stream::try_unfold(
-            (held, size, way.clone(), ours.clone()),
-            |(mut file, left, way, ours)| async move {
+            (held, size, way.clone(), ours.clone(), self.watch.clone()),
+            |(mut file, left, way, ours, watch)| async move {
                 if left == 0 {
                     return Ok(None);
                 }
@@ -400,7 +400,9 @@ impl Dav {
                 }
                 piece.truncate(n);
                 way.sent.fetch_add(n as u64, Ordering::Relaxed);
-                Ok(Some((Bytes::from(piece), (file, left - n as u64, way, ours))))
+                // It takes them, so it is there. A long upload is no silence.
+                watch.iter().for_each(|w: &Arc<Watch>| w.hears(SystemTime::now()));
+                Ok(Some((Bytes::from(piece), (file, left - n as u64, way, ours, watch))))
             },
         );
         self.may_ask().await?;
@@ -490,16 +492,33 @@ mod tests {
     fn z27_a_connection_in_the_open_ends_elsewhere_and_after_a_while() {
         let home: IpAddr = "192.168.1.7".parse().unwrap();
         let begun = SystemTime::now();
+        let watch = || Watch {
+            peer: "192.168.1.5:80".parse().unwrap(),
+            here: home,
+            heard: Mutex::new(begun),
+            over: AtomicBool::new(false),
+        };
+        let is_over = |watch: &Watch| watch.over.load(Ordering::Relaxed);
         let over = |here: Option<&str>, later: Duration| {
-            let watch = Watch { here: home, heard: Mutex::new(begun), over: AtomicBool::new(false) };
+            let watch = watch();
             watch.look(here.map(|h| h.parse().unwrap()), begun + later);
-            watch.over.load(Ordering::Relaxed)
+            is_over(&watch)
         };
         let soon = Duration::from_secs(5);
         assert!(!over(Some("192.168.1.7"), soon));
         assert!(over(Some("10.0.0.7"), soon), "another network");
         assert!(over(None, soon), "nobody knows which");
         assert!(over(Some("192.168.1.7"), QUIET), "it has slept");
+        // A word that comes after the sleep doesn't make it good again.
+        let late = watch();
+        late.hears(begun + QUIET);
+        late.look(Some(home), begun + QUIET);
+        assert!(is_over(&late));
+        // Hours of work are no silence.
+        let long = watch();
+        (1..200).for_each(|minutes| long.hears(begun + Duration::from_secs(60 * minutes)));
+        long.look(Some(home), begun + Duration::from_secs(60 * 200));
+        assert!(!is_over(&long));
     }
 
     #[test]
