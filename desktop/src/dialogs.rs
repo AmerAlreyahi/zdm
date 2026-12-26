@@ -208,8 +208,8 @@ impl Dialog {
         Self::Server(Box::new(server_dialogs::Draft::of(all, id)))
     }
 
-    pub fn sign_in(id: u32, wrong: bool) -> Self {
-        Self::SignIn { id, wrong, words: Hidden(String::new()), remember: true }
+    pub fn sign_in(id: u32, wrong: bool, remember: bool) -> Self {
+        Self::SignIn { id, wrong, words: Hidden(String::new()), remember }
     }
 
     /// It is about a server.

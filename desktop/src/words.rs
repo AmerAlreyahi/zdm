@@ -577,6 +577,7 @@ pub const NOT_ACCEPTED: &str = "That one wasn’t accepted.";
 pub const NEEDS_PASSWORD: &str = "Needs a password";
 pub const NOT_KEPT: &str =
     "This computer has no password store that ZDM can use. You will be asked again next time.";
+pub const NOT_FORGOTTEN: &str = "The password store didn’t answer. A password may still be in it.";
 pub const SERVERS_LOST: &str =
     "The list of servers can’t be read. The old file was put aside, and the list begins empty.";
 pub const TRUST: &str = "Is this the right server?";

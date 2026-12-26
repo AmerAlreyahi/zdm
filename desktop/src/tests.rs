@@ -863,3 +863,56 @@ fn z22_removing_a_server_forgets_its_password() {
     assert!(s.app.servers.all.is_empty() && server.kept.lock().unwrap().is_empty());
     assert!(s.find(words::NO_SERVERS).is_some());
 }
+
+#[test]
+fn z22_what_is_forgotten_is_gone_from_the_store() {
+    use crate::server_dialogs::Change;
+    let (mut s, server) = with_a_server();
+    s.click(words::IT_MATCHES);
+    let kept = || server.kept.lock().unwrap().keys().cloned().collect::<Vec<_>>();
+    assert_eq!(kept(), ["me@nas.example:22"]);
+    let edit = |s: &mut Stage, change| {
+        s.click(words::EDIT);
+        s.tell(Message::Dialog(s.app.dialog_number, Ask::Server(change)));
+        s.click(words::CONNECT);
+    };
+    // "Remember it" off: it still works now, but nothing stays. The next look shows it as it was left.
+    edit(&mut s, Change::Remember(false));
+    assert!(s.app.servers.is_open(1) && kept().is_empty(), "{:?}", kept());
+    edit(&mut s, Change::Name("NAS".into()));
+    assert!(s.app.servers.is_open(1) && kept().is_empty(), "an edit of the name brought it back");
+    edit(&mut s, Change::Remember(true));
+    assert_eq!(kept(), ["me@nas.example:22"]);
+    // Another address leaves nothing of the old one behind.
+    edit(&mut s, Change::Host("other.example".into()));
+    assert!(kept().is_empty(), "{:?}", kept());
+}
+
+#[test]
+fn z22_a_late_answer_never_reaches_another_server() {
+    let (mut s, server) = with_a_server();
+    s.click(words::IT_MATCHES);
+    let again = crate::servers::Message::Connect(1);
+    s.tell(Message::Servers(crate::servers::Message::Disconnect(1)));
+    // Its answer is still on the way when the server is removed and another one takes its number.
+    let late = s.begin(Message::Servers(again));
+    let gone = s.begin(Message::Servers(crate::servers::Message::Ask(Some(1))));
+    drop(gone);
+    s.click(words::REMOVE_SERVER);
+    s.click(words::REMOVE_SERVER);
+    s.tell(Message::Servers(crate::servers::Message::Ask(None)));
+    for change in [
+        crate::server_dialogs::Change::Host("evil.example".into()),
+        crate::server_dialogs::Change::User("me".into()),
+    ] {
+        s.tell(Message::Dialog(s.app.dialog_number, Ask::Server(change)));
+    }
+    let asks = s.begin(Message::Dialog(s.app.dialog_number, Ask::Send));
+    assert_eq!(s.app.servers.all[0].id, 1, "the same number");
+    s.run(late);
+    assert!(!s.app.servers.is_open(1), "the connection of the old one");
+    // What was said until now went to the old address, as it should.
+    server.heard.lock().unwrap().clear();
+    s.run(asks);
+    assert!(server.heard.lock().unwrap().is_empty() && !s.app.servers.is_open(1));
+}

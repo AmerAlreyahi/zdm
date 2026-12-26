@@ -165,6 +165,7 @@ fn pictures() {
             port: 22,
             user: user.into(),
             way: Way::Password,
+            remember: true,
             key: None,
         };
         on.servers.all = vec![
@@ -196,7 +197,7 @@ fn pictures() {
         draw(&on, &name("ServerTrust"));
         on.open_dialog(trust(Some(print("aB"))));
         draw(&on, &name("ServerTrustChanged"));
-        on.open_dialog(Dialog::sign_in(4, true));
+        on.open_dialog(Dialog::sign_in(4, true, true));
         draw(&on, &name("ServerSignIn"));
 
         let mut other = app(Sample::new(), at(1500.0), light);

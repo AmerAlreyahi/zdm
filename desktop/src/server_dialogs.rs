@@ -64,7 +64,7 @@ impl Draft {
             with,
             file,
             password: String::new(),
-            remember: true,
+            remember: old.is_none_or(|s| s.remember),
         }
     }
 
@@ -79,7 +79,8 @@ impl Draft {
             With::Agent => Way::Agent,
         };
         let name = Some(self.name.trim()).filter(|n| !n.is_empty()).unwrap_or(&host).to_string();
-        (!user.is_empty()).then(|| Saved { id: self.id, name, host, port, user: user.into(), way, key: None })
+        let (id, user, remember) = (self.id, user.to_string(), self.remember);
+        (!user.is_empty()).then_some(Saved { id, name, host, port, user, way, remember, key: None })
     }
 
     fn typed(&self) -> Option<Hidden> {
@@ -127,8 +128,8 @@ impl App {
             },
             (Some(Dialog::Server(draft)), Message::Send) => {
                 if let Some(server) = draft.ready() {
-                    let (typed, remember) = (draft.typed(), draft.remember);
-                    return self.save_server(server, typed, remember);
+                    let typed = draft.typed();
+                    return self.save_server(server, typed);
                 }
             }
             (Some(Dialog::SignIn { words, .. }), Message::Server(Change::Password(typed))) => *words = typed,

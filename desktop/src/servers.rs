@@ -38,6 +38,8 @@ pub struct Saved {
     pub port: u16,
     pub user: String,
     pub way: Way,
+    /// Its secret may stay in the store of the system.
+    pub remember: bool,
     /// The key of the server, once a person has said that it is the right one.
     pub key: Option<String>,
 }
@@ -151,7 +153,7 @@ pub enum Status {
 #[derive(Default)]
 pub struct Live {
     pub status: Status,
-    /// Counts what was asked, so that a late answer to something older is dropped.
+    /// The last thing that was asked. A late answer to something older is dropped.
     pub turn: u64,
     pub folder: String,
     pub entries: Vec<Entry>,
@@ -168,7 +170,10 @@ pub struct Servers {
     pub reach: Reach,
     /// None keeps nothing, for tests.
     file: Option<PathBuf>,
-    /// Secrets of this run, by their name in the store, and whether they are to be kept there.
+    /// Counts what was asked of all servers. It never goes back, so that an answer for one that was removed can't reach a
+    /// new one with the same number.
+    turns: u64,
+    /// Secrets of this run, by their name in the store, and whether they still have to be put there.
     typed: HashMap<String, (Hidden, bool)>,
 }
 
@@ -180,6 +185,7 @@ pub enum Message {
     Found(u32, u64, Option<Hidden>),
     Answered(u32, u64, Result<Link, Problem>),
     Kept(bool),
+    Forgotten(bool),
     Disconnect(u32),
     /// None is where a person starts.
     Look(u32, Option<String>),
@@ -219,7 +225,10 @@ impl Servers {
             let _ = std::fs::rename(file, file.with_extension("broken.json"));
         }
         let all = read.and_then(Result::ok).unwrap_or_default();
-        (Self { all, live: HashMap::new(), reach: Reach::Real, file, typed: HashMap::new() }, broken)
+        (
+            Self { all, live: HashMap::new(), reach: Reach::Real, file, turns: 0, typed: HashMap::new() },
+            broken,
+        )
     }
 
     pub fn get(&self, id: u32) -> Option<&Saved> {
@@ -231,8 +240,9 @@ impl Servers {
     }
 
     fn next(&mut self, id: u32) -> &mut Live {
+        self.turns += 1;
         let live = self.live.entry(id).or_default();
-        live.turn += 1;
+        live.turn = self.turns;
         live
     }
 
@@ -260,8 +270,10 @@ impl App {
     }
 
     /// Saves what was written in the dialog, and connects.
-    pub fn save_server(&mut self, mut new: Saved, typed: Option<Hidden>, remember: bool) -> Task<AppMessage> {
+    pub fn save_server(&mut self, mut new: Saved, typed: Option<Hidden>) -> Task<AppMessage> {
         let id = new.id;
+        let before = self.servers.get(id).and_then(Saved::secret);
+        let remember = new.remember;
         if let Some(old) = self.servers.all.iter_mut().find(|s| s.id == id) {
             // The key belongs to the address.
             new.key = old.key.take().filter(|_| (&old.host, old.port) == (&new.host, new.port));
@@ -274,16 +286,40 @@ impl App {
         self.servers.close(id, Status::Closed);
         self.close_dialog();
         self.page = Page::Server(id);
-        self.sign_in_with(id, typed, remember)
+        let forget = before.map_or_else(Task::none, |name| self.forget_unused(name));
+        Task::batch([forget, self.sign_in_with(id, typed, remember)])
     }
 
     /// With what was just written, or with what is known.
     pub fn sign_in_with(&mut self, id: u32, typed: Option<Hidden>, remember: bool) -> Task<AppMessage> {
-        let name = self.servers.get(id).and_then(Saved::secret);
-        if let (Some(name), Some(words)) = (name, typed) {
-            self.servers.typed.insert(name, (words, remember));
+        let Some(server) = self.servers.all.iter_mut().find(|s| s.id == id) else { return Task::none() };
+        let changed = std::mem::replace(&mut server.remember, remember) != remember;
+        let name = server.secret();
+        if changed {
+            self.keep_servers();
         }
-        self.connect_server(id)
+        let mut forget = Task::none();
+        if let Some(name) = name {
+            if let Some(words) = typed {
+                self.servers.typed.insert(name.clone(), (words, true));
+            } else if let Some(known) = self.servers.typed.get_mut(&name) {
+                known.1 = true;
+            }
+            forget = self.forget_unused(name);
+        }
+        Task::batch([forget, self.connect_server(id)])
+    }
+
+    /// Takes a secret out of the store when no server may keep it there any more, and out of the memory when none has
+    /// it. Two entries for one address, or two that use one key, share theirs.
+    fn forget_unused(&mut self, name: String) -> Task<AppMessage> {
+        let mut users = self.servers.all.iter().filter(|s| s.secret().as_ref() == Some(&name)).peekable();
+        if users.peek().is_none() {
+            self.servers.typed.remove(&name);
+        } else if users.any(|s| s.remember) {
+            return Task::none();
+        }
+        Task::perform(self.servers.reach.clone().forget(name), |gone| say(Message::Forgotten(gone)))
     }
 
     /// The person says that this is the key of the server.
@@ -303,11 +339,7 @@ impl App {
         self.keep_servers();
         self.close_dialog();
         self.page = Page::Servers;
-        // Two entries for one address, or two that use one key, share the secret.
-        let name = gone.secret().filter(|n| self.servers.all.iter().all(|s| s.secret().as_ref() != Some(n)));
-        let Some(name) = name else { return Task::none() };
-        self.servers.typed.remove(&name);
-        Task::future(self.servers.reach.clone().forget(name)).discard()
+        gone.secret().map_or_else(Task::none, |name| self.forget_unused(name))
     }
 
     fn connect_server(&mut self, id: u32) -> Task<AppMessage> {
@@ -345,7 +377,8 @@ impl App {
     fn ask_sign_in(&mut self, id: u32, wrong: bool) {
         let says = if wrong { words::NOT_ACCEPTED } else { words::NEEDS_PASSWORD };
         self.servers.close(id, Status::Failed(says.into()));
-        self.ask_unless_busy(Dialog::sign_in(id, wrong));
+        let remember = self.servers.get(id).is_none_or(|s| s.remember);
+        self.ask_unless_busy(Dialog::sign_in(id, wrong, remember));
     }
 
     /// What somebody is writing in another dialog stays there. The server says what it needs.
@@ -365,8 +398,10 @@ impl App {
                 let look = self.look_in(id, None);
                 // Only one that works is kept.
                 let typed = server.secret().and_then(|n| self.servers.typed.get_mut(&n).map(|t| (n, t)));
-                let Some((name, (words, remember @ true))) = typed else { return look };
-                *remember = false;
+                let Some((name, (words, fresh @ true))) = typed.filter(|_| server.remember) else {
+                    return look;
+                };
+                *fresh = false;
                 let keep = self.servers.reach.clone().keep(name, words.clone());
                 return Task::batch([look, Task::perform(keep, |kept| say(Message::Kept(kept)))]);
             }
@@ -448,6 +483,11 @@ impl App {
                     self.notice = Some(words::NOT_KEPT.into());
                 }
             }
+            Message::Forgotten(gone) => {
+                if !gone {
+                    self.notice = Some(words::NOT_FORGOTTEN.into());
+                }
+            }
             Message::Disconnect(id) => self.servers.close(id, Status::Closed),
             Message::Look(id, folder) => return self.look_in(id, folder),
             Message::Looked(id, turn, answer) => {
@@ -521,6 +561,7 @@ mod tests {
             port: 22,
             user: "me".into(),
             way: Way::Key { file: "~/.ssh/id".into() },
+            remember: true,
             key: None,
         };
         prefs::write(&file, &vec![one.clone()]).unwrap();
