@@ -73,6 +73,11 @@ People at home reach the server under its address there. From outside, use Tails
 | 7423 | FileZilla, with name and password. Off until you switch it on |
 | 7420 | The page. Only on the server itself |
 
+## Jellyfin
+
+Give ZDM Server the folder where Jellyfin has its films. In Jellyfin make a key under **Dashboard**, **API Keys**, and write it with the address of
+Jellyfin in the settings of the page. From then on Jellyfin looks for new films after each download.
+
 ## What is where
 
 - `/var/lib/zdm-server`: people, keys and the log. Only its own user can read it.

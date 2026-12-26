@@ -8,6 +8,8 @@ use argon2::password_hash::{PasswordHash, PasswordHasher as _, PasswordVerifier 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
+use crate::jellyfin::Jellyfin;
+
 const WEEK: u64 = 7 * 24 * 60 * 60;
 /// Longer words only cost time.
 const LONGEST_PASSWORD: usize = 256;
@@ -125,6 +127,8 @@ pub struct Book {
     pub name: String,
     #[serde(default)]
     pub address: String,
+    #[serde(default)]
+    pub jellyfin: Option<Jellyfin>,
 }
 
 fn is_a_login(login: &str) -> bool {
@@ -311,6 +315,11 @@ impl Book {
         let password = words.chunks(4).map(|c| c.iter().collect::<String>()).collect::<Vec<_>>().join("-");
         self.set_password(person, Some(&password))?;
         Ok(password)
+    }
+
+    pub fn set_jellyfin(&mut self, to: Option<Jellyfin>) -> Result<(), Wrong> {
+        self.jellyfin = to;
+        Ok(())
     }
 
     pub fn let_passwords(&mut self, on: bool) -> Result<(), Wrong> {
