@@ -1136,3 +1136,33 @@ fn z25_the_terminal_of_a_server() {
     s.click(words::DISCONNECT);
     assert!(s.app.servers.consoles.is_empty());
 }
+
+#[test]
+fn z25_the_status_is_read_only_while_somebody_looks() {
+    use crate::health::Message as Health;
+    let (mut s, server) = with_a_server();
+    s.click(words::IT_MATCHES);
+    let asked = || *server.asked.lock().unwrap();
+    // The round goes on by itself; this test looks away in the middle of it.
+    let round = s.begin(Message::Console(crate::console::Message::Show(1, crate::servers::Part::Status)));
+    drop(round);
+    let reading = server.health();
+    s.app.page = Page::List(None);
+    s.tell(Message::Health(Health::Read(1, 1, Ok(reading))));
+    assert_eq!(asked(), 1, "only by the test itself");
+    s.app.page = Page::Server(1);
+    assert!(s.find(words::DISKS).is_some() && s.find("postgres").is_some());
+    // An answer of a round that is over changes nothing.
+    s.tell(Message::Health(Health::Read(1, 1, Ok(None))));
+    assert!(s.find(words::DISKS).is_some());
+    // Numbers no honest server has are still only numbers on the page.
+    let huge = zdm_servers::health::Disk { place: "/".into(), used: u64::MAX, size: 1 };
+    let mut odd = server.health().unwrap();
+    (odd.up, odd.memory, odd.memory_used, odd.disks) = (1e12, 1, u64::MAX, vec![huge]);
+    s.app.servers.health.get_mut(&1).unwrap().note(odd);
+    assert!(s.find(words::DISKS).is_some());
+    s.click(words::DOCKER);
+    assert!(s.find(&words::containers(4, 3)).is_some() && s.find("worker").is_some());
+    s.click(words::DISCONNECT);
+    assert!(s.app.servers.health.is_empty());
+}

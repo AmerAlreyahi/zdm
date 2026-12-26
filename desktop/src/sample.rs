@@ -327,6 +327,8 @@ pub struct Server {
     pub kept: Mutex<std::collections::HashMap<String, zdm_protocol::door::Hidden>>,
     /// Passwords it was told.
     pub heard: Mutex<Vec<String>>,
+    /// How often it was asked how it is doing.
+    pub asked: Mutex<u64>,
     /// What was typed in its terminal.
     pub typed: Mutex<Vec<u8>>,
     /// Orders, such as `delete /a`.
@@ -364,6 +366,64 @@ impl Server {
             SignIn::Key { .. } => Ok(()),
             SignIn::Agent => Err(Problem::NoAgent),
         }
+    }
+
+    pub fn health(&self) -> Option<zdm_servers::health::Reading> {
+        use zdm_servers::health::{Disk, Reading, Running};
+        let round = {
+            let mut asked = self.asked.lock().unwrap();
+            *asked += 1;
+            *asked
+        };
+        const GB: u64 = 1_000_000_000;
+        let disk = |place: &str, used, size| Disk { place: place.into(), used, size };
+        let task = |name: &str, user: &str, processor, memory| Running {
+            name: name.into(),
+            user: user.into(),
+            processor,
+            memory,
+        };
+        Some(Reading {
+            up: 1_587_600.0 + 3.0 * round as f64,
+            busy: 216 * round,
+            ticks: 1_200 * round,
+            cores: 4,
+            load: 0.7,
+            memory: 8 * GB,
+            memory_used: 5_100 * MB,
+            received: 7_200_000 * round,
+            sent: 14_100_000 * round,
+            system: "Ubuntu 24.04 LTS".into(),
+            kernel: "6.8.0".into(),
+            disks: vec![
+                disk("/", 31 * GB, 80 * GB),
+                disk("/var", 142 * GB, 200 * GB),
+                disk("/backup", 1_900 * GB, 2_000 * GB),
+            ],
+            tasks: vec![
+                task("postgres", "postgres", 6.1, 1_200 * MB),
+                task("node", "user", 4.8, 640 * MB),
+                task("nginx", "www-data", 2.2, 14 * MB),
+                task("redis-server", "redis", 0.9, 88 * MB),
+            ],
+        })
+    }
+
+    pub fn containers(&self) -> Vec<zdm_servers::health::Container> {
+        let one =
+            |name: &str, image: &str, running, since: &str, ports: &str| zdm_servers::health::Container {
+                name: name.into(),
+                image: image.into(),
+                running,
+                since: since.into(),
+                ports: ports.into(),
+            };
+        vec![
+            one("cache", "redis:8", true, "Up 18 days", "6379/tcp"),
+            one("db", "postgres:18", true, "Up 18 days", "5432/tcp"),
+            one("web", "studio/site:1.5", true, "Up 6 days", "0.0.0.0:80->80/tcp"),
+            one("worker", "studio/worker:1.5", false, "Exited (137) 2 hours ago", ""),
+        ]
     }
 
     pub fn does(&self, order: &[&str]) -> Result<(), zdm_servers::Problem> {

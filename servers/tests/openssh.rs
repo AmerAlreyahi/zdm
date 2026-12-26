@@ -351,3 +351,20 @@ async fn z25_a_terminal() {
     drop(shell);
     until(&mut writes, "never said").await;
 }
+
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+async fn z25_how_a_server_is_doing() {
+    let Some(on) = start("health").await else { return };
+    let (shelf, key, with) = (Shelf::default(), on.host("host_ed25519"), on.key("mine", None));
+    let open = Sftp::connect(&on.to, Some(&key), &with).await.unwrap();
+    shelf.put(on.to.clone(), key, with, std::sync::Arc::new(open));
+    let one = shelf.clone().health(on.to.clone()).await.unwrap().expect("this is Linux");
+    let two = shelf.clone().health(on.to.clone()).await.unwrap().unwrap();
+    assert!(one.cores > 0 && one.memory_used > 0 && one.memory_used < one.memory, "{one:?}");
+    assert!(two.up >= one.up && two.ticks >= one.ticks && !one.kernel.is_empty());
+    assert!(!one.disks.is_empty() && !one.tasks.is_empty(), "{one:?}");
+    // There may be no Docker, or one for others; it must only not hang or crash.
+    let docker = shelf.containers(on.to.clone()).await;
+    assert!(!matches!(docker, Err(Problem::Unreachable(_))), "{docker:?}");
+}

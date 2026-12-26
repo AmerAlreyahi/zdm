@@ -620,6 +620,45 @@ pub const TERMINAL_KEYS: &str = "Copy with Cmd+C, paste with Cmd+V. Shift+Page U
 #[cfg(not(target_os = "macos"))]
 pub const TERMINAL_KEYS: &str =
     "Copy with Ctrl+Shift+C, paste with Ctrl+Shift+V. Shift+Page Up shows what is past.";
+pub const STATUS: &str = "Status";
+pub const DOCKER: &str = "Docker";
+pub const READING: &str = "Reading…";
+pub const NO_STATUS: &str = "No status here";
+pub const NO_STATUS_SUB: &str = "ZDM can read it only on Linux servers.";
+pub const PROCESSOR: &str = "Processor";
+pub const PROCESSOR_AVERAGE: &str = "CPU, average";
+pub const MEMORY: &str = "Memory";
+pub const NETWORK: &str = "Network";
+pub const RUNNING_FOR: &str = "Running for";
+pub const DISKS: &str = "Disks";
+pub const TASKS: &str = "Busiest tasks";
+pub const TASK: &str = "Task";
+pub const USER: &str = "User";
+pub const DOCKER_CLOSED: &str = "Docker doesn’t answer";
+pub const DOCKER_NOT_ALLOWED: &str = "Your user may not use Docker on this server.";
+pub const NO_DOCKER: &str = "No Docker here";
+pub const NO_DOCKER_SUB: &str = "This server doesn’t have it, or it isn’t where programs usually are.";
+pub const NO_CONTAINERS: &str = "No containers";
+pub const IMAGE: &str = "Image";
+pub const SINCE: &str = "Since";
+pub const PORTS: &str = "Ports";
+pub const CONTAINER_RUNS: &str = "Running";
+pub const CONTAINER_STOPPED: &str = "Stopped";
+
+pub fn cores(count: usize, load: f32) -> String {
+    let cores = if count == 1 { "core" } else { "cores" };
+    format!("{count} {cores}, load {load:.1}")
+}
+
+pub fn sent_speed(speed: &str) -> String {
+    format!("Coming in. {speed} going out")
+}
+
+pub fn containers(all: usize, running: usize) -> String {
+    let containers = if all == 1 { "container" } else { "containers" };
+    format!("{all} {containers}, {running} running")
+}
+
 pub const UPLOAD: &str = "Upload";
 pub const CHOOSE_UPLOAD: &str = "Choose files to upload";
 pub const NEW_FOLDER: &str = "New folder";

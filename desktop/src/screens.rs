@@ -15,10 +15,10 @@ use crate::engine::Engine;
 use crate::kinds::Category;
 use crate::prefs::{Dock, Mode};
 use crate::sample::{self, Sample};
-use crate::servers::{self, Link, Live, Saved, Status, Way};
+use crate::servers::{self, Link, Live, Part, Saved, Status, Way};
 use crate::updates::State;
 use crate::uploads::{Plan, Sending, Step};
-use crate::{console, look, many};
+use crate::{console, health, look, many};
 
 pub fn app(sample: Sample, size: Size, light: bool) -> App {
     let mut app = App::new(Ok(Engine::Sample(Arc::new(sample))), None);
@@ -210,7 +210,7 @@ fn pictures() {
         draw(&on, &name("ServerReplace"));
         tell(&mut on, Message::CloseDialog);
         on.servers.sending.clear();
-        tell(&mut on, Message::Console(console::Message::Show(1, true)));
+        tell(&mut on, Message::Console(console::Message::Show(1, Part::Terminal)));
         let shell = "\x1b[1;32muser@studio\x1b[0m:\x1b[1;34m~\x1b[0m$ cd /var/www/studio-site && ls\r\n\
             \x1b[1;34massets\x1b[0m  config.toml  \x1b[1;34mcontent\x1b[0m  index.html  \x1b[1;34mlogs\x1b[0m\r\n\
             \x1b[1;32muser@studio\x1b[0m:\x1b[1;34m/var/www/studio-site\x1b[0m$ systemctl status nginx\r\n\
@@ -222,7 +222,19 @@ fn pictures() {
         console.term.resize(130, 28);
         console.term.feed(shell.as_bytes());
         draw(&on, &name("ServerTerminal"));
-        tell(&mut on, Message::Console(console::Message::Show(1, false)));
+        let sample = sample::Server::default();
+        let mut health = health::Health::default();
+        (0..30).for_each(|_| health.note(sample.health().unwrap()));
+        for (i, value) in health.processor.iter_mut().enumerate() {
+            *value += sample::ALL_SPEED[i] / 400.0;
+        }
+        health.docker = Some(Ok(Some(sample.containers())));
+        on.servers.health.insert(1, health);
+        tell(&mut on, Message::Console(console::Message::Show(1, Part::Status)));
+        draw(&on, &name("ServerStatus"));
+        tell(&mut on, Message::Console(console::Message::Show(1, Part::Docker)));
+        draw(&on, &name("ServerDocker"));
+        tell(&mut on, Message::Console(console::Message::Show(1, Part::Files)));
         tell(&mut on, Message::Go(Page::Server(4)));
         draw(&on, &name("ServerFailed"));
         tell(&mut on, Message::Servers(servers::Message::Ask(None)));

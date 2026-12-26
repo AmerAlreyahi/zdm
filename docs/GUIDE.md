@@ -58,6 +58,9 @@ yet; the button does.
 - The wheel or Shift+Page Up shows what is past.
 - It goes on while you look at the files or the downloads. **Disconnect**, or closing ZDM, ends it and what runs in it.
 
+**Status and Docker:** how busy a Linux server is, how full its disks are, and which containers run. ZDM only reads here and changes nothing. It
+asks every three seconds, and only while you look at the page.
+
 ## When something needs you
 
 | It says | What to do |

@@ -10,7 +10,7 @@ use zdm_terminal::{Input, Palette, Terminal};
 use zdm_ui_kit::{Button, Icon, Kind, Tokens, Tone, gap};
 
 use crate::app::{App, Message as AppMessage};
-use crate::servers::{Link, Status};
+use crate::servers::{Link, Part, Status};
 use crate::words;
 
 /// Until the window says how much fits.
@@ -72,8 +72,8 @@ pub enum Event {
 
 #[derive(Debug, Clone)]
 pub enum Message {
-    /// The files, or the terminal.
-    Show(u32, bool),
+    /// One of the parts of the page.
+    Show(u32, Part),
     Open(u32),
     Heard(u32, u64, Event),
     Input(u32, Input),
@@ -135,16 +135,22 @@ impl App {
 
     pub fn update_console(&mut self, message: Message) -> Task<AppMessage> {
         match message {
-            Message::Show(id, terminal) => {
+            Message::Show(id, part) => {
                 if let Some(live) = self.servers.live.get_mut(&id) {
-                    live.terminal = terminal;
+                    live.part = part;
                 }
                 // The keys are for the terminal now, not for the tab that was clicked.
                 let let_go = iced::advanced::widget::operate(unfocus());
-                if terminal && !self.servers.consoles.contains_key(&id) {
-                    return Task::batch([let_go, self.open_console(id)]);
-                }
-                return let_go;
+                let begin = match part {
+                    Part::Terminal if !self.servers.consoles.contains_key(&id) => self.open_console(id),
+                    Part::Status => self.watch_health(id),
+                    Part::Docker => {
+                        self.servers.health.entry(id).or_default();
+                        self.ask_docker(id)
+                    }
+                    Part::Files | Part::Terminal => Task::none(),
+                };
+                return Task::batch([let_go, begin]);
             }
             Message::Open(id) => return self.open_console(id),
             Message::Heard(id, number, event) => {

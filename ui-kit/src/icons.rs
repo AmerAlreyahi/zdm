@@ -48,6 +48,7 @@ icons! {
     Pause "pause" "M8 5v14M16 5v14",
     Play "play" "M7 5l12 7-12 7z",
     Plus "plus" "M12 5v14M5 12h14",
+    Pulse "pulse" "M3 12h4l3-8 4 16 3-8h4",
     Refresh "refresh" "M20 11a8 8 0 0 0-14-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14 4l2-2M20 20v-5h-5",
     Search "search" "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14M16 16l5 5",
     Shield "shield" "M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z",

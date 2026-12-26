@@ -22,7 +22,7 @@ use crate::prefs::{Dock, Mode, Prefs};
 use crate::queues::Draft;
 use crate::servers::{self, Servers};
 use crate::updates::{self, Updates};
-use crate::{console, format, look, prefs, rules, system, tray, uploads, view, words};
+use crate::{console, format, health, look, prefs, rules, system, tray, uploads, view, words};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
@@ -138,6 +138,7 @@ pub enum Message {
     Servers(servers::Message),
     Uploads(uploads::Message),
     Console(console::Message),
+    Health(health::Message),
     StartQueue(u32),
     PutIn(Vec<Id>, Option<u32>),
     /// With the number of the dialog it belongs to.
@@ -488,6 +489,11 @@ impl App {
         let (id, open) = window::open(window_settings());
         self.window = Some(id);
         open.discard()
+    }
+
+    /// There is a window, not only the icon beside the clock.
+    pub fn is_seen(&self) -> bool {
+        self.window.is_some()
     }
 
     #[cfg(test)]
@@ -848,6 +854,7 @@ impl App {
             Message::Servers(message) => return self.update_servers(message),
             Message::Uploads(message) => return self.update_uploads(message),
             Message::Console(message) => return self.update_console(message),
+            Message::Health(message) => return self.update_health(message),
             Message::StartQueue(id) => {
                 self.engine.start_queue(id);
                 self.look_again();
