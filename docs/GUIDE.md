@@ -26,6 +26,26 @@ A queue is a group in the list whose downloads only run in its hours. **Night** 
 - **Start now** lets the whole queue run before its time. The play button of one download starts only that one, and takes it out of the queue.
 - The pencil changes the name, the hours, the days and how many run at once. The computer must be on; the window can be closed.
 
+## Files on a server
+
+ZDM opens servers you can reach over SSH, such as a NAS, a web server or a Linux computer.
+
+1. Press **Servers**, then **Add a server**. Write its address and your user name.
+2. Choose how you sign in: a password, a key file, or the SSH agent of your computer.
+3. The first time, ZDM shows the fingerprint of the server. Compare it with the one from whoever runs the server, then press **It matches,
+   connect**. Until then nothing is sent.
+4. Double-click opens a folder. Choose files or whole folders and press **Download**, or use the right mouse button.
+
+These downloads work like all others: in parts, with pause, queues and the speed limit. When the connection breaks, ZDM signs in again by
+itself. After a restart, connect to the server once and what waited for it goes on.
+
+**The key has changed?** Then ZDM stops and sends nothing. The server was set up again, or somebody stands between you and it. Ask first.
+
+**Your password** goes into the password store of your computer, never into a file. With "Remember it" off, or on a computer without such a
+store, ZDM asks again after each start.
+
+Links inside of a chosen folder are left out, because they can lead in circles. Uploading comes later.
+
 ## When something needs you
 
 | It says | What to do |
