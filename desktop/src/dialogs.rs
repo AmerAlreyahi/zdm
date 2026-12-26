@@ -13,6 +13,7 @@ use crate::import::Import;
 use crate::kinds::{Category, last_word, link};
 use crate::many::{self, Many};
 use crate::queues::{self, Change, Draft};
+use crate::server_dialogs::Far;
 use crate::servers::Saved;
 use crate::uploads::Plan;
 use crate::{format, health, rules, server_dialogs, words};
@@ -60,6 +61,8 @@ pub enum Dialog {
         id: u32,
         plan: Plan,
     },
+    /// A link for a ZDM Server to download by itself, into the folder that is shown.
+    Far(Box<Far>),
     /// The sites of another program.
     Import(Box<Import>),
     /// Something will be deleted on a server.
@@ -134,6 +137,8 @@ pub enum Message {
     Name(String),
     /// The file with the sites of another program.
     Sites(Option<PathBuf>),
+    /// At night instead of now.
+    Tonight(bool),
     /// Write over what is there, or leave it.
     Replace(bool),
     Checksum(String),
@@ -261,6 +266,7 @@ impl Dialog {
                 | Self::Replace { .. }
                 | Self::Sync(_)
                 | Self::Import(_)
+                | Self::Far(_)
         )
     }
 
@@ -461,6 +467,7 @@ pub fn view<'a>(app: &'a App, dialog: &'a Dialog) -> Element<'a, AppMessage> {
         Dialog::StopContainer { id, name } => health::stop(app, *id, name),
         Dialog::Log { name, term } => health::log(app, name, term),
         Dialog::Replace { plan, .. } => server_dialogs::replace(app, to, plan),
+        Dialog::Far(far) => server_dialogs::far(app, to, far),
         Dialog::Import(import) => crate::import::view(app, to, import),
         Dialog::Sync(id) => crate::sync::confirm(app, to, *id),
         Dialog::Trust { id, fingerprint, before, .. } => {

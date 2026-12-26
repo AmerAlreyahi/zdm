@@ -21,7 +21,8 @@ These are conditions for release, not wishes. Reporting a problem: [SECURITY.md]
     runs in it. Passwords and invitations are shown once and never again.
 11. An invitation carries the fingerprint of its server, and ZDM says nothing secret before that fits. The key of a computer is made there, lies in a
     file only that person can read, never leaves it, and is deleted with the server.
-12. Only the owner lets the server download something, and only over http and https. A file comes into a hidden place that nobody from outside can
+12. Only the owner lets the server download something, on its page or from ZDM, and only over http and https. From ZDM no link leads into the
+    network of the server, or a stolen computer of the owner would open it. A file comes into a hidden place that nobody from outside can
     name, and moves to its folder in one step when it is whole, never over another one. A site can't send the server into its own network:
     addresses at home, and all in the same network as the server, work only where the owner has written them, and the server itself never. What is checked is the very address it connects to.
 

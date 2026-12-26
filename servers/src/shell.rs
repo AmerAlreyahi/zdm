@@ -1,6 +1,7 @@
 //! A terminal on a server: what is typed goes there, what it writes comes back.
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 use russh::ChannelMsg;
 use tokio::sync::mpsc;
@@ -127,7 +128,63 @@ impl Sftp {
     }
 }
 
+/// For an answer of a ZDM Server.
+const ASKING: Duration = Duration::from_secs(90);
+/// More than this is no answer.
+const LONGEST: usize = 64 * 1024;
+
+impl Sftp {
+    /// Asks a ZDM Server something: one line, and one as the answer.
+    async fn ask_zdm(&self, ask: &str) -> Result<String, Problem> {
+        let work = async {
+            let mut channel = self.ssh.channel_open_session().await?;
+            channel.request_subsystem(true, "zdm").await?;
+            channel.data_bytes(format!("{ask}\n").into_bytes()).await?;
+            let mut answer = Vec::new();
+            while let Some(message) = channel.wait().await {
+                match message {
+                    ChannelMsg::Data { data } => answer.extend_from_slice(&data),
+                    ChannelMsg::Failure => {
+                        return Err(Problem::Other("This isn’t a ZDM Server that can do that".into()));
+                    }
+                    _ => {}
+                }
+                if answer.contains(&b'\n') || answer.len() > LONGEST {
+                    break;
+                }
+            }
+            Ok(String::from_utf8_lossy(&answer).into_owned())
+        };
+        // It asks the site first what the file is called, and some take their time.
+        match tokio::time::timeout(ASKING, work).await {
+            Ok(answer) => answer,
+            Err(_) => Err(Problem::Other("It takes too long. Look at the page of the server".into())),
+        }
+    }
+}
+
 impl Shelf {
+    /// Lets a ZDM Server download links by itself, one on each line, into one of its folders.
+    pub async fn send_links(
+        self,
+        to: Address,
+        links: String,
+        folder: String,
+        tonight: bool,
+    ) -> Result<(), Problem> {
+        let ask = serde_json::json!({ "download": { "links": links, "to": folder, "tonight": tonight } });
+        let answer = self.ssh(&to).await?.ask_zdm(&ask.to_string()).await?;
+        let strange = || Problem::Other("This isn’t a ZDM Server that can do that".into());
+        let answer: serde_json::Value = serde_json::from_str(answer.trim()).map_err(|_| strange())?;
+        match answer.get("error") {
+            Some(serde_json::Value::Null) => Ok(()),
+            Some(serde_json::Value::String(why)) => {
+                Err(Problem::Other(why.chars().filter(|c| !c.is_control()).take(300).collect()))
+            }
+            _ => Err(strange()),
+        }
+    }
+
     pub async fn shell(
         self,
         to: Address,

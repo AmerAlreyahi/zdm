@@ -12,6 +12,7 @@ use zdm_servers::{Problem, Way, is_a_name};
 
 use crate::app::{App, Message as AppMessage, Page};
 use crate::dialogs::{Dialog, FIRST};
+use crate::server_dialogs::Far;
 use crate::servers::{Link, Message as Servers, Status, join};
 use crate::words;
 
@@ -134,6 +135,8 @@ pub enum Message {
     Sent(u32, Result<(), Problem>),
     Stop(u32),
     AskFolder(u32),
+    /// A link for the server itself.
+    AskFar(u32),
     AskRename(u32),
     AskDelete(u32),
     Changed(u32, Result<(), Problem>),
@@ -396,6 +399,12 @@ impl App {
             Message::Stop(id) => {
                 if let Some(sending) = self.servers.sending.get_mut(&id) {
                     sending.stop();
+                }
+            }
+            Message::AskFar(id) => {
+                if let Some((_, folder)) = self.open_place(id) {
+                    self.open_dialog(Dialog::Far(Box::new(Far::new(id, folder))));
+                    return focus(FIRST);
                 }
             }
             Message::AskFolder(id) => {

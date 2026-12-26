@@ -220,6 +220,14 @@ impl Link {
     order!(rename(from, path));
     order!(delete(path));
 
+    pub async fn send_links(self, links: String, folder: String, tonight: bool) -> Result<(), Problem> {
+        match self {
+            Self::Real(shelf, to) => shelf.send_links(to, links, folder, tonight).await,
+            #[cfg(test)]
+            Self::Sample(server) => server.does(&[if tonight { "tonight" } else { "get" }, &links, &folder]),
+        }
+    }
+
     pub async fn root(self, folder: String) -> Result<String, Problem> {
         match self {
             Self::Real(shelf, to) => shelf.root(to, folder).await,

@@ -42,6 +42,9 @@ Over FTPS ZDM deletes only files and empty folders: many of these servers don't 
 **A ZDM Server** of yours or of a friend: paste the invitation you got into the address, and press **Connect**. Your computer gets a key of its own
 for this server, so there is no password. An invitation works once and for a week. It says which server it is for, and ZDM checks that.
 
+If the server is yours, open one of its folders and press **Add a link**: the server gets the file by itself, now or tonight, and your computer can
+be off. Its page shows how far it is.
+
 **From FileZilla:** press **From FileZilla** on the page with the servers. ZDM finds its list by itself, or you choose a file it has exported.
 Before anything is added you see what comes along and what doesn't. Passwords move to the password store of your computer; those that FileZilla
 has locked with a master password are asked for when you connect. ZDM uses FTP only with encryption, also for sites where FileZilla goes without.

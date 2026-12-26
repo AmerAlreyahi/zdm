@@ -167,6 +167,17 @@ fn is_of_home(link: &Url) -> bool {
     }
 }
 
+/// Whether somebody has written a link into the network at home, or one nobody can read. All others lead only to the public
+/// internet, whatever their name turns out to be.
+pub fn leads_home(link: &str) -> bool {
+    let Ok(link) = Url::parse(link.trim()) else { return true };
+    match link.host() {
+        Some(Host::Ipv4(ip)) => Guard::On.place(ip.into()) != Place::Public,
+        Some(Host::Ipv6(ip)) => Guard::On.place(ip.into()) != Place::Public,
+        _ => is_of_home(&link) || link.host().is_none(),
+    }
+}
+
 /// How the engine asks sites.
 pub(crate) struct Http {
     /// Goes where it may always go.
@@ -282,6 +293,24 @@ mod tests {
                     assert_eq!(Guard::On.place(new.parse().unwrap()), Place::Never, "{new}");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn z39_links_into_the_network_at_home() {
+        for home in [
+            "http://192.168.1.5/x",
+            "http://nas/x",
+            "http://nas.local./x",
+            "http://[fd00::1]/",
+            "http://127.0.0.1/",
+            "http://3232235777/",
+            "x",
+        ] {
+            assert!(leads_home(home), "{home}");
+        }
+        for away in ["https://example.org/x", "http://1.1.1.1/x", " https://nas.example.org/ "] {
+            assert!(!leads_home(away), "{away}");
         }
     }
 

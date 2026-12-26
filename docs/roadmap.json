@@ -643,6 +643,10 @@
  "changelog": [
   {
    "date": "2026-12-26",
+   "change": "ZDM sends links to a ZDM Server. The browser's way there comes later, through ZDM."
+  },
+  {
+   "date": "2026-12-26",
    "change": "ZDM Server downloads by itself, while the computers of its people are off, and ZDM takes its invitations. Left of 0.4.0: ZDM and the browser send links to it, its own sign-in, the packages for ZerOS and Linux, Jellyfin and Transmission."
   },
   {

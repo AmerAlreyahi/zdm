@@ -406,6 +406,8 @@ mod tests {
         for name in &names {
             assert_eq!(std::fs::read(on.0.join("media/films").join(name)).unwrap(), vec![7; 200_000]);
         }
+        let log = std::fs::read_to_string(on.0.join("own/log.jsonl")).unwrap();
+        assert!(log.contains("\"Media/films/one.mkv\""), "{log}");
         // Nothing is left in the hidden place, and nobody sees it.
         assert_eq!(std::fs::read_dir(on.0.join("media/.zdm-incoming")).unwrap().count(), 0);
 
