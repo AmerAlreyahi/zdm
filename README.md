@@ -108,5 +108,5 @@ Ideas, faults and translations are welcome: [CONTRIBUTING.md](CONTRIBUTING.md). 
 
 ## Licence
 
-[MIT](LICENSE). The fonts in `design/fonts` are under the SIL Open Font License, and `vendor/` holds one library with a small fix; their
-licences are beside them. Names and logos of sites and files in the pictures belong to their owners.
+[MIT](LICENSE). The fonts in `design/fonts` are under the SIL Open Font License, and `vendor/` holds two libraries with small fixes; their
+licences are beside them. The licences of everything that is built in come with each package, as `NOTICES.txt`. Names and logos of sites and files in the pictures belong to their owners.

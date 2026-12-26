@@ -7,10 +7,11 @@ work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 icons=$work/zdm.iconset; mkdir "$icons"
 for s in 16 32 128 256; do sips -z $s $s "$root/assets/icons/zdm.png" --out "$icons/icon_${s}x$s.png" >/dev/null; done
 iconutil -c icns "$icons" -o "$work/zdm.icns"
+python3 -X utf8 "$root/packaging/notices.py" "$work/NOTICES.txt"
 for arch in aarch64 x86_64; do
   app="$work/$arch/Zero Download Manager.app"; mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
   cp "$root/target/$arch-apple-darwin/release/zdm-desktop" "$root/target/$arch-apple-darwin/release/zdm" "$app/Contents/MacOS/"
-  cp "$work/zdm.icns" "$root/LICENSE" "$app/Contents/Resources/"
+  cp "$work/zdm.icns" "$root/LICENSE" "$work/NOTICES.txt" "$app/Contents/Resources/"
   cat > "$app/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

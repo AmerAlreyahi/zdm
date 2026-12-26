@@ -11,6 +11,7 @@ field() { python3 -c "import json,sys; print(json.load(sys.stdin)$1)"; }
 wait_for() { for _ in $(seq 50); do curl -fsS -o /dev/null http://127.0.0.1:7420/ 2>/dev/null && return; sleep .2; done; journalctl -u zdm-server --no-pager | tail -30; exit 1; }
 
 apt-get install -y "$(realpath "$1")" >/dev/null
+[ -s /usr/share/doc/zdm-server/NOTICES.txt ]
 trap 'journalctl -u zdm-server --no-pager | tail -30' ERR
 wait_for; systemctl is-active zdm-server; systemd-analyze security zdm-server --no-pager | tail -1
 address=$(zdm-server page); key=${address#*#}

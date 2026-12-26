@@ -56,6 +56,8 @@ jobs:
         run: |
           cargo build --release --locked -p zdm-desktop -p zdm-cli
           if ($LASTEXITCODE) { exit 1 }
+          python -X utf8 packaging/notices.py target/NOTICES.txt
+          if ($LASTEXITCODE) { exit 1 }
           choco install innosetup -y --no-progress | Select-Object -Last 3
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /Q "/DVersion=$env:VERSION" packaging\windows\zdm.iss
           if ($LASTEXITCODE) { exit 1 }

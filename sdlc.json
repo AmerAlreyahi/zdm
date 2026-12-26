@@ -2,6 +2,6 @@
   "tracker": {
     "type": "none"
   },
-  "gate": "python3 -X utf8 design/source/themes.py && python3 -X utf8 design/source/build.py && cargo fmt --all --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && npm --prefix extension ci --no-audit --no-fund && npm --prefix extension run check",
+  "gate": "python3 -X utf8 design/source/themes.py && python3 -X utf8 design/source/build.py && python3 -X utf8 packaging/notices.py && cargo fmt --all --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && npm --prefix extension ci --no-audit --no-fund && npm --prefix extension run check",
   "build": ""
 }
