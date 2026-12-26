@@ -135,7 +135,8 @@ impl App {
         let missing = import.is_none();
         self.open_dialog(Dialog::Import(Box::new(import.unwrap_or_default())));
         // Nobody has to press a button to choose the only thing there is to choose.
-        if missing { self.choose_sites(self.dialog_number) } else { Task::none() }
+        // Tests have no window of the system.
+        if missing && !cfg!(test) { self.choose_sites(self.dialog_number) } else { Task::none() }
     }
 
     pub fn choose_sites(&self, number: u64) -> Task<AppMessage> {
