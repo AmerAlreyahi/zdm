@@ -229,17 +229,25 @@ impl Layer {
             },
         );
 
+        let text_bounds = |item: &Item<Text>| -> Vec<Rectangle> {
+            item.as_slice()
+                .iter()
+                .filter_map(Text::visible_bounds)
+                .map(|bounds| bounds * item.transformation())
+                .collect()
+        };
+
         let text = damage::diff(
             &previous.text,
             &current.text,
-            |item| {
-                item.as_slice()
-                    .iter()
-                    .filter_map(Text::visible_bounds)
-                    .map(|bounds| bounds * item.transformation())
-                    .collect()
-            },
+            text_bounds,
             |text_a, text_b| {
+                // ZDM: another text may stand at this place of the list now. Its bounds were moved by what belongs to the
+                // one before, and where it really is wasn't painted.
+                if text_a.transformation() != text_b.transformation() {
+                    return [text_bounds(text_a), text_bounds(text_b)].concat();
+                }
+
                 damage::list(
                     text_a.as_slice(),
                     text_b.as_slice(),

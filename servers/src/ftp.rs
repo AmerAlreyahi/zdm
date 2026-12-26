@@ -318,7 +318,7 @@ impl Ftp {
         way: &Arc<Way>,
     ) -> Result<(), Problem> {
         let here = |e: std::io::Error| Problem::Here(e.to_string());
-        let far = |e: std::io::Error| Problem::Unreachable(e.to_string());
+        let far = |e: std::io::Error| Problem::far(&e);
         let part = plain(part)?;
         file.seek(std::io::SeekFrom::Start(0)).await.map_err(here)?;
         way.sent.store(0, Ordering::Relaxed);

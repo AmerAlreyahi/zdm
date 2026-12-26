@@ -187,7 +187,7 @@ pub struct History {
 const REMEMBERED: usize = 240;
 
 impl History {
-    fn note(&mut self, list: &[Download]) {
+    pub fn note(&mut self, list: &[Download]) {
         let push = |line: &mut VecDeque<f32>, speed: u64| {
             line.push_back(speed as f32);
             if line.len() > REMEMBERED {

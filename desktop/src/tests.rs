@@ -1098,6 +1098,29 @@ fn z58_the_files_of_a_server_by_keyboard() {
 }
 
 #[test]
+fn what_is_painted_anew_looks_like_a_fresh_window() {
+    for scale in [1.0, 1.25] {
+        let mut s = stage();
+        s.tell(Message::Resized(iced::Size::new(1000.0, 640.0)));
+        let one = s.app.list.iter().position(|d| d.speed > 0).unwrap();
+        s.app.list.iter_mut().for_each(|d| d.speed = 0);
+        let mut painted = crate::stage::Painted::default();
+        let mut wrong = Vec::new();
+        // The number gets longer and shorter, and what stands behind it moves.
+        for speed in (0..24).map(|i| i * 743_000 % 11_500_000) {
+            s.app.list[one].speed = speed;
+            s.app.history.note(&s.app.list);
+            // A point at a round corner may be a shade off. A letter has more than twenty.
+            let points = s.repaint(&mut painted, scale);
+            if points > 6 {
+                wrong.push((speed, points));
+            }
+        }
+        assert!(wrong.is_empty(), "at {scale}: {wrong:?}");
+    }
+}
+
+#[test]
 fn z58_a_slider_by_keyboard() {
     let mut s = stage();
     s.tell(Message::Go(Page::Settings));

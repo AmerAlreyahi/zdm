@@ -22,7 +22,7 @@ const PATIENCE: Duration = Duration::from_secs(30);
 impl From<russh::Error> for Problem {
     fn from(e: russh::Error) -> Self {
         match e {
-            russh::Error::IO(e) => Self::Unreachable(e.to_string()),
+            russh::Error::IO(e) => Self::far(&e),
             russh::Error::Disconnect | russh::Error::HUP => Self::Unreachable("The server hung up.".into()),
             e => Self::Other(e.to_string()),
         }

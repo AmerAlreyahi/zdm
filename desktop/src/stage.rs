@@ -33,6 +33,13 @@ pub struct Stage {
     window: window::Id,
 }
 
+/// What the window shows, where only the changed places are painted anew.
+#[derive(Default)]
+pub struct Painted {
+    layers: Vec<iced_tiny_skia::Layer>,
+    pixels: Vec<u8>,
+}
+
 type Ui<'a> = UserInterface<'a, Message, iced::Theme, Renderer>;
 
 impl Stage {
@@ -128,6 +135,44 @@ impl Stage {
                 next = Some(then);
             }
         }
+    }
+
+    /// Paints as the window without a graphics card does. How many points then differ from a fresh picture.
+    pub fn repaint(&mut self, on: &mut Painted, scale: f32) -> usize {
+        use iced::advanced::graphics::{Viewport, damage};
+        use iced_tiny_skia::Layer;
+        let size = self.app.size;
+        let real = Size::new((size.width * scale) as u32, (size.height * scale) as u32);
+        let port = Viewport::with_physical_size(real, scale);
+        let whole = Rectangle::with_size(port.logical_size());
+        let back = self.app.ui.t.bg;
+        let pointer = mouse::Cursor::Available(self.pointer);
+        self.with(|ui, renderer| {
+            let theme = iced::Theme::Dark;
+            let style = iced::advanced::renderer::Style { text_color: iced::Color::WHITE };
+            ui.draw(renderer, &theme, &style, pointer);
+            let Renderer::Secondary(skia) = renderer else { unreachable!() };
+            let layers = skia.layers().to_vec();
+            let changed = if on.pixels.is_empty() {
+                on.pixels = vec![0; (real.width * real.height * 4) as usize];
+                vec![whole]
+            } else {
+                damage::group(damage::diff(&on.layers, &layers, |l| vec![l.bounds], Layer::damage), whole)
+            };
+            on.layers = layers;
+            let mut mask = tiny_skia::Mask::new(real.width, real.height).unwrap();
+            let mut paint = |pixels: &mut [u8], places: &[Rectangle]| {
+                let mut map = tiny_skia::PixmapMut::from_bytes(pixels, real.width, real.height).unwrap();
+                skia.draw(&mut map, &mut mask, &port, places, back);
+            };
+            if !changed.is_empty() {
+                paint(&mut on.pixels, &changed);
+            }
+            let mut fresh = vec![0; on.pixels.len()];
+            paint(&mut fresh, &[whole]);
+            let differs = |(a, b): &(&[u8], &[u8])| a.iter().zip(*b).any(|(a, b)| a.abs_diff(*b) > 24);
+            on.pixels.chunks(4).zip(fresh.chunks(4)).filter(differs).count()
+        })
     }
 
     // ---- like a person ----

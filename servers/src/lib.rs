@@ -121,6 +121,25 @@ pub enum Kind {
     Other,
 }
 
+impl Problem {
+    /// The system says it in the words of its own programmers, with a number behind them.
+    pub(crate) fn far(e: &std::io::Error) -> Self {
+        use std::io::ErrorKind as Of;
+        let why = match e.kind() {
+            Of::TimedOut => "No answer.",
+            Of::ConnectionRefused => "Nothing answers at this port.",
+            Of::HostUnreachable | Of::NetworkUnreachable | Of::NetworkDown => {
+                "There is no way to it from here."
+            }
+            Of::ConnectionReset | Of::ConnectionAborted | Of::BrokenPipe | Of::UnexpectedEof => {
+                "The connection broke."
+            }
+            _ => return Self::Unreachable(e.to_string()),
+        };
+        Self::Unreachable(why.into())
+    }
+}
+
 /// One line in a folder of a server.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
@@ -138,4 +157,24 @@ pub struct Entry {
 /// Whether this can be the name of something inside of a folder on the server.
 pub fn is_a_name(name: &str) -> bool {
     !matches!(name, "" | "." | "..") && !name.contains(['/', '\0'])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn z22_what_the_network_says_is_said_in_plain_words() {
+        let timed_out = if cfg!(windows) { 10060 } else { timeout() };
+        let Problem::Unreachable(why) = Problem::far(&std::io::Error::from_raw_os_error(timed_out)) else {
+            panic!()
+        };
+        assert_eq!(why, "No answer.");
+        let refused = Problem::far(&std::io::ErrorKind::ConnectionRefused.into());
+        assert!(matches!(refused, Problem::Unreachable(why) if !why.contains("os error")));
+    }
+
+    fn timeout() -> i32 {
+        if cfg!(target_os = "macos") { 60 } else { 110 }
+    }
 }
