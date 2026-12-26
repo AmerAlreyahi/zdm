@@ -33,6 +33,7 @@ UninstallDisplayIcon={app}\{#Exe}
 Source: "..\..\target\release\{#Exe}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\target\release\zdm.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\target\NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked

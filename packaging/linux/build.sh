@@ -4,6 +4,9 @@ set -euo pipefail
 version=$1; out=$(realpath -m "${2:-dist}"); here=$(dirname "$(readlink -f "$0")"); root=$here/../..
 id=io.github.ameralreyahi.zdm; work=$(mktemp -d); trap 'rm -rf "$work"' EXIT; mkdir -p "$out"
 
+# Of everything that is built in.
+python3 -X utf8 "$root/packaging/notices.py" "$work/NOTICES.txt"
+
 files() { # <folder>: everything as it lies in an installed system
   install -Dm755 "$root/target/release/zdm-desktop" "$1/usr/bin/zdm-desktop"
   install -Dm755 "$root/target/release/zdm" "$1/usr/bin/zdm"
@@ -11,6 +14,7 @@ files() { # <folder>: everything as it lies in an installed system
   install -Dm644 "$root/assets/icons/zdm.png" "$1/usr/share/icons/hicolor/256x256/apps/$id.png"
   install -Dm644 "$root/assets/logo.svg" "$1/usr/share/icons/hicolor/scalable/apps/$id.svg"
   install -Dm644 "$root/LICENSE" "$1/usr/share/doc/zdm/copyright"
+  install -Dm644 "$work/NOTICES.txt" "$1/usr/share/doc/zdm/NOTICES.txt"
 }
 
 deb=$work/deb; files "$deb"; mkdir -p "$deb/DEBIAN"
@@ -38,6 +42,8 @@ for lib in libxkbcommon-x11.so.0 libxcb-xkb.so.1; do
   from=$(ldconfig -p | awk -v l="$lib" '$1 == l && /x86-64/ { print $NF; exit }')
   [ -n "$from" ] || { echo "$lib is missing here" >&2; exit 1; }
   cp -L "$from" "$app/usr/lib/$lib"
+  own=$(dpkg -S "$(readlink -f "$from")" 2>/dev/null || dpkg -S "$from"); own=${own%%:*}
+  install -Dm644 "/usr/share/doc/$own/copyright" "$app/usr/share/doc/$own/copyright"
 done
 cat > "$app/AppRun" <<'EOF'
 #!/bin/sh

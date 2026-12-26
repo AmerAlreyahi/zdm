@@ -467,7 +467,7 @@
     {
      "id": "Z-53",
      "title": "Licence for users, privacy text, notices of others' work",
-     "status": "todo"
+     "status": "done"
     },
     {
      "id": "Z-54",
@@ -641,6 +641,10 @@
  ],
  "archive": [],
  "changelog": [
+  {
+   "date": "2026-12-26",
+   "change": "Each package holds the licences of everything that is built in, and the checks refuse a part whose licence doesn't go with MIT. The extension is ready for the three stores, which need the owner's accounts."
+  },
   {
    "date": "2026-12-26",
    "change": "FileZilla 3.66 tried on ZDM Server: list, download, upload, overwrite, rename, delete, a folder of 40 files, and no writing where somebody may only read. People, the page, Jellyfin and Transmission, and SFTP are done."

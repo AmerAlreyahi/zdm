@@ -8,6 +8,8 @@ install -Dm755 "$root/target/release/zdm-server" "$deb/usr/bin/zdm-server"
 install -Dm644 "$here/zdm-server.service" "$deb/lib/systemd/system/zdm-server.service"
 install -Dm644 "$here/default" "$deb/etc/default/zdm-server"
 install -Dm644 "$root/LICENSE" "$deb/usr/share/doc/zdm-server/copyright"
+python3 -X utf8 "$root/packaging/notices.py" "$work/NOTICES.txt"
+install -Dm644 "$work/NOTICES.txt" "$deb/usr/share/doc/zdm-server/NOTICES.txt"
 install -Dm644 "$root/docs/SERVER.md" "$deb/usr/share/doc/zdm-server/SERVER.md"
 mkdir -p "$deb/DEBIAN"; echo /etc/default/zdm-server > "$deb/DEBIAN/conffiles"
 cat > "$deb/DEBIAN/control" <<EOF

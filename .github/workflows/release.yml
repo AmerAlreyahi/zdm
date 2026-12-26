@@ -56,6 +56,8 @@ jobs:
         run: |
           cargo build --release --locked -p zdm-desktop -p zdm-cli
           if ($LASTEXITCODE) { exit 1 }
+          python -X utf8 packaging/notices.py target/NOTICES.txt
+          if ($LASTEXITCODE) { exit 1 }
           choco install innosetup -y --no-progress | Select-Object -Last 3
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /Q "/DVersion=$env:VERSION" packaging\windows\zdm.iss
           if ($LASTEXITCODE) { exit 1 }
@@ -99,13 +101,13 @@ jobs:
           persist-credentials: false
       - run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-          cd extension && npm ci --no-audit --no-fund && npm run check
+          cd extension && npm ci --ignore-scripts --no-audit --no-fund && npm run check
           mkdir ../dist
           for one in chrome chrome-store firefox; do cp ../LICENSE "dist/$one/"; (cd "dist/$one" && zip -qr "../../../dist/ZDM-Extension-$version-$one.zip" .); done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Extension
-          path: dist/*
+          path: dist/ZDM-Extension-*.zip
           if-no-files-found: error
 
   # The only place with the key. It may read, and nothing else; the environment gives the key only to version tags.
@@ -121,6 +123,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
+          # Only the installers. The extension is made with tools from npm, and nothing from there may come near the signature.
+          pattern: '{Linux,Windows,macOS}'
           path: dist
           merge-multiple: true
       # Built before the key is there, so that only our own small program ever sees it.
@@ -146,8 +150,21 @@ jobs:
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
+          pattern: '{Linux,Linux-arm64,Windows,macOS,list}'
           path: dist
           merge-multiple: true
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: Extension
+          path: extension
+      - name: Only the three files of the extension, and never over another one
+        run: |
+          v=${GITHUB_REF_NAME#v}
+          for one in chrome chrome-store firefox; do
+            file=ZDM-Extension-$v-$one.zip
+            [ ! -e "dist/$file" ] && mv "extension/$file" dist/
+          done
+          [ -z "$(ls extension)" ]
       - name: Draft for the owner
         env:
           GH_TOKEN: ${{ github.token }}
