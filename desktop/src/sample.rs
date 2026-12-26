@@ -315,3 +315,80 @@ impl Sample {
         }
     }
 }
+
+/// A server without a network, for tests: it knows one password and has two folders.
+#[cfg(test)]
+#[derive(Default)]
+pub struct Server {
+    /// Another one than remembered is a changed key.
+    pub key: Mutex<String>,
+    pub password: String,
+    /// The password store.
+    pub kept: Mutex<std::collections::HashMap<String, zdm_protocol::door::Hidden>>,
+    /// Passwords it was told.
+    pub heard: Mutex<Vec<String>>,
+}
+
+#[cfg(test)]
+impl Server {
+    pub fn connect(
+        &self,
+        known: Option<&str>,
+        with: &zdm_servers::SignIn,
+    ) -> Result<(), zdm_servers::Problem> {
+        use zdm_servers::{Problem, SignIn};
+        let key = self.key.lock().unwrap().clone();
+        let fingerprint = format!("SHA256:{key}");
+        match known {
+            None => return Err(Problem::NewKey { key, fingerprint }),
+            Some(known) if known != key => {
+                return Err(Problem::KeyChanged { before: format!("SHA256:{known}"), key, fingerprint });
+            }
+            Some(_) => {}
+        }
+        match with {
+            SignIn::Password(words) => {
+                self.heard.lock().unwrap().push(words.0.clone());
+                if words.0 == self.password { Ok(()) } else { Err(Problem::Refused) }
+            }
+            SignIn::Key { words: None, .. } => Err(Problem::KeyLocked { wrong: false }),
+            SignIn::Key { words: Some(words), .. } if words.0 != self.password => {
+                Err(Problem::KeyLocked { wrong: true })
+            }
+            SignIn::Key { .. } => Ok(()),
+            SignIn::Agent => Err(Problem::NoAgent),
+        }
+    }
+
+    pub fn look(
+        &self,
+        folder: Option<String>,
+    ) -> Result<(String, Vec<zdm_servers::Entry>), zdm_servers::Problem> {
+        use zdm_servers::{Entry, Kind, Problem};
+        let one = |name: &str, kind, size, changed, mode| Entry {
+            name: name.into(),
+            kind,
+            size,
+            changed: Some(changed),
+            mode: Some(mode),
+        };
+        let folder = folder.unwrap_or_else(|| "/var/www/studio-site".into());
+        let all = match folder.as_str() {
+            "/var/www/studio-site" => vec![
+                one("assets", Kind::Folder, None, at(12, 22, 18, 10), 0o755),
+                one("content", Kind::Folder, None, at(12, 23, 21, 30), 0o755),
+                one("logs", Kind::Folder, None, at(12, 25, 15, 0), 0o750),
+                one(".htaccess", Kind::File, Some(1_000), at(8, 14, 10, 12), 0o644),
+                one("config.toml", Kind::File, Some(2_000), at(12, 20, 16, 45), 0o600),
+                one("index.html", Kind::File, Some(13_000), at(12, 23, 21, 30), 0o644),
+                one("latest", Kind::Link, None, at(12, 23, 21, 30), 0o777),
+                one("styles.css", Kind::File, Some(48_000), at(12, 25, 13, 21), 0o644),
+            ],
+            "/var/www/studio-site/assets" => Vec::new(),
+            "/var/www" => vec![one("studio-site", Kind::Folder, None, at(12, 25, 15, 0), 0o755)],
+            "/var/www/studio-site/logs" => return Err(Problem::NotAllowed),
+            _ => return Err(Problem::NotFound),
+        };
+        Ok((folder, all))
+    }
+}

@@ -86,6 +86,7 @@ mod tests {
             ("..\\..\\boot.ini", "_.._boot.ini"),
             ("/absolute", "_absolute"),
             ("C:\\x", "C__x"),
+            ("\\\\host\\share\\x", "__host_share_x"),
             ("..", "download"),
             (".", "download"),
             ("", "download"),

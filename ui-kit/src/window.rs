@@ -16,7 +16,7 @@ pub struct Nav<'a, M> {
     pub on: bool,
     pub press: M,
     /// Label, count, chosen, message.
-    pub below: Vec<(&'a str, usize, bool, M)>,
+    pub below: Vec<(&'a str, Option<usize>, bool, M)>,
 }
 
 pub struct Shell<'a, M> {
@@ -101,10 +101,8 @@ impl Ui {
         let twigs = nav.below.into_iter().map(|(label, count, on, press)| {
             let ink = if on { t.fg } else { t.fg_2 };
             let kind = if on { Kind::SmallMedium } else { Kind::Small };
-            let twig = row![
-                container(self.text(label, kind, ink)).width(Length::Fill),
-                self.text(count.to_string(), Kind::Micro, t.fg_3)
-            ];
+            let twig = row![container(self.cut(label, kind, ink)).width(Length::Fill)]
+                .push(count.map(|count| self.text(count.to_string(), Kind::Micro, t.fg_3)));
             self.nav_face(twig, on, 31.0, 10.0, 8.0, press)
         });
         let count = twigs.len() as f32;

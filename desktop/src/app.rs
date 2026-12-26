@@ -20,6 +20,7 @@ use crate::kinds::{Category, host, link, site};
 use crate::many::{self, Many};
 use crate::prefs::{Dock, Mode, Prefs};
 use crate::queues::Draft;
+use crate::servers::{self, Servers};
 use crate::updates::{self, Updates};
 use crate::{format, look, prefs, rules, system, tray, view, words};
 
@@ -28,6 +29,8 @@ pub enum Page {
     /// Everything, or only one kind of file.
     List(Option<Category>),
     One(Id),
+    Servers,
+    Server(u32),
     Settings,
 }
 
@@ -132,6 +135,7 @@ pub enum Message {
     /// None for a new one.
     AskQueue(Option<u32>),
     AskRule(Option<usize>),
+    Servers(servers::Message),
     StartQueue(u32),
     PutIn(Vec<Id>, Option<u32>),
     /// With the number of the dialog it belongs to.
@@ -224,6 +228,7 @@ pub struct App {
     /// The speed limit as it is written.
     pub limit: String,
     pub updates: Updates,
+    pub servers: Servers,
     pub icons: Icons,
     /// Finished files that are no longer where they were.
     pub missing: HashSet<Id>,
@@ -266,6 +271,7 @@ impl App {
             engine.set_settings(settings.clone());
         }
         let prefs = prefs_file.as_deref().map(Prefs::load).unwrap_or_default();
+        let (servers, lost) = Servers::load(prefs_file.as_ref().map(|f| f.with_file_name("servers.json")));
         let mut app = Self {
             ui: ui_of(&prefs, true),
             list: engine.list(),
@@ -286,10 +292,11 @@ impl App {
             dialog: None,
             dialog_number: 0,
             question: None,
-            notice: None,
+            notice: lost.then(|| words::SERVERS_LOST.into()),
             settings_part: look::Part::default(),
             limit: String::new(),
             updates: Updates::new(),
+            servers,
             icons: Icons::default(),
             missing: HashSet::new(),
             size: Size::new(dim::WINDOW.0, dim::WINDOW.1),
@@ -310,6 +317,17 @@ impl App {
 
     pub fn get(&self, id: Id) -> Option<&Download> {
         self.list.iter().find(|d| d.id == id)
+    }
+
+    /// What a click on a row means with the keys that are held.
+    pub fn how(&self) -> How {
+        if self.held.shift() {
+            How::Range
+        } else if self.held.command() {
+            How::Toggle
+        } else {
+            How::Only
+        }
     }
 
     /// Fits the words of both searches.
@@ -713,13 +731,7 @@ impl App {
             }
             Message::Tab(tab) => self.tab = tab,
             Message::Press(id, press) => {
-                let how = if self.held.shift() {
-                    How::Range
-                } else if self.held.command() {
-                    How::Toggle
-                } else {
-                    How::Only
-                };
+                let how = self.how();
                 self.chosen.press(id, how, &self.shown_ids());
                 if press == Press::Twice && how == How::Only {
                     self.page = Page::One(id);
@@ -810,6 +822,7 @@ impl App {
                 self.open_dialog(Dialog::Rule(rules::Draft::of(&self.settings.rules, place)));
                 return iced::widget::operation::focus(dialogs::FIRST);
             }
+            Message::Servers(message) => return self.update_servers(message),
             Message::StartQueue(id) => {
                 self.engine.start_queue(id);
                 self.look_again();
@@ -844,7 +857,7 @@ impl App {
         Task::none()
     }
 
-    fn open_dialog(&mut self, dialog: Dialog) {
+    pub fn open_dialog(&mut self, dialog: Dialog) {
         self.close_dialog();
         self.dialog_number += 1;
         self.dialog = Some(dialog);

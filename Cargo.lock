@@ -7590,6 +7590,7 @@ dependencies = [
  "zdm-core",
  "zdm-door",
  "zdm-protocol",
+ "zdm-servers",
  "zdm-ui-kit",
  "zdm-update",
 ]

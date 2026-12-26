@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use iced::widget::{column, container, row};
 use iced::{Alignment, Element, Length, Task};
+use zdm_protocol::door::Hidden;
 use zdm_protocol::{Download, Id, New, Probe, Rule, Settings, State};
 use zdm_ui_kit::{Button, Field, Head, Icon, Kind, Tone, Ui, dim, gap};
 
@@ -11,7 +12,8 @@ use crate::app::{App, Message as AppMessage};
 use crate::kinds::{Category, last_word, link};
 use crate::many::{self, Many};
 use crate::queues::{self, Change, Draft};
-use crate::{format, rules, words};
+use crate::servers::Saved;
+use crate::{format, rules, server_dialogs, words};
 
 /// The field that gets the cursor when a dialog opens.
 pub const FIRST: &str = "first";
@@ -29,6 +31,22 @@ pub enum Dialog {
     Queue(Draft),
     Many(Box<Many>),
     Rule(rules::Draft),
+    Server(Box<server_dialogs::Draft>),
+    RemoveServer(u32),
+    /// Is this the right server? With `before` it had another key.
+    Trust {
+        id: u32,
+        key: String,
+        fingerprint: String,
+        before: Option<String>,
+    },
+    /// The password of a server, or the words that open the key.
+    SignIn {
+        id: u32,
+        wrong: bool,
+        words: Hidden,
+        remember: bool,
+    },
     NewLink {
         id: Id,
         link: String,
@@ -81,6 +99,7 @@ pub enum Message {
     Queue(Change),
     Many(many::Change),
     Rule(rules::Change),
+    Server(server_dialogs::Change),
     Checksum(String),
     Send,
     Added(Result<Id, String>),
@@ -185,6 +204,19 @@ impl Dialog {
         Self::Remove { ids, finished, delete: false }
     }
 
+    pub fn server(all: &[Saved], id: Option<u32>) -> Self {
+        Self::Server(Box::new(server_dialogs::Draft::of(all, id)))
+    }
+
+    pub fn sign_in(id: u32, wrong: bool) -> Self {
+        Self::SignIn { id, wrong, words: Hidden(String::new()), remember: true }
+    }
+
+    /// It is about a server.
+    fn of_a_server(&self) -> bool {
+        matches!(self, Self::Server(_) | Self::RemoveServer(_) | Self::Trust { .. } | Self::SignIn { .. })
+    }
+
     pub fn new_link(id: Id) -> Self {
         Self::NewLink { id, link: String::new(), busy: false, error: None }
     }
@@ -217,6 +249,9 @@ impl App {
                 _ => {}
             }
             return Task::none();
+        }
+        if number == self.dialog_number && self.dialog.as_ref().is_some_and(Dialog::of_a_server) {
+            return self.change_server(number, message);
         }
         let dialog = self.dialog.as_mut().filter(|_| number == self.dialog_number);
         match dialog {
@@ -340,7 +375,7 @@ impl App {
                 _ => {}
             },
             // Answered above.
-            Some(Dialog::Many(_) | Dialog::Rule(_)) => {}
+            Some(_) => {}
             None => self.late(message),
         }
         Task::none()
@@ -372,6 +407,14 @@ pub fn view<'a>(app: &'a App, dialog: &'a Dialog) -> Element<'a, AppMessage> {
         Dialog::Queue(draft) => queues::view(app, to, draft),
         Dialog::Many(many) => many::view(app, to, many),
         Dialog::Rule(draft) => rules::view(app, to, draft),
+        Dialog::Server(draft) => server_dialogs::edit(app, to, draft),
+        Dialog::RemoveServer(id) => server_dialogs::remove(app, to, *id),
+        Dialog::Trust { id, fingerprint, before, .. } => {
+            server_dialogs::trust(app, to, *id, fingerprint, before.as_deref())
+        }
+        Dialog::SignIn { id, wrong, words, remember } => {
+            server_dialogs::sign_in(app, to, *id, *wrong, words, *remember)
+        }
         Dialog::Remove { ids, finished, delete } => remove_view(app, to, ids, finished, *delete),
         Dialog::NewLink { id, link, busy, error } => {
             let ui = app.ui;

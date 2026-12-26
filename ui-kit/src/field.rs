@@ -18,11 +18,21 @@ pub struct Field<'a, M> {
     pub value: &'a str,
     pub on_input: Box<dyn Fn(String) -> M + 'a>,
     pub on_submit: Option<M>,
+    /// Shows dots, for a password.
+    pub hidden: bool,
 }
 
 impl<'a, M> Field<'a, M> {
     pub fn new(value: &'a str, empty: &'a str, on_input: impl Fn(String) -> M + 'a) -> Self {
-        Self { id: None, icon: None, empty, value, on_input: Box::new(on_input), on_submit: None }
+        Self {
+            id: None,
+            icon: None,
+            empty,
+            value,
+            on_input: Box::new(on_input),
+            on_submit: None,
+            hidden: false,
+        }
     }
 }
 
@@ -54,6 +64,7 @@ impl Ui {
         let mut input = text_input(field.empty, field.value)
             .on_input(field.on_input)
             .on_submit_maybe(field.on_submit)
+            .secure(field.hidden)
             .font(SANS)
             .size(13)
             .line_height(LineHeight::Absolute(20.0.into()))

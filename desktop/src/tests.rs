@@ -765,3 +765,101 @@ fn a_rule_counts_for_all_ways_to_add() {
     s.click(words::DELETE_RULE);
     assert!(s.sample.settings().rules.is_empty() && s.app.dialog.is_none());
 }
+
+/// A window that has one server, reached without a network.
+fn with_a_server() -> (Stage, std::sync::Arc<crate::sample::Server>) {
+    let server = std::sync::Arc::new(crate::sample::Server {
+        key: std::sync::Mutex::new("first".into()),
+        password: "right".into(),
+        ..Default::default()
+    });
+    let mut s = stage();
+    s.app.servers.reach = crate::servers::Reach::Sample(server.clone());
+    s.click(words::SERVERS);
+    s.click(words::ADD_SERVER);
+    s.click("files.example.org");
+    s.write("nas.example");
+    let say = |change| Message::Dialog(s.app.dialog_number, Ask::Server(change));
+    let (user, password) = (
+        say(crate::server_dialogs::Change::User("me".into())),
+        say(crate::server_dialogs::Change::Password(zdm_protocol::door::Hidden("right".into()))),
+    );
+    s.tell(user);
+    s.tell(password);
+    s.click(words::CONNECT);
+    (s, server)
+}
+
+#[test]
+fn z22_a_new_server_is_checked_then_opened() {
+    let (mut s, server) = with_a_server();
+    assert!(s.find("SHA256:first").is_some(), "the fingerprint");
+    assert!(server.heard.lock().unwrap().is_empty(), "nothing said before the check");
+    s.click(words::IT_MATCHES);
+    assert!(s.app.dialog.is_none() && s.app.servers.is_open(1));
+    assert_eq!(*server.heard.lock().unwrap(), ["right"]);
+    assert_eq!(server.kept.lock().unwrap().keys().collect::<Vec<_>>(), ["me@nas.example:22"]);
+    // Double click opens a folder, the button goes back, and a closed one leaves everything as it was.
+    assert!(s.find("index.html").is_some());
+    s.click("assets");
+    s.down();
+    s.up();
+    assert_eq!(s.app.servers.live[&1].folder, "/var/www/studio-site/assets");
+    assert!(s.find(words::EMPTY_FOLDER).is_some());
+    s.click("studio-site");
+    s.click("logs");
+    s.down();
+    s.up();
+    let live = &s.app.servers.live[&1];
+    assert!(live.folder.ends_with("studio-site") && live.trouble.is_some() && !live.entries.is_empty());
+    // The sign-in is known now: nobody is asked again.
+    s.click(words::DISCONNECT);
+    assert!(!s.app.servers.is_open(1));
+    s.click(words::CONNECT);
+    assert!(s.app.servers.is_open(1) && s.app.dialog.is_none());
+}
+
+#[test]
+fn z22_a_changed_key_and_a_changed_password() {
+    let (mut s, server) = with_a_server();
+    s.click(words::IT_MATCHES);
+    s.click(words::DISCONNECT);
+    server.heard.lock().unwrap().clear();
+    *server.key.lock().unwrap() = "second".into();
+    s.click(words::CONNECT);
+    assert!(s.find("SHA256:first").is_some() && s.find("SHA256:second").is_some());
+    s.click(words::DONT_CONNECT);
+    assert!(!s.app.servers.is_open(1) && server.heard.lock().unwrap().is_empty());
+    assert_eq!(s.app.servers.all[0].key.as_deref(), Some("first"), "not believed");
+
+    // The old key again, and a password that is no longer right.
+    *server.key.lock().unwrap() = "first".into();
+    s.app.servers.all[0].user = "you".into();
+    s.click(words::TRY_AGAIN);
+    assert!(s.find(&words::sign_in_to("nas.example")).is_some(), "asked for the one of another user");
+    s.write("wrong");
+    s.key(Named::Enter);
+    assert!(s.find(words::NOT_ACCEPTED).is_some());
+    s.write("right");
+    s.key(Named::Enter);
+    assert!(s.app.servers.is_open(1));
+
+    // Another address is another server: neither the key nor the password goes there.
+    server.heard.lock().unwrap().clear();
+    s.click(words::EDIT);
+    let host = crate::server_dialogs::Change::Host("other.example".into());
+    s.tell(Message::Dialog(s.app.dialog_number, Ask::Server(host)));
+    s.click(words::CONNECT);
+    assert!(s.app.servers.all[0].key.is_none() && server.heard.lock().unwrap().is_empty());
+}
+
+#[test]
+fn z22_removing_a_server_forgets_its_password() {
+    let (mut s, server) = with_a_server();
+    s.click(words::IT_MATCHES);
+    s.click(words::EDIT);
+    s.click(words::REMOVE_SERVER);
+    s.click(words::REMOVE_SERVER);
+    assert!(s.app.servers.all.is_empty() && server.kept.lock().unwrap().is_empty());
+    assert!(s.find(words::NO_SERVERS).is_some());
+}

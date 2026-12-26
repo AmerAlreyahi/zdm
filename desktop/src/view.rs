@@ -6,12 +6,16 @@ use zdm_ui_kit::{Icon, Inert, Line, MenuEntry, Nav, Shell};
 
 use crate::app::{App, Message, Page};
 use crate::kinds::Category;
-use crate::{dialogs, format, list, look, one, updates, words};
+use crate::{dialogs, format, list, look, one, server_view, updates, words};
 
 pub fn view(app: &App) -> Element<'_, Message> {
     let page = match app.page {
         Page::List(category) => list::view(app, category),
         Page::One(id) => app.get(id).map_or_else(|| list::view(app, None), |d| one::view(app, d)),
+        Page::Servers => server_view::all(app),
+        Page::Server(id) => {
+            app.servers.get(id).map_or_else(|| server_view::all(app), |s| server_view::one(app, s))
+        }
         Page::Settings => look::view(app),
     };
     let still = app.dialog.is_some() || app.menu.is_some();
@@ -31,7 +35,7 @@ fn frame(app: &App) -> Shell<'_, Message> {
     let of = |category| app.list.iter().filter(|d| Category::of(&d.name) == category).count();
     let kinds = Category::ALL.map(|c| {
         let here = Page::List(Some(c));
-        (c.name(), of(c), app.page == here, Message::Go(here))
+        (c.name(), Some(of(c)), app.page == here, Message::Go(here))
     });
     let open = app.list.iter().filter(|d| d.state != State::Done).count();
     let speed = format::total(app.list.iter().map(|d| d.speed));
@@ -48,19 +52,33 @@ fn frame(app: &App) -> Shell<'_, Message> {
         (true, 0) => words::NO_LIMIT.to_string(),
         (true, limit) => words::limit(&format::speed_line(limit)),
     };
+    let servers = app.servers.all.iter().map(|s| {
+        let here = Page::Server(s.id);
+        (s.name.as_str(), None, app.page == here, Message::Go(here))
+    });
     Shell {
         name: words::APP,
         search: &app.search,
         search_hint: words::SEARCH,
         on_search: Box::new(Message::Search),
-        nav: vec![Nav {
-            icon: Icon::Download,
-            label: words::DOWNLOADS,
-            count: (open > 0).then_some(open),
-            on: matches!(app.page, Page::List(None) | Page::One(_)),
-            press: Message::Go(Page::List(None)),
-            below: kinds.into(),
-        }],
+        nav: vec![
+            Nav {
+                icon: Icon::Download,
+                label: words::DOWNLOADS,
+                count: (open > 0).then_some(open),
+                on: matches!(app.page, Page::List(None) | Page::One(_)),
+                press: Message::Go(Page::List(None)),
+                below: kinds.into(),
+            },
+            Nav {
+                icon: Icon::Server,
+                label: words::SERVERS,
+                count: None,
+                on: app.page == Page::Servers,
+                press: Message::Go(Page::Servers),
+                below: servers.collect(),
+            },
+        ],
         foot: vec![Nav {
             icon: Icon::Gear,
             label: words::SETTINGS,

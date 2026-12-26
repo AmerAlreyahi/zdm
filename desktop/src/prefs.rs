@@ -80,19 +80,23 @@ impl Prefs {
         std::fs::read(file).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default()
     }
 
-    /// Written beside the old file first, so that a crash never leaves half of one.
     pub fn save(&self, file: &Path) -> std::io::Result<()> {
-        if let Some(folder) = file.parent() {
-            std::fs::create_dir_all(folder)?;
-        }
-        let new = file.with_extension("new");
-        let mut file_now = std::fs::File::create(&new)?;
-        file_now.write_all(&serde_json::to_vec_pretty(self)?)?;
-        // On the disk before the name changes, or a power cut leaves an empty file.
-        file_now.sync_all()?;
-        drop(file_now);
-        std::fs::rename(new, file)
+        write(file, self)
     }
+}
+
+/// Written beside the old file first, so that a crash never leaves half of one.
+pub fn write(file: &Path, what: &impl Serialize) -> std::io::Result<()> {
+    if let Some(folder) = file.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    let new = file.with_extension("new");
+    let mut file_now = std::fs::File::create(&new)?;
+    file_now.write_all(&serde_json::to_vec_pretty(what)?)?;
+    // On the disk before the name changes, or a power cut leaves an empty file.
+    file_now.sync_all()?;
+    drop(file_now);
+    std::fs::rename(new, file)
 }
 
 /// The folder for ZDM's own files, by the custom of each system.

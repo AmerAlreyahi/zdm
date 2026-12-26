@@ -1,5 +1,6 @@
 //! Every word the window says, in one place, so that other languages can follow.
 use zdm_protocol::Problem;
+use zdm_servers::Problem as ServerProblem;
 
 use crate::format;
 
@@ -525,5 +526,103 @@ pub fn problem(problem: &Problem) -> String {
         Problem::WrongChecksum => "This file isn’t what the site promised. Don’t open it.".into(),
         Problem::Unreachable => "The site didn’t answer after several tries.".into(),
         Problem::Other { message } => message.clone(),
+    }
+}
+
+// Servers
+pub const SERVERS: &str = "Servers";
+pub const ADD_SERVER: &str = "Add a server";
+pub const EDIT_SERVER: &str = "Edit the server";
+pub const EDIT: &str = "Edit";
+pub const REMOVE_SERVER: &str = "Remove the server";
+pub const NO_SERVERS: &str = "No servers yet";
+pub const NO_SERVERS_SUB: &str = "Add one of your own to see its files here. ZDM signs in over SSH.";
+pub const CONNECT: &str = "Connect";
+pub const DISCONNECT: &str = "Disconnect";
+pub const CONNECTED: &str = "Connected";
+pub const CONNECTING: &str = "Connecting…";
+pub const NOT_CONNECTED: &str = "Not connected";
+pub const NOT_OPEN: &str = "Not open";
+pub const NOT_OPEN_SUB: &str = "Connect to see its files.";
+pub const OPEN_FILES: &str = "Open files";
+pub const KIND: &str = "Kind";
+pub const SIGNS_IN_AS: &str = "Signs in as";
+pub const SFTP_SAFE: &str = "SFTP, encrypted";
+pub const CHANGED: &str = "Changed";
+pub const MODE_COLUMN: &str = "Mode";
+pub const OPENING: &str = "Opening…";
+pub const EMPTY_FOLDER: &str = "Empty folder";
+pub const EMPTY_FOLDER_SUB: &str = "There is nothing in here.";
+pub const FOLDER_ABOVE: &str = "Folder above";
+pub const LOOK_AGAIN: &str = "Refresh";
+pub const OPTIONAL: &str = "Optional";
+pub const ADDRESS: &str = "Address";
+pub const ADDRESS_BAD: &str = "Only the name or number of the server, like files.example.org.";
+pub const PORT: &str = "Port";
+pub const SIGN_IN_WITH: &str = "Sign in with";
+pub const PASSWORD: &str = "Password";
+pub const KEY_FILE: &str = "Key file";
+pub const KEY_AGENT: &str = "SSH agent";
+pub const KEY_AGENT_SUB: &str = "Uses the keys that the SSH agent of this computer holds.";
+pub const USER_NAME: &str = "User name";
+pub const KEY_WORDS: &str = "Password of the key";
+pub const ONLY_IF_LOCKED: &str = "Only if the key has one";
+pub const AS_BEFORE: &str = "As before";
+pub const CHOOSE_KEY: &str = "Choose the key file";
+pub const REMEMBER: &str = "Remember it";
+pub const REMEMBER_SUB: &str = "In this computer’s own password store, never in a file.";
+pub const SERVER_SUB: &str = "Before it signs in, ZDM shows you the key of a new server.";
+pub const SIGN_IN: &str = "Sign in";
+pub const NOT_ACCEPTED: &str = "That one wasn’t accepted.";
+pub const NEEDS_PASSWORD: &str = "Needs a password";
+pub const NOT_KEPT: &str =
+    "This computer has no password store that ZDM can use. You will be asked again next time.";
+pub const SERVERS_LOST: &str =
+    "The list of servers can’t be read. The old file was put aside, and the list begins empty.";
+pub const TRUST: &str = "Is this the right server?";
+pub const TRUST_WHERE: &str = "Whoever runs the server can tell you its fingerprint. ZDM remembers it, and warns you if it ever changes.";
+pub const IT_MATCHES: &str = "It matches, connect";
+pub const KEY_CHANGED: &str = "This server’s key has changed";
+pub const KEY_CHANGED_SUB: &str = "The server was set up again, or someone is standing between you and it. Ask whoever runs it first. Nothing was sent.";
+pub const KEY_BEFORE: &str = "Before";
+pub const KEY_NOW: &str = "Now";
+pub const TRUST_NEW: &str = "I know why, trust the new one";
+pub const DONT_CONNECT: &str = "Don’t connect";
+pub const REMOVE_SERVER_SUB: &str =
+    "Its address and password are forgotten here. Nothing on the server changes.";
+
+pub fn servers_saved(all: usize, open: usize) -> String {
+    format!("{all} saved, {open} open. Passwords stay in this computer’s own password store.")
+}
+
+pub fn connected_as(user: &str, host: &str) -> String {
+    format!("{user} on {host}")
+}
+
+pub fn sign_in_to(name: &str) -> String {
+    format!("Sign in to {name}")
+}
+
+pub fn trust_sub(host: &str) -> String {
+    format!("{host} is new to this computer. Compare its fingerprint before you sign in.")
+}
+
+pub fn more_files(count: usize) -> String {
+    format!("And {count} more that are not shown.")
+}
+
+pub fn server_problem(problem: &ServerProblem) -> String {
+    match problem {
+        ServerProblem::NewKey { .. } => "New server: its key has to be checked".into(),
+        ServerProblem::KeyChanged { .. } => "Its key has changed".into(),
+        ServerProblem::Refused => "The server didn’t accept the sign-in".into(),
+        ServerProblem::KeyLocked { .. } => "The key needs its password".into(),
+        ServerProblem::KeyUnreadable(why) => format!("The key file can’t be used: {why}"),
+        ServerProblem::NoAgent => "No SSH agent is running on this computer".into(),
+        ServerProblem::SecondStep => "The server asks for a second step, which ZDM can’t do yet".into(),
+        ServerProblem::Unreachable(why) => format!("The server can’t be reached: {why}"),
+        ServerProblem::NotFound => "This folder is not there".into(),
+        ServerProblem::NotAllowed => "You are not allowed to open this".into(),
+        ServerProblem::Other(why) => format!("The server said: {why}"),
     }
 }
