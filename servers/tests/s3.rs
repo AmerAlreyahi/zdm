@@ -207,3 +207,43 @@ async fn z28_uploads_and_changes() {
     assert!(shelf.make_new_folder(to, "/new-bucket".into()).await.is_err());
     assert!(photos.join("hello & bye.txt").exists() && !on.dir.join("shop/new-bucket").exists());
 }
+
+/// S3 shows a file under its name at once, so these two have to be noticed before.
+#[tokio::test(flavor = "multi_thread")]
+async fn z28_what_happens_meanwhile() {
+    let on = shop().await;
+    let shelf = open(&on).await;
+    let photos = on.dir.join("shop/photos");
+    let file = on.dir.join("send.bin");
+    // Sends it, and does something as soon as the first part is there.
+    let up = |name: &'static str, replace, meanwhile: Box<dyn FnOnce() + Send>| {
+        std::fs::write(&file, different(12_000_000)).unwrap();
+        let (shelf, to, file) = (shelf.clone(), on.to.clone(), file.clone());
+        async move {
+            let way = Arc::<Way>::default();
+            let its = way.clone();
+            let path = format!("/photos/{name}");
+            let work = tokio::spawn(async move { shelf.upload(to, &file, &path, replace, &its).await });
+            while way.sent.load(Ordering::Relaxed) == 0 && !work.is_finished() {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+            assert!(!work.is_finished(), "too quick for this test");
+            meanwhile();
+            work.await.unwrap()
+        }
+    };
+    // Somebody else puts one there.
+    let theirs = photos.join("both");
+    let put = theirs.clone();
+    let sent = up("both", false, Box::new(move || std::fs::write(put, "theirs").unwrap())).await;
+    assert_eq!(sent, Err(Problem::Exists));
+    assert_eq!(std::fs::read(theirs).unwrap(), b"theirs");
+    // It changes here. Nobody ever sees the mixture, also not in the place of the one before.
+    for (name, replace) in [("changed", false), ("hello & bye.txt", true)] {
+        let here = file.clone();
+        let sent = up(name, replace, Box::new(move || std::fs::write(here, "other").unwrap())).await;
+        assert!(matches!(sent, Err(Problem::Here(_))), "{sent:?}");
+    }
+    assert!(!photos.join("changed").exists());
+    assert_eq!(std::fs::read(photos.join("hello & bye.txt")).unwrap(), b"hello");
+}

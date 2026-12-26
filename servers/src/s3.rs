@@ -11,7 +11,7 @@ use sha2::{Digest as _, Sha256};
 use tokio::io::{AsyncReadExt as _, AsyncSeekExt as _};
 use zdm_core::remote::Bytes;
 
-use crate::change::{Target, Way, Who};
+use crate::change::{Seen, Target, Way, Who};
 use crate::xml::{self, Step, strange};
 use crate::{Address, Entry, Kind, Problem, SignIn, dav, is_a_name, shelf};
 
@@ -99,7 +99,9 @@ async fn refusal(answer: Response) -> Problem {
         ("RequestTimeTooSkewed", _) => Problem::Other("The clock of this computer is wrong.".into()),
         (_, 403) => Problem::NotAllowed,
         (_, 404) => Problem::NotFound,
-        (_, 412) => Problem::Exists,
+        // Another one is just being written there.
+        ("ConditionalRequestConflict", _) | (_, 412) => Problem::Exists,
+        ("NotImplemented", _) | (_, 501) => Problem::Other("NotImplemented".into()),
         (_, 300..=399) => Problem::Other("Its buckets are at another address.".into()),
         (_, 500..=599) => Problem::Unreachable(status.to_string()),
         ("", _) => Problem::Other(status.to_string()),
@@ -344,6 +346,11 @@ impl S3 {
         page(&words_of(self.ask("GET", &format!("/{bucket}"), &query, &[]).await?).await?)
     }
 
+    /// Asked right before, where a server doesn't know the condition.
+    async fn is_free(&self, path: &str) -> Result<(), Problem> {
+        if self.about(path).await?.is_some() { Err(Problem::Exists) } else { Ok(()) }
+    }
+
     fn in_a_bucket(path: &str) -> Result<(), Problem> {
         if split(path).1.is_empty() {
             return Err(Problem::Other("Buckets are made and deleted where you rent them.".into()));
@@ -365,15 +372,26 @@ impl S3 {
     pub(crate) async fn send(
         &self,
         file: &mut tokio::fs::File,
-        size: u64,
+        seen: &Seen,
         path: &str,
+        replace: bool,
         way: &Arc<Way>,
     ) -> Result<(), Problem> {
         way.sent.store(0, Ordering::Relaxed);
+        let size = seen.size;
         if size <= PART {
             let bytes = piece(file, 0, size).await?;
-            self.put(path, &[], bytes, way).await?;
-            return Ok(());
+            seen.is_the_same().await?;
+            if replace {
+                return self.put(path, &[], &[], bytes, way).await.map(drop);
+            }
+            return match self.put(path, &[], &[nothing_there()], bytes.clone(), way).await {
+                Err(why) if is_unknown(&why) => {
+                    self.is_free(path).await?;
+                    self.put(path, &[], &[], bytes, way).await.map(drop)
+                }
+                sent => sent.map(drop),
+            };
         }
         let xml = words_of(self.ask("POST", path, &[("uploads", "")], &[]).await?).await?;
         let mut upload = String::new();
@@ -385,7 +403,13 @@ impl S3 {
         if upload.is_empty() {
             return Err(strange());
         }
-        let done = self.send_parts(file, size, path, &upload, way).await;
+        let done = async {
+            let parts = self.send_parts(file, size, path, &upload, way).await?;
+            // Until now nobody can see it.
+            seen.is_the_same().await?;
+            self.join_parts(path, &upload, parts, replace).await
+        };
+        let done = done.await;
         if done.is_err() {
             // Parts that nobody wants any more would cost money.
             let _ = self.ask("DELETE", path, &[("uploadId", &upload)], &[]).await;
@@ -400,24 +424,46 @@ impl S3 {
         path: &str,
         upload: &str,
         way: &Arc<Way>,
-    ) -> Result<(), Problem> {
+    ) -> Result<String, Problem> {
         let each = PART.max(size.div_ceil(MOST_PARTS));
         let (mut at, mut number, mut parts) = (0, 1, String::new());
         while at < size {
             let bytes = piece(file, at, each.min(size - at)).await?;
             let count = bytes.len() as u64;
             let name = number.to_string();
-            let tag = self.put(path, &[("partNumber", &name), ("uploadId", upload)], bytes, way).await?;
+            let tag = self.put(path, &[("partNumber", &name), ("uploadId", upload)], &[], bytes, way).await?;
             let tag = tag.replace('&', "&amp;").replace('<', "&lt;").replace('"', "&quot;");
             parts += &format!("<Part><PartNumber>{number}</PartNumber><ETag>{tag}</ETag></Part>");
             (at, number) = (at + count, number + 1);
         }
+        Ok(parts)
+    }
+
+    /// Makes one file of the parts.
+    async fn join_parts(
+        &self,
+        path: &str,
+        upload: &str,
+        parts: String,
+        replace: bool,
+    ) -> Result<(), Problem> {
         let all = format!("<CompleteMultipartUpload>{parts}</CompleteMultipartUpload>");
-        let request = self.request("POST", path, &[("uploadId", upload)], &[])?.body(all);
-        let answer = self.send_it(request).await?;
-        if !answer.status().is_success() {
-            return Err(refusal(answer).await);
-        }
+        let ask = async |more: &[(&'static str, String)]| {
+            let request = self.request("POST", path, &[("uploadId", upload)], more)?.body(all.clone());
+            let answer = self.send_it(request).await?;
+            if answer.status().is_success() { Ok(answer) } else { Err(refusal(answer).await) }
+        };
+        let answer = if replace {
+            ask(&[]).await?
+        } else {
+            match ask(&[nothing_there()]).await {
+                Err(why) if is_unknown(&why) => {
+                    self.is_free(path).await?;
+                    ask(&[]).await?
+                }
+                answer => answer?,
+            }
+        };
         // It may say yes at first, and no in its words after a while.
         let mut whole = false;
         xml::read(&words_of(answer).await?, |step| {
@@ -431,6 +477,7 @@ impl S3 {
         &self,
         path: &str,
         query: &[(&str, &str)],
+        more: &[(&'static str, String)],
         bytes: Bytes,
         way: &Arc<Way>,
     ) -> Result<String, Problem> {
@@ -440,7 +487,7 @@ impl S3 {
             if way.stop.load(Ordering::Relaxed) {
                 return Err(Problem::Stopped);
             }
-            let request = self.request("PUT", path, query, &[])?.body(Body::from(bytes.clone()));
+            let request = self.request("PUT", path, query, more)?.body(Body::from(bytes.clone()));
             let answer = match self.send_it(request).await {
                 Ok(answer) if answer.status().is_success() => {
                     way.sent.fetch_add(size, Ordering::Relaxed);
@@ -450,6 +497,12 @@ impl S3 {
                 Ok(answer) => refusal(answer).await,
                 Err(problem) => problem,
             };
+            // The answer to an earlier try was lost: what is there now may be this very file, or that of somebody else.
+            if answer == Problem::Exists && tries > 0 {
+                return Err(Problem::Other(
+                    "The connection broke just then. Look whether the file is there".into(),
+                ));
+            }
             tries += 1;
             if !matches!(answer, Problem::Unreachable(_)) || tries >= TRIES {
                 return Err(answer);
@@ -487,8 +540,14 @@ impl S3 {
         if self.about(from).await? != Some(Kind::File) {
             return Err(Problem::Other("S3 can’t rename folders.".into()));
         }
-        let source = [("x-amz-copy-source", shelf::path(from))];
-        let answer = self.ask("PUT", to, &[], &source).await?;
+        let source = || ("x-amz-copy-source", shelf::path(from));
+        let answer = match self.ask("PUT", to, &[], &[source(), nothing_there()]).await {
+            Err(why) if is_unknown(&why) => {
+                self.is_free(to).await?;
+                self.ask("PUT", to, &[], &[source()]).await?
+            }
+            answer => answer?,
+        };
         // Nothing is deleted before the copy is there for sure: it may say no in its words after a yes.
         let mut copied = false;
         xml::read(&words_of(answer).await?, |step| copied |= matches!(step, Step::Open("CopyObjectResult")))?;
@@ -514,6 +573,16 @@ impl S3 {
             }
         }
     }
+}
+
+/// Only if nothing has this name: decided by the server itself, at the moment the file would appear.
+fn nothing_there() -> (&'static str, String) {
+    ("if-none-match", "*".into())
+}
+
+/// An answer of servers that don't know this condition.
+fn is_unknown(why: &Problem) -> bool {
+    matches!(why, Problem::Other(code) if code == "NotImplemented")
 }
 
 async fn piece(file: &mut tokio::fs::File, at: u64, size: u64) -> Result<Bytes, Problem> {

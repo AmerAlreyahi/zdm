@@ -1,6 +1,6 @@
 //! What changes something on a server: sending files, new folders, other names, deleting.
 use std::io::SeekFrom;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime};
@@ -81,6 +81,24 @@ fn still_there(path: &Path, open: std::fs::File) -> bool {
     let real = std::fs::canonicalize(path).is_ok_and(|real| real == path);
     let same = || Some(Handle::from_path(path).ok()? == Handle::from_file(open).ok()?);
     real && same() == Some(true)
+}
+
+/// A file as it was when it was chosen.
+pub(crate) struct Seen {
+    path: PathBuf,
+    pub size: u64,
+    changed: Option<SystemTime>,
+}
+
+impl Seen {
+    /// Asked before anybody on the server can see the file.
+    pub async fn is_the_same(&self) -> Result<(), Problem> {
+        let now = tokio::fs::File::open(&self.path).await.map_err(|e| local(&e))?;
+        if state(&now).await? != (self.size, self.changed) {
+            return Err(Problem::Here("The file changed while it was sent.".into()));
+        }
+        Ok(())
+    }
 }
 
 /// Where a file really goes: a link on the server stays, and what it leads to is written.
@@ -319,16 +337,17 @@ impl On {
     async fn send(
         &self,
         file: &mut tokio::fs::File,
-        size: u64,
+        seen: &Seen,
         part: &str,
-        who: Who,
+        (who, replace): (Who, bool),
         begun: &mut bool,
         way: &Arc<Way>,
     ) -> Result<(), Problem> {
+        let size = seen.size;
         match self {
             Self::Ssh(on) => on.send(file, size, part, who, begun, way).await,
             Self::Dav(on) => on.send(file, size, part, begun, way).await,
-            Self::S3(on) => on.send(file, size, part, way).await,
+            Self::S3(on) => on.send(file, seen, part, replace, way).await,
         }
     }
 
@@ -382,7 +401,8 @@ impl Shelf {
             return Err(Problem::Other("This name can’t be used.".into()));
         }
         let mut open = tokio::fs::File::open(file).await.map_err(|e| local(&e))?;
-        let before = state(&open).await?;
+        let (size, changed) = state(&open).await?;
+        let seen = Seen { path: file.to_path_buf(), size, changed };
         let about = open.metadata().await.map_err(|e| local(&e))?;
         let named = file.to_path_buf();
         let held = open.try_clone().await.map_err(|e| local(&e))?.into_std().await;
@@ -399,7 +419,7 @@ impl Shelf {
         let sent = loop {
             let work = async {
                 let on = self.on(&to).await?;
-                on.send(&mut open, before.0, &part, who, &mut begun, way).await
+                on.send(&mut open, &seen, &part, (who, replace), &mut begun, way).await
             };
             match work.await {
                 Ok(()) => break Ok(()),
@@ -422,11 +442,12 @@ impl Shelf {
         };
         let done = async {
             sent?;
-            let now = tokio::fs::File::open(file).await.map_err(|e| local(&e))?;
-            if state(&now).await? != before {
-                return Err(Problem::Here("The file changed while it was sent.".into()));
+            let on = self.on(&to).await?;
+            // S3 has asked by itself, before the file could be seen there.
+            if !matches!(on, On::S3(_)) {
+                seen.is_the_same().await?;
             }
-            self.on(&to).await?.settle(&part, &target.path, replace).await
+            on.settle(&part, &target.path, replace).await
         };
         let done = done.await;
         if done.is_err() && begun {
