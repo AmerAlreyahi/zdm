@@ -13,6 +13,8 @@ use crate::servers::{Link, Part, Status};
 use crate::{format, words};
 
 const EVERY: Duration = Duration::from_secs(3);
+/// Two readings closer together than this say nothing about a speed.
+const APART: f64 = 0.5;
 /// Readings in a line.
 const REMEMBERED: usize = 40;
 const LINE: f32 = 44.0;
@@ -60,7 +62,7 @@ impl Health {
         if now.memory > 0 {
             push(&mut self.memory, (now.memory_used as f64 / now.memory as f64) as f32);
         }
-        let before = self.last.as_ref().filter(|b| now.up > b.up && now.ticks > b.ticks);
+        let before = self.last.as_ref().filter(|b| now.up - b.up >= APART && now.ticks > b.ticks);
         if let Some(before) = before {
             let seconds = now.up - before.up;
             let speed = |now: u64, before: u64| (now.saturating_sub(before) as f64 / seconds) as f32;
@@ -326,5 +328,28 @@ mod tests {
         h.note(one);
         assert_eq!(h.processor.len(), 1);
         assert_eq!(h.memory.len(), 3);
+    }
+
+    #[test]
+    fn z25_no_server_can_break_the_picture() {
+        let of = |up, n| Reading {
+            up,
+            busy: n,
+            ticks: n,
+            memory: n,
+            memory_used: n,
+            received: n,
+            sent: n,
+            ..Reading::default()
+        };
+        let ends = [0.0, 1e-30, 0.4, 1.0, 1e12, f64::INFINITY, f64::NAN];
+        for (a, b) in ends.iter().flat_map(|a| ends.map(|b| (*a, b))) {
+            let mut h = Health::default();
+            h.note(of(a, 0));
+            h.note(of(b, u64::MAX));
+            h.note(of(b, 1));
+            let mut all = h.processor.iter().chain(&h.memory).chain(&h.down).chain([&h.up]);
+            assert!(all.all(|v| v.is_finite()), "{a} {b}");
+        }
     }
 }

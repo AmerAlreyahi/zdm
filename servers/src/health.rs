@@ -80,6 +80,11 @@ fn numbers(line: &str) -> Vec<u64> {
     line.split_whitespace().filter_map(|n| n.parse().ok()).collect()
 }
 
+/// A number that can be reckoned with: `parse` also takes `inf`, `NaN` and what is below nothing.
+fn amount(words: &str) -> Option<f64> {
+    words.parse::<f64>().ok().filter(|n| (0.0..=1e12).contains(n))
+}
+
 /// None if it isn't Linux.
 fn read(answer: &str) -> Option<Reading> {
     let part = |name: &str| {
@@ -101,7 +106,7 @@ fn read(answer: &str) -> Option<Reading> {
     if r.ticks == 0 {
         return None;
     }
-    let first = |name| part(name).next().and_then(|l| l.split_whitespace().next()?.parse::<f64>().ok());
+    let first = |name| part(name).next().and_then(|l| amount(l.split_whitespace().next()?));
     (r.up, r.load) = (first("uptime")?, first("loadavg").unwrap_or(0.0) as f32);
     let memory = |name: &str| {
         let line = part("meminfo").find_map(|l| l.strip_prefix(name)?.strip_prefix(':'))?;
@@ -149,7 +154,8 @@ fn read(answer: &str) -> Option<Reading> {
             continue;
         };
         let name = clean(&words.collect::<Vec<_>>().join(" "));
-        let (Ok(processor), Ok(memory)) = (processor.parse(), memory.parse::<u64>()) else { continue };
+        let (Some(processor), Ok(memory)) = (amount(processor), memory.parse::<u64>()) else { continue };
+        let processor = processor as f32;
         r.tasks.push(Running { name, user: clean(user), processor, memory: memory.saturating_mul(1024) });
     }
     Some(r)
@@ -246,6 +252,11 @@ mod tests {
             .replace("100 5 45", "18446744073709551615 18446744073709551615 1")
             .replace("8000 kB", "18446744073709551615 kB");
         assert!(read(&huge).is_some());
+        for odd in ["inf", "NaN", "-1", "1e300"] {
+            assert_eq!(read(&ANSWER.replace("1555200.5", odd)), None, "{odd}");
+            let r = read(&ANSWER.replace("0.71", odd).replace(" 6.1", odd)).unwrap();
+            assert!(r.load == 0.0 && r.tasks.iter().all(|t| t.processor.is_finite()), "{odd}");
+        }
         for cut in 0..ANSWER.len() {
             if let Some(half) = ANSWER.get(..cut) {
                 let _ = read(half);

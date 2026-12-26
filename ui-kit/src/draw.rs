@@ -58,6 +58,9 @@ impl<M> canvas::Program<M> for Chart {
             [one] => vec![*one; 2],
             many => many.to_vec(),
         };
+        // What can't be drawn would end the program.
+        let sound = |v: f32| if v.is_finite() { v.max(0.0) } else { 0.0 };
+        let values: Vec<f32> = values.into_iter().map(sound).collect();
         let highest = || values.iter().copied().fold(0.0, f32::max) * 1.3;
         let top = self.line.most.unwrap_or_else(highest);
         let points: Vec<Point> = values
