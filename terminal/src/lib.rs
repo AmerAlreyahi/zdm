@@ -6,6 +6,7 @@
 mod keys;
 
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Instant;
 
 use alacritty_terminal::event::{Event, EventListener};
 use alacritty_terminal::grid::{Dimensions, Scroll};
@@ -90,8 +91,32 @@ impl Terminal {
 
     /// Takes what the server sent, and returns what has to be sent back.
     pub fn feed(&mut self, bytes: &[u8]) -> Vec<u8> {
+        self.end_a_late_hold();
         self.parser.advance(&mut self.term, bytes);
         self.drawn.clear();
+        self.take_answers()
+    }
+
+    /// A program may ask to hold the picture until it has written all of it. Until when: then `tick` has to be called,
+    /// or a server that never lets go would freeze the picture.
+    pub fn held_until(&self) -> Option<Instant> {
+        self.parser.sync_timeout().sync_timeout()
+    }
+
+    /// Shows what was held back, if its time is over, and returns what has to be sent back.
+    pub fn tick(&mut self) -> Vec<u8> {
+        self.end_a_late_hold();
+        self.take_answers()
+    }
+
+    fn end_a_late_hold(&mut self) {
+        if self.held_until().is_some_and(|until| until <= Instant::now()) {
+            self.parser.stop_sync(&mut self.term);
+            self.drawn.clear();
+        }
+    }
+
+    fn take_answers(&self) -> Vec<u8> {
         std::mem::take(&mut self.answers.0.lock().unwrap_or_else(PoisonError::into_inner))
     }
 

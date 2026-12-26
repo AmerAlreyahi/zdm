@@ -48,6 +48,28 @@ fn z21_a_server_can_not_reach_out() {
 }
 
 #[test]
+fn z21_a_held_picture_is_let_go() {
+    let mut t = Terminal::new(80, 24);
+    assert_eq!(t.held_until(), None);
+    // A program that begins to write and never says that it is done.
+    t.feed(b"\x1b[?2026hhidden\x1b[6n");
+    assert_eq!(t.words(), "");
+    let until = t.held_until().expect("an end");
+    assert!(t.tick().is_empty() && t.words().is_empty(), "not before its time");
+    std::thread::sleep(until.saturating_duration_since(std::time::Instant::now()));
+    assert_eq!(t.tick(), b"\x1b[1;7R", "the question in it is answered as well");
+    assert_eq!((t.words().as_str(), t.held_until()), ("hidden", None));
+    // One that lets go in time is shown at once.
+    t.feed(b"\x1b[?2026h!\x1b[?2026l");
+    assert_eq!((t.words().as_str(), t.held_until()), ("hidden!", None));
+    // New bytes after the time let the old ones out first.
+    t.feed(b"\x1b[?2026h1");
+    std::thread::sleep(t.held_until().unwrap().saturating_duration_since(std::time::Instant::now()));
+    t.feed(b"2");
+    assert_eq!(t.words(), "hidden!12");
+}
+
+#[test]
 fn z21_pasted_words_can_not_run_by_themselves() {
     let mut t = Terminal::new(80, 24);
     assert_eq!(t.pasted("a\nb"), b"a\rb");
