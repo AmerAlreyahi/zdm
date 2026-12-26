@@ -539,7 +539,7 @@ pub const EDIT_SERVER: &str = "Edit the server";
 pub const EDIT: &str = "Edit";
 pub const REMOVE_SERVER: &str = "Remove the server";
 pub const NO_SERVERS: &str = "No servers yet";
-pub const NO_SERVERS_SUB: &str = "Add one of your own to see its files here, over SSH, WebDAV or S3.";
+pub const NO_SERVERS_SUB: &str = "Add one of your own to see its files here, over SSH, WebDAV, S3 or FTPS.";
 pub const CONNECT: &str = "Connect";
 pub const DISCONNECT: &str = "Disconnect";
 pub const CONNECTED: &str = "Connected";
@@ -551,6 +551,8 @@ pub const OPEN_FILES: &str = "Open files";
 pub const KIND: &str = "Kind";
 pub const SIGNS_IN_AS: &str = "Signs in as";
 pub const OPEN_DAV: &str = "WebDAV, not encrypted";
+pub const ADDRESS_BAD_FTP: &str = "An address like ftps://ftp.example.org. ZDM doesn’t speak FTP without encryption: everybody on the way could read your password.";
+pub const SERVER_SUB_FTP: &str = "FTP with encryption (TLS), as most web hosts have it.";
 pub const ACCESS_KEY: &str = "Access key";
 pub const SECRET_KEY: &str = "Secret key";
 pub const ADDRESS_BAD_S3: &str =
@@ -714,6 +716,8 @@ pub const MAKE_FOLDER: &str = "Make the folder";
 pub const RENAME: &str = "Rename";
 pub const NAME_BAD: &str = "A name can’t have a / in it.";
 pub const DELETE_THERE: &str = "Delete";
+pub const DELETE_SUB_FTP: &str =
+    "It is deleted on the server at once. This can’t be undone. Over FTP only empty folders can go.";
 pub const DELETE_SUB: &str =
     "It is deleted on the server at once, folders with everything in them. This can’t be undone.";
 pub const REPLACE: &str = "Replace";
@@ -775,6 +779,7 @@ pub fn kind_of(kind: Protocol) -> &'static str {
         Protocol::Sftp => "SFTP",
         Protocol::Dav | Protocol::OpenDav => "WebDAV",
         Protocol::S3 => "S3",
+        Protocol::Ftps => "FTPS",
     }
 }
 

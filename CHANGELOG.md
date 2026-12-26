@@ -15,6 +15,7 @@ Newest first. Versions follow [semver](https://semver.org).
 - WebDAV, for Nextcloud and storage boxes: folders, downloads in parts, uploads, renaming and deleting. A certificate that a NAS
   has made itself can be checked and trusted.
 - S3, as Amazon, Backblaze, Hetzner and MinIO have it: buckets, downloads in parts, uploads in parts, renaming files and deleting.
+- FTP with encryption (FTPS), as most web hosts have it. Never without.
 - What takes room on a server, folder by folder.
 - After a restart ZDM connects by itself to servers that downloads wait for.
 - A terminal on the server, with colours, copy and paste, and 10,000 lines to scroll back to.

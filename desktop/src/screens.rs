@@ -263,6 +263,11 @@ fn pictures() {
             tell(&mut on, Message::Dialog(number, Ask::Server(change)));
         }
         draw(&on, &name("ServerAddS3"));
+        for change in [Change::Kind(Protocol::Ftps), Change::Host("ftp://ftp.example.org".into())] {
+            let number = on.dialog_number;
+            tell(&mut on, Message::Dialog(number, Ask::Server(change)));
+        }
+        draw(&on, &name("ServerAddFtp"));
         tell(&mut on, Message::Servers(servers::Message::Ask(Some(1))));
         draw(&on, &name("ServerEdit"));
         let print = |c: &str| format!("SHA256:{}", c.repeat(21));

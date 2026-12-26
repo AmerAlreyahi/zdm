@@ -448,7 +448,7 @@ pub fn view<'a>(app: &'a App, dialog: &'a Dialog) -> Element<'a, AppMessage> {
         Dialog::Server(draft) => server_dialogs::edit(app, to, draft),
         Dialog::RemoveServer(id) => server_dialogs::remove(app, to, *id),
         Dialog::Name { from, name, .. } => server_dialogs::name(app, to, from.as_deref(), name),
-        Dialog::DeleteFiles { paths, .. } => server_dialogs::delete(app, to, paths),
+        Dialog::DeleteFiles { id, paths } => server_dialogs::delete(app, to, *id, paths),
         Dialog::StopContainer { id, name } => health::stop(app, *id, name),
         Dialog::Log { name, term } => health::log(app, name, term),
         Dialog::Replace { plan, .. } => server_dialogs::replace(app, to, plan),
