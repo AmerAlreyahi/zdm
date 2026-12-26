@@ -24,8 +24,8 @@ pub enum With {
 pub struct Draft {
     id: u32,
     new: bool,
-    /// Over SSH, or WebDAV with one address for everything.
-    dav: bool,
+    /// Over SSH, or one with a single address for everything.
+    kind: Protocol,
     name: String,
     host: String,
     port: String,
@@ -38,7 +38,7 @@ pub struct Draft {
 
 #[derive(Debug, Clone)]
 pub enum Change {
-    Dav(bool),
+    Kind(Protocol),
     Name(String),
     Host(String),
     Port(String),
@@ -64,7 +64,9 @@ impl Draft {
         Self {
             id: old.map_or_else(|| all.iter().map(|s| s.id).max().unwrap_or(0) + 1, |s| s.id),
             new: old.is_none(),
-            dav: old.is_some_and(|s| s.kind != Protocol::Sftp),
+            // With and without https is one kind here: the address says which.
+            kind: old
+                .map_or(Protocol::Sftp, |s| if s.kind == Protocol::OpenDav { Protocol::Dav } else { s.kind }),
             name: text(|s| &s.name),
             host: old.map(address_of).unwrap_or_default(),
             port: old.map_or(SSH_PORT, |s| s.port).to_string(),
@@ -76,17 +78,22 @@ impl Draft {
         }
     }
 
+    /// One address says it all, and there is only a password.
+    fn has_address(&self) -> bool {
+        self.kind != Protocol::Sftp
+    }
+
     /// The server, once enough is written to reach it.
     pub fn ready(&self) -> Option<Saved> {
-        let Place { kind, host, port, start } = if self.dav {
-            dav_of(&self.host)?
+        let Place { kind, host, port, start } = if self.has_address() {
+            dav_of(self.kind, &self.host)?
         } else {
             let port = self.port.trim().parse().ok().filter(|p| *p > 0)?;
             Place { kind: Protocol::Sftp, host: host_of(&self.host)?, port, start: String::new() }
         };
         let user = self.user.trim();
         let way = match self.with {
-            _ if self.dav => Way::Password,
+            _ if self.has_address() => Way::Password,
             With::Password => Way::Password,
             With::Key => Way::Key { file: Some(self.file.trim()).filter(|f| !f.is_empty()).map(Into::into)? },
             With::Agent => Way::Agent,
@@ -98,7 +105,7 @@ impl Draft {
     }
 
     fn typed(&self) -> Option<Hidden> {
-        ((self.dav || self.with != With::Agent) && !self.password.is_empty())
+        ((self.has_address() || self.with != With::Agent) && !self.password.is_empty())
             .then(|| Hidden(self.password.clone()))
     }
 }
@@ -111,7 +118,8 @@ struct Place {
 }
 
 /// `https://nas.example/dav`, or the same without its first word. `http` only if somebody writes it.
-fn dav_of(words: &str) -> Option<Place> {
+/// S3 is never without.
+fn dav_of(kind: Protocol, words: &str) -> Option<Place> {
     let words = words.trim();
     if words.contains(|c: char| c.is_whitespace() || c.is_control()) {
         return None;
@@ -119,8 +127,8 @@ fn dav_of(words: &str) -> Option<Place> {
     let whole = if words.contains("://") { words.to_string() } else { format!("https://{words}") };
     let url = Url::parse(&whole).ok()?;
     let kind = match url.scheme() {
-        "https" => Protocol::Dav,
-        "http" => Protocol::OpenDav,
+        "https" => kind,
+        "http" if kind == Protocol::Dav => Protocol::OpenDav,
         _ => return None,
     };
     // A password in the address would stay in the list of servers.
@@ -136,7 +144,7 @@ fn dav_of(words: &str) -> Option<Place> {
 fn address_of(server: &Saved) -> String {
     let (scheme, usual) = match server.kind {
         Protocol::Sftp => return server.host.clone(),
-        Protocol::Dav => ("https", 443),
+        Protocol::Dav | Protocol::S3 => ("https", 443),
         Protocol::OpenDav => ("http", 80),
     };
     let port = if server.port == usual { String::new() } else { format!(":{}", server.port) };
@@ -158,7 +166,7 @@ impl App {
     pub fn change_server(&mut self, number: u64, message: Message) -> Task<AppMessage> {
         match (&mut self.dialog, message) {
             (Some(Dialog::Server(draft)), Message::Server(change)) => match change {
-                Change::Dav(on) => draft.dav = on,
+                Change::Kind(kind) => draft.kind = kind,
                 Change::Name(name) => draft.name = name,
                 Change::Host(host) => draft.host = host,
                 Change::Port(port) => draft.port = port,
@@ -258,21 +266,38 @@ pub fn edit<'a>(app: &'a App, to: Say, draft: &'a Draft) -> Element<'a, AppMessa
         field.on_submit = Some(to.say(Message::Send));
         field
     };
-    let example = if draft.dav { "https://nas.example.org/dav" } else { "files.example.org" };
+    let example = match draft.kind {
+        Protocol::Sftp => "files.example.org",
+        Protocol::S3 => "https://s3.example.org/bucket",
+        Protocol::Dav | Protocol::OpenDav => "https://nas.example.org/dav",
+    };
+    let (single, s3) = (draft.has_address(), draft.kind == Protocol::S3);
     let mut host = field(&draft.host, example, Some(Icon::Server), Change::Host);
     host.id = Some(FIRST);
-    let place = dav_of(&draft.host).filter(|_| draft.dav);
-    let good = if draft.dav { place.is_some() } else { host_of(&draft.host).is_some() };
+    let place = dav_of(draft.kind, &draft.host).filter(|_| single);
+    let good = if single { place.is_some() } else { host_of(&draft.host).is_some() };
     let bad = !draft.host.trim().is_empty() && !good;
-    let bad_says = if draft.dav { words::ADDRESS_BAD_DAV } else { words::ADDRESS_BAD };
-    let kind = |words: &str, dav| (words.to_string(), draft.dav == dav, say(Change::Dav(dav)));
+    let bad_says = match draft.kind {
+        Protocol::Sftp => words::ADDRESS_BAD,
+        Protocol::S3 => words::ADDRESS_BAD_S3,
+        Protocol::Dav | Protocol::OpenDav => words::ADDRESS_BAD_DAV,
+    };
+    let kind = |words: &str, kind| (words.to_string(), draft.kind == kind, say(Change::Kind(kind)));
     let port = ui.field(field(&draft.port, "22", None, Change::Port));
     let with = |words: &str, with| (words.to_string(), draft.with == with, say(Change::With(with)));
     let mut body = vec![
         ui.labelled(words::NAME, ui.field(field(&draft.name, words::OPTIONAL, None, Change::Name)), None),
-        ui.labelled(words::KIND, ui.choice(vec![kind("SFTP (SSH)", false), kind("WebDAV", true)]), None),
+        ui.labelled(
+            words::KIND,
+            ui.choice(vec![
+                kind("SFTP (SSH)", Protocol::Sftp),
+                kind("WebDAV", Protocol::Dav),
+                kind("S3", Protocol::S3),
+            ]),
+            None,
+        ),
         row![ui.labelled(words::ADDRESS, ui.field(host), bad.then(|| bad_says.into()))]
-            .push((!draft.dav).then(|| {
+            .push((!single).then(|| {
                 iced::widget::container(ui.labelled(words::PORT, port, None)).width(dim::SHORT_FIELD)
             }))
             .spacing(gap::L)
@@ -281,7 +306,7 @@ pub fn edit<'a>(app: &'a App, to: Say, draft: &'a Draft) -> Element<'a, AppMessa
     if place.is_some_and(|p| p.kind == Protocol::OpenDav) {
         body.push(ui.notice(words::NOT_ENCRYPTED.into(), Tone::Warn));
     }
-    if !draft.dav {
+    if !single {
         body.push(ui.labelled(
             words::SIGN_IN_WITH,
             ui.choice(vec![
@@ -292,15 +317,17 @@ pub fn edit<'a>(app: &'a App, to: Say, draft: &'a Draft) -> Element<'a, AppMessa
             None,
         ));
     }
+    let (user_name, secret) =
+        if s3 { (words::ACCESS_KEY, words::SECRET_KEY) } else { (words::USER_NAME, words::PASSWORD) };
     body.push(ui.labelled(
-        words::USER_NAME,
-        ui.field(field(&draft.user, words::USER_NAME, Some(Icon::User), Change::User)),
+        user_name,
+        ui.field(field(&draft.user, user_name, Some(Icon::User), Change::User)),
         None,
     ));
-    let way = if draft.dav { With::Password } else { draft.with };
+    let way = if single { With::Password } else { draft.with };
     let kept = if draft.new { "" } else { words::AS_BEFORE };
     match way {
-        With::Password => body.push(password(app, to, words::PASSWORD, kept, &draft.password)),
+        With::Password => body.push(password(app, to, secret, kept, &draft.password)),
         With::Key => {
             let file = ui.field(field(&draft.file, "~/.ssh/id_ed25519", Some(Icon::Key), Change::File));
             let browse = Some(say(Change::Browse));
@@ -323,7 +350,11 @@ pub fn edit<'a>(app: &'a App, to: Say, draft: &'a Draft) -> Element<'a, AppMessa
     ];
     body.push(ui.between(left, yes.spacing(gap::M)));
     let title = if draft.new { words::ADD_SERVER } else { words::EDIT_SERVER };
-    let sub = if draft.dav { words::SERVER_SUB_DAV } else { words::SERVER_SUB };
+    let sub = match draft.kind {
+        Protocol::Sftp => words::SERVER_SUB,
+        Protocol::S3 => words::SERVER_SUB_S3,
+        Protocol::Dav | Protocol::OpenDav => words::SERVER_SUB_DAV,
+    };
     let head = Head { icon: None, title: title.into(), sub: Some(sub.into()), close: words::CLOSE };
     ui.dialog(head, dim::DIALOG, AppMessage::CloseDialog, body)
 }
@@ -580,15 +611,18 @@ mod tests {
             ("two words", None),
         ];
         for (words, is) in table {
-            let place = dav_of(words);
+            let place = dav_of(Protocol::Dav, words);
             assert_eq!(place.as_ref().map(|p| (p.kind, p.port, p.start.as_str())), is, "{words}");
             // Shown again in the dialog it means the same.
             let mut draft = Draft::of(&[], None);
-            (draft.dav, draft.host, draft.user) = (true, words.into(), "me".into());
+            (draft.kind, draft.host, draft.user) = (Protocol::Dav, words.into(), "me".into());
             let Some(saved) = draft.ready() else { continue };
-            let again = dav_of(&address_of(&saved)).unwrap();
+            let again = dav_of(Protocol::Dav, &address_of(&saved)).unwrap();
             assert_eq!((again.kind, again.port, again.start), (saved.kind, saved.port, saved.start));
             assert_eq!(saved.way, Way::Password);
         }
+        let s3 = |words| dav_of(Protocol::S3, words).map(|p| (p.kind, p.start));
+        assert_eq!(s3("https://s3.example.org/photos"), Some((Protocol::S3, "/photos".into())));
+        assert_eq!(s3("http://s3.example.org/photos"), None);
     }
 }

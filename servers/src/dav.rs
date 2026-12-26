@@ -8,7 +8,6 @@ use std::time::{Duration, SystemTime};
 
 use futures_util::stream;
 use percent_encoding::percent_decode_str;
-use quick_xml::events::Event;
 use reqwest::{Body, Client, Method, Response, StatusCode, Url, header};
 use tokio::io::{AsyncReadExt as _, AsyncSeekExt as _};
 use tokio::net::TcpStream;
@@ -16,6 +15,7 @@ use zdm_core::remote::Bytes;
 
 use crate::cert::Check;
 use crate::change::{Target, Way, Who};
+use crate::xml::{self, Step};
 use crate::{Address, Entry, Kind, Problem, Protocol, SignIn, is_a_name, shelf};
 
 const PIECE: usize = 256 * 1024;
@@ -134,60 +134,30 @@ struct Told {
     changed: Option<i64>,
 }
 
-/// Reads the answer to `ASK`. Knows nothing of entities a document defines itself, which could grow without end.
+/// Reads the answer to `ASK`.
 fn read(xml: &str) -> Result<Vec<Told>, Problem> {
-    let strange = || Problem::Other("ZDM doesn’t understand its answer. Is this a WebDAV address?".into());
-    let mut reader = quick_xml::Reader::from_str(xml);
-    let (mut all, mut one, mut words): (Vec<Told>, Option<Told>, String) = (Vec::new(), None, String::new());
-    loop {
-        match reader.read_event().map_err(|_| strange())? {
-            Event::Start(tag) => {
-                words.clear();
-                match tag.local_name().as_ref() {
-                    b"response" => {
-                        one = Some(Told { path: String::new(), folder: false, size: None, changed: None });
-                    }
-                    b"collection" => one.iter_mut().for_each(|o| o.folder = true),
-                    _ => {}
-                }
-            }
-            Event::Empty(tag) if tag.local_name().as_ref() == b"collection" => {
-                one.iter_mut().for_each(|o| o.folder = true);
-            }
-            Event::Text(text) => words += &text.decode().map_err(|_| strange())?,
-            Event::CData(text) => words += &text.decode().map_err(|_| strange())?,
-            Event::GeneralRef(what) => {
-                let name = what.decode().map_err(|_| strange())?;
-                if let Ok(Some(c)) = what.resolve_char_ref() {
-                    words.push(c);
-                } else {
-                    words += quick_xml::escape::resolve_predefined_entity(&name).ok_or_else(strange)?;
-                }
-            }
-            Event::End(tag) => {
-                let said = words.trim();
-                match (tag.local_name().as_ref(), &mut one) {
-                    (b"href", Some(one)) if one.path.is_empty() => {
-                        // A whole address, or only its path.
-                        let path = match said.split_once("://") {
-                            Some((_, rest)) => rest.find('/').map_or("/", |at| &rest[at..]),
-                            None => said,
-                        };
-                        let path = path.split(['?', '#']).next().unwrap_or_default();
-                        one.path = percent_decode_str(path).decode_utf8_lossy().into_owned();
-                    }
-                    (b"getcontentlength", Some(one)) => one.size = said.parse().ok(),
-                    (b"getlastmodified", Some(one)) => one.changed = date(said),
-                    (b"response", _) => all.extend(one.take().filter(|o| !o.path.is_empty())),
-                    _ => {}
-                }
-                words.clear();
-            }
-            Event::Eof => break,
-            _ => {}
+    let (mut all, mut one): (Vec<Told>, Option<Told>) = (Vec::new(), None);
+    xml::read(xml, |step| match (step, &mut one) {
+        (Step::Open("response"), _) => {
+            one = Some(Told { path: String::new(), folder: false, size: None, changed: None });
         }
-    }
-    if all.is_empty() { Err(strange()) } else { Ok(all) }
+        (Step::Open("collection"), Some(one)) => one.folder = true,
+        (Step::Close("href", said), Some(one)) if one.path.is_empty() => {
+            // A whole address, or only its path.
+            let said = said.trim();
+            let path = match said.split_once("://") {
+                Some((_, rest)) => rest.find('/').map_or("/", |at| &rest[at..]),
+                None => said,
+            };
+            let path = path.split(['?', '#']).next().unwrap_or_default();
+            one.path = percent_decode_str(path).decode_utf8_lossy().into_owned();
+        }
+        (Step::Close("getcontentlength", said), Some(one)) => one.size = said.trim().parse().ok(),
+        (Step::Close("getlastmodified", said), Some(one)) => one.changed = date(said.trim()),
+        (Step::Close("response", _), one) => all.extend(one.take().filter(|o| !o.path.is_empty())),
+        _ => {}
+    })?;
+    if all.is_empty() { Err(xml::strange()) } else { Ok(all) }
 }
 
 fn date(words: &str) -> Option<i64> {
@@ -197,6 +167,19 @@ fn date(words: &str) -> Option<i64> {
 
 fn bare(path: &str) -> &str {
     path.trim_end_matches('/')
+}
+
+/// A client that goes nowhere but where it is sent, and asks a person about certificates nobody vouches for.
+pub(crate) fn client(known: Option<&str>) -> Result<(Arc<Check>, reqwest::ClientBuilder), Problem> {
+    let (check, tls) = Check::new(known)?;
+    let http = Client::builder()
+        .tls_backend_preconfigured(tls)
+        .redirect(reqwest::redirect::Policy::none())
+        .referer(false)
+        .user_agent(concat!("ZDM/", env!("CARGO_PKG_VERSION")))
+        .connect_timeout(Duration::from_secs(20))
+        .read_timeout(Duration::from_secs(60));
+    Ok((check, http))
 }
 
 impl Dav {
@@ -221,14 +204,7 @@ impl Dav {
         } else {
             None
         };
-        let (check, tls) = Check::new(known)?;
-        let mut http = Client::builder()
-            .tls_backend_preconfigured(tls)
-            .redirect(reqwest::redirect::Policy::none())
-            .referer(false)
-            .user_agent(concat!("ZDM/", env!("CARGO_PKG_VERSION")))
-            .connect_timeout(Duration::from_secs(20))
-            .read_timeout(Duration::from_secs(60));
+        let (check, mut http) = client(known)?;
         if to.kind == Protocol::OpenDav {
             // A proxy of the system would read the password, and lead past the address that is watched.
             http = http.no_proxy();

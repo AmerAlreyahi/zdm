@@ -312,6 +312,7 @@ impl On {
         match self {
             Self::Ssh(on) => on.target(path, replace).await,
             Self::Dav(on) => on.target(path, replace).await,
+            Self::S3(on) => on.target(path, replace).await,
         }
     }
 
@@ -327,6 +328,7 @@ impl On {
         match self {
             Self::Ssh(on) => on.send(file, size, part, who, begun, way).await,
             Self::Dav(on) => on.send(file, size, part, begun, way).await,
+            Self::S3(on) => on.send(file, size, part, way).await,
         }
     }
 
@@ -334,6 +336,8 @@ impl On {
         match self {
             Self::Ssh(on) => on.settle(part, target, replace).await,
             Self::Dav(on) => on.settle(part, target, replace).await,
+            // It has its own name already.
+            Self::S3(_) => Ok(()),
         }
     }
 
@@ -341,7 +345,14 @@ impl On {
         match self {
             Self::Ssh(on) => in_time(async { Ok(on.files.remove_file(part).await?) }).await,
             Self::Dav(on) => on.delete(part).await,
+            // There is never half of one, and what was there before stays.
+            Self::S3(_) => Ok(()),
         }
+    }
+
+    /// The name a file has while it is sent.
+    fn part_name(&self, target: &str) -> String {
+        if matches!(self, Self::S3(_)) { target.into() } else { part_name(target) }
     }
 }
 
@@ -351,6 +362,7 @@ macro_rules! each {
         match $on {
             On::Ssh($on_it) => $call,
             On::Dav($on_it) => $call,
+            On::S3($on_it) => $call,
         }
     };
 }
@@ -378,9 +390,11 @@ impl Shelf {
         if !same.unwrap_or(false) {
             return Err(Problem::Here("It was moved, or a link was put in its place.".into()));
         }
-        let target = self.on(&to).await?.target(path, replace).await?;
+        let on = self.on(&to).await?;
+        let target = on.target(path, replace).await?;
         let who = target.who.unwrap_or_else(|| like_here(&about));
-        let part = part_name(&target.path);
+        let part = on.part_name(&target.path);
+        drop(on);
         let (mut begun, mut tries, mut furthest) = (false, 0, 0);
         let sent = loop {
             let work = async {
