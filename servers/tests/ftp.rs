@@ -210,8 +210,20 @@ async fn z29_uploads_and_changes() {
     for file in ["My films/a", "My films/deep/b c", "My films/deep/deeper/deep/d", "My films/other one/e"] {
         std::fs::write(home.join(file), "x").unwrap();
     }
+    // A link in it, and one by itself: they go, and what they lead to stays.
+    #[cfg(unix)]
+    {
+        std::fs::create_dir(on.dir.join("ftp/precious")).unwrap();
+        std::fs::write(on.dir.join("ftp/precious/keep"), "keep").unwrap();
+        std::os::unix::fs::symlink("../../precious", home.join("My films/link")).unwrap();
+        std::os::unix::fs::symlink("../precious", home.join("alone")).unwrap();
+        shelf.clone().delete(to.clone(), at("alone")).await.unwrap();
+        assert!(home.join("alone").symlink_metadata().is_err());
+    }
     shelf.clone().delete(to.clone(), at("My films")).await.unwrap();
     assert!(!home.join("My films").exists() && on.dir.join("ftp/outside.txt").exists());
+    #[cfg(unix)]
+    assert!(on.dir.join("ftp/precious/keep").exists(), "deleted through a link");
     assert_eq!(shelf.clone().delete(to.clone(), at("My films")).await, Err(Problem::NotFound));
     shelf.clone().take(to.clone()).await;
     assert!(matches!(shelf.look(to, None).await, Err(Problem::Unreachable(_))));

@@ -1,4 +1,5 @@
 //! Files over FTP with TLS (FTPS). Never without: the password would be read by everybody on the way.
+use std::collections::HashMap;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant, UNIX_EPOCH};
@@ -107,8 +108,7 @@ async fn stand(line: &mut Open, folder: &str) -> Result<String, Problem> {
 /// Some servers say only where one asked to go, not where one is. So it is also looked at right before. FTP can't do both in
 /// one step: whoever may write around this folder could still swap it in the moment between.
 async fn enter(line: &mut Open, around: &str, name: &str) -> Result<String, Problem> {
-    let there = in_time(look(line)).await?;
-    if !there.iter().any(|e| e.name == name && e.kind == Kind::Folder) {
+    if in_time(truth(line)).await?.get(name) != Some(&Kind::Folder) {
         return Err(changed());
     }
     let is = format!("{}/{name}", around.trim_end_matches('/'));
@@ -132,8 +132,12 @@ async fn empty(line: &mut Open, base: &str, name: &str) -> Result<(), Problem> {
             let around = way.last().map_or(base, |w| &w.0);
             let here = enter(line, around, &name).await?;
             let mut folders = Vec::new();
-            for entry in in_time(look(line)).await? {
-                if entry.kind == Kind::Folder {
+            let (all, truth) = (in_time(look(line)).await?, in_time(truth(line)).await?);
+            // All of it is clear before the first is deleted.
+            let all: Vec<(bool, Entry)> =
+                all.into_iter().map(|e| Ok((is_folder(&e, &truth)?, e))).collect::<Result<_, Problem>>()?;
+            for (goes_in, entry) in all {
+                if goes_in {
                     folders.push(entry.name);
                 } else {
                     in_time(async { Ok(line.rm(&entry.name).await?) }).await?;
@@ -166,15 +170,50 @@ async fn look(line: &mut Open) -> Result<Vec<Entry>, Problem> {
         Err(e) => return Err(e.into()),
     };
     let words = words.ok_or_else(|| Problem::Other("This folder is too large.".into()))?;
-    let read = |line: &str| {
-        if exact {
-            return ListParser::parse_mlsd(line).ok();
-        }
-        ListParser::parse_posix(line).or_else(|_| ListParser::parse_dos(line)).ok()
-    };
+    let read = |line: &str| if exact { ListParser::parse_mlsd(line).ok() } else { old_line(line) };
     let mut all: Vec<Entry> = words.lines().filter_map(read).filter_map(|l| entry(&l)).collect();
     all.sort_by_cached_key(|e| (e.kind != Kind::Folder, e.name.to_lowercase(), e.name.clone()));
     Ok(all)
+}
+
+/// A line of the older listing, as `ls -l` or Windows writes it.
+fn old_line(line: &str) -> Option<Line> {
+    ListParser::parse_posix(line).or_else(|_| ListParser::parse_dos(line)).ok()
+}
+
+/// What the names in the folder this connection stands in really are.
+///
+/// The newer listing says of a link to a folder on some servers that it is a folder. Whoever empties that deletes files
+/// somewhere else. The older one is `ls -l`, which shows links as links.
+async fn truth(line: &mut Open) -> Result<HashMap<String, Kind>, Problem> {
+    // The first also shows the hidden ones. Not every server knows it, and some look for a file with that name.
+    for command in ["LIST -a", "LIST"] {
+        let words = match said(line, command).await {
+            Err(FtpError::UnexpectedResponse(_)) if command != "LIST" => continue,
+            words => words?,
+        };
+        let words = words.ok_or_else(|| Problem::Other("This folder is too large.".into()))?;
+        let lines = words.lines().filter_map(old_line).filter_map(|l| entry(&l));
+        let all: HashMap<String, Kind> = lines.map(|e| (e.name, e.kind)).collect();
+        if !all.is_empty() {
+            return Ok(all);
+        }
+    }
+    Ok(HashMap::new())
+}
+
+/// Whether to go into this one to empty it. False for all that can be deleted by its name, links among them.
+fn is_folder(entry: &Entry, truth: &HashMap<String, Kind>) -> Result<bool, Problem> {
+    match truth.get(&entry.name) {
+        Some(Kind::Link) => Ok(false),
+        Some(kind) if *kind == entry.kind => Ok(entry.kind == Kind::Folder),
+        // A file is deleted by its name, and nothing else goes with it.
+        _ if entry.kind == Kind::File => Ok(false),
+        _ => Err(Problem::Other(format!(
+            "The server doesn’t say whether {} is a folder or a link, so nothing in it was deleted.",
+            entry.name
+        ))),
+    }
 }
 
 /// The whole answer to a command that is answered like a file. None if it is too long.
@@ -418,10 +457,14 @@ impl Ftp {
     /// Deletes a file, or a folder with everything in it. A link goes, what it leads to stays.
     pub async fn delete(&self, path: &str) -> Result<(), Problem> {
         let path = plain(path)?.trim_end_matches('/');
-        match self.about(path).await? {
-            None => return Err(Problem::NotFound),
-            Some(there) if there.kind != Kind::Folder => return self.remove_file(path).await,
-            Some(_) => {}
+        let Some(there) = self.about(path).await? else { return Err(Problem::NotFound) };
+        let around_it = plain(around(path).0)?;
+        let known = self.ask(async |line| {
+            line.cwd(around_it).await?;
+            truth(line).await
+        });
+        if !is_folder(&there, &known.await?)? {
+            return self.remove_file(path).await;
         }
         let (folder, name) = around(path);
         // All on one connection that stands in the folder it empties, and names without a way. Where the server really goes
@@ -470,5 +513,41 @@ impl Reading {
             Ok(None)
         })
         .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn z29_a_link_is_never_taken_for_a_folder() {
+        let newer = |line: &str| entry(&ListParser::parse_mlsd(line).unwrap()).unwrap();
+        let older = |lines: &str| -> HashMap<String, Kind> {
+            lines.lines().filter_map(old_line).filter_map(|l| entry(&l)).map(|e| (e.name, e.kind)).collect()
+        };
+        // Both say "folder" in the newer listing.
+        let (real, link) = (
+            newer("type=dir;modify=20261223213000; photos"),
+            newer("type=dir;modify=20261223213000; everything"),
+        );
+        assert_eq!((real.kind, link.kind), (Kind::Folder, Kind::Folder));
+        let file = newer("type=file;size=5;modify=20261223213000; a.txt");
+        let unix = older(
+            "drwxr-xr-x 2 me me 4096 Dec 23 21:30 photos\r\nlrwxrwxrwx 1 me me 9 Dec 23 21:30 everything -> /srv/all\r\n\
+             -rw-r--r-- 1 me me 5 Dec 23 21:30 a.txt\r\n",
+        );
+        assert_eq!(is_folder(&real, &unix), Ok(true));
+        assert_eq!(is_folder(&link, &unix), Ok(false), "only the link itself is deleted");
+        assert_eq!(is_folder(&file, &unix), Ok(false));
+        // Windows shows a link in its own way, which is not that of a folder.
+        let windows = older(
+            "12-23-26  09:30PM  <DIR>  photos\r\n12-23-26  09:30PM  <SYMLINKD>  everything [D:\\all]\r\n",
+        );
+        assert_eq!(is_folder(&real, &windows), Ok(true));
+        assert!(is_folder(&link, &windows).is_err());
+        // One that isn't in the older listing is not touched.
+        assert!(is_folder(&link, &HashMap::new()).is_err());
+        assert_eq!(is_folder(&file, &HashMap::new()), Ok(false));
     }
 }
