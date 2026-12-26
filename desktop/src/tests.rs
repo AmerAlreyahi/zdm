@@ -883,6 +883,14 @@ fn z22_what_is_forgotten_is_gone_from_the_store() {
     assert!(s.app.servers.is_open(1) && kept().is_empty(), "an edit of the name brought it back");
     edit(&mut s, Change::Remember(true));
     assert_eq!(kept(), ["me@nas.example:22"]);
+    // A slow store that is done only after the person has changed their mind.
+    edit(&mut s, Change::Remember(false));
+    let (name, late) = ("me@nas.example:22".to_string(), zdm_protocol::door::Hidden("right".into()));
+    server.kept.lock().unwrap().insert(name.clone(), late);
+    s.tell(Message::Servers(crate::servers::Message::Kept(name, true)));
+    assert!(kept().is_empty(), "it came back");
+    edit(&mut s, Change::Remember(true));
+    assert_eq!(kept(), ["me@nas.example:22"]);
     // Another address leaves nothing of the old one behind.
     edit(&mut s, Change::Host("other.example".into()));
     assert!(kept().is_empty(), "{:?}", kept());

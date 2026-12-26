@@ -105,7 +105,10 @@ impl Reach {
         match self {
             Self::Real => secret::keep(name, words).await,
             #[cfg(test)]
-            Self::Sample(server) => server.kept.lock().unwrap().insert(name, words).is_none(),
+            Self::Sample(server) => {
+                server.kept.lock().unwrap().insert(name, words);
+                true
+            }
         }
     }
 
@@ -184,7 +187,8 @@ pub enum Message {
     Connect(u32),
     Found(u32, u64, Option<Hidden>),
     Answered(u32, u64, Result<Link, Problem>),
-    Kept(bool),
+    /// The name of a secret, and whether the store has it now.
+    Kept(String, bool),
     Forgotten(bool),
     Disconnect(u32),
     /// None is where a person starts.
@@ -402,8 +406,8 @@ impl App {
                     return look;
                 };
                 *fresh = false;
-                let keep = self.servers.reach.clone().keep(name, words.clone());
-                return Task::batch([look, Task::perform(keep, |kept| say(Message::Kept(kept)))]);
+                let keep = self.servers.reach.clone().keep(name.clone(), words.clone());
+                return Task::batch([look, Task::perform(keep, move |kept| say(Message::Kept(name, kept)))]);
             }
             Err(problem) => problem,
         };
@@ -478,11 +482,9 @@ impl App {
                     return self.server_answered(id, answer);
                 }
             }
-            Message::Kept(kept) => {
-                if !kept {
-                    self.notice = Some(words::NOT_KEPT.into());
-                }
-            }
+            // The store may have been slow, and the person may have changed their mind since.
+            Message::Kept(name, true) => return self.forget_unused(name),
+            Message::Kept(_, false) => self.notice = Some(words::NOT_KEPT.into()),
             Message::Forgotten(gone) => {
                 if !gone {
                     self.notice = Some(words::NOT_FORGOTTEN.into());
