@@ -2,6 +2,7 @@
 use crate::engine::{self, Job, Meter, Shared, part_path};
 use crate::link::{self, Fail};
 use crate::parts::{self, UNKNOWN};
+use crate::remote::{Body, Bytes, Remote};
 use crate::{Id, Problem, State, Visit, mark, names};
 use reqwest::header;
 use sha2::{Digest, Sha256};
@@ -118,13 +119,20 @@ async fn drive(shared: Arc<Shared>, id: Id, mut stop: watch::Receiver<bool>) -> 
     {
         return Ok(());
     }
-    let url =
-        link::web(&url).ok_or(Stop::Problem(Problem::Other { message: "This link isn't valid.".into() }))?;
+    let remote = shared.tuning.remote.clone().filter(|_| link::on_a_server(&url).is_some());
+    let url = if remote.is_some() { link::on_a_server(&url) } else { link::web(&url) };
+    let url = url.ok_or(Stop::Problem(Problem::Other { message: "This link isn't valid.".into() }))?;
 
     // Ask about the file, trying again while the site doesn't answer.
     let mut tries = 0;
     let info = loop {
-        let answer = unless(&mut stop, link::probe(&shared.http, url.clone(), &visit)).await;
+        let asking = async {
+            match &remote {
+                Some(remote) => link::probe_server(remote.as_ref(), url.clone()).await,
+                None => link::probe(&shared.http, url.clone(), &visit).await,
+            }
+        };
+        let answer = unless(&mut stop, asking).await;
         let fail = match answer.ok_or(Stop::Cancelled)? {
             Ok(info) => break info,
             Err(fail) => fail,
@@ -200,6 +208,7 @@ async fn drive(shared: Arc<Shared>, id: Id, mut stop: watch::Receiver<bool>) -> 
             let worker = Worker {
                 shared: shared.clone(),
                 id,
+                remote: remote.clone(),
                 // Every part asks the same mirror, or their validators may differ.
                 url: info.url.clone(),
                 at_home: info.at_home,
@@ -479,6 +488,8 @@ fn move_over(shared: &Shared, id: Id, part: &Path, written: Arc<fs::File>, targe
 struct Worker {
     shared: Arc<Shared>,
     id: Id,
+    /// Who fetches it, if it is not on the web.
+    remote: Option<Arc<dyn Remote>>,
     url: reqwest::Url,
     origin: reqwest::Url,
     /// Whether `url` was reached without leaving the site of `origin`.
@@ -494,6 +505,21 @@ struct Worker {
 enum Reply {
     Ended,
     Failed(Fail),
+}
+
+/// Where the bytes come from.
+enum Source {
+    Web(reqwest::Response),
+    Server(Box<dyn Body>),
+}
+
+impl Source {
+    async fn next(&mut self) -> Result<Option<Bytes>, Fail> {
+        match self {
+            Self::Web(response) => response.chunk().await.map_err(|_| Fail::Network),
+            Self::Server(body) => Ok(body.next().await?),
+        }
+    }
 }
 
 impl Worker {
@@ -593,11 +619,32 @@ impl Worker {
         }
     }
 
-    /// One request for part `i` from `at`, written as it arrives.
-    async fn request(&mut self, i: usize, at: u64, end: u64) -> Result<Reply, Leave> {
-        let (size, validator) =
-            with(&self.shared, self.id, |job| (job.rec.d.size, job.rec.validator.clone()))
-                .ok_or(Leave::Stopped)?;
+    /// Opens the file on its server at `at`, if it is still the same one.
+    async fn ask_server(
+        &mut self,
+        remote: &dyn Remote,
+        at: u64,
+        size: Option<u64>,
+        validator: Option<String>,
+    ) -> Result<Result<Source, Fail>, Leave> {
+        let found = unless(&mut self.stop, remote.open(self.url.as_str(), at)).await.ok_or(Leave::Stopped)?;
+        Ok(match found {
+            Ok(found) if found.size != size || found.version != validator => {
+                return Err(Leave::All(Problem::Changed));
+            }
+            Ok(found) => Ok(Source::Server(found.body)),
+            Err(why) => Err(why.into()),
+        })
+    }
+
+    /// Asks the site for the bytes from `at` to `end`.
+    async fn ask_site(
+        &mut self,
+        at: u64,
+        end: u64,
+        size: Option<u64>,
+        validator: Option<String>,
+    ) -> Result<Result<Source, Fail>, Leave> {
         let mut headers = header::HeaderMap::new();
         if self.ranges {
             headers.extend(format!("bytes={at}-{}", end - 1).parse().map(|range| (header::RANGE, range)));
@@ -614,9 +661,9 @@ impl Worker {
             &headers,
             self.at_home,
         );
-        let mut response = match unless(&mut self.stop, asking).await.ok_or(Leave::Stopped)? {
+        let response = match unless(&mut self.stop, asking).await.ok_or(Leave::Stopped)? {
             Ok((response, _)) => response,
-            Err(fail) => return Ok(Reply::Failed(fail)),
+            Err(fail) => return Ok(Err(fail)),
         };
 
         let changed = validator.as_deref().is_some_and(|v| !link::same_file(v, response.headers()));
@@ -643,10 +690,25 @@ impl Worker {
             _ => Some(Fail::of(&response)),
         };
         match fail {
-            Some(Fail::Changed) => return Err(Leave::All(Problem::Changed)),
-            Some(fail) => return Ok(Reply::Failed(fail)),
-            None => {}
+            Some(Fail::Changed) => Err(Leave::All(Problem::Changed)),
+            Some(fail) => Ok(Err(fail)),
+            None => Ok(Ok(Source::Web(response))),
         }
+    }
+
+    /// One request for part `i` from `at`, written as it arrives.
+    async fn request(&mut self, i: usize, at: u64, end: u64) -> Result<Reply, Leave> {
+        let (size, validator) =
+            with(&self.shared, self.id, |job| (job.rec.d.size, job.rec.validator.clone()))
+                .ok_or(Leave::Stopped)?;
+        let answer = match self.remote.clone() {
+            Some(remote) => self.ask_server(remote.as_ref(), at, size, validator).await?,
+            None => self.ask_site(at, end, size, validator).await?,
+        };
+        let mut source = match answer {
+            Ok(source) => source,
+            Err(fail) => return Ok(Reply::Failed(fail)),
+        };
 
         let needed = if end == UNKNOWN { 0 } else { end - at };
         let broken = |e: io::Error| Leave::All(disk(&e, needed));
@@ -656,11 +718,11 @@ impl Worker {
         let mut written = Instant::now();
         let mut position = at;
         let outcome = 'receive: loop {
-            let chunk = match unless(&mut self.stop, response.chunk()).await {
+            let chunk = match unless(&mut self.stop, source.next()).await {
                 None => break Err(Leave::Stopped),
                 Some(Ok(Some(chunk))) => chunk,
                 Some(Ok(None)) => break Ok(Reply::Ended),
-                Some(Err(_)) => break Ok(Reply::Failed(Fail::Network)),
+                Some(Err(fail)) => break Ok(Reply::Failed(fail)),
             };
             for piece in chunk.chunks(PIECE) {
                 if unless(&mut self.stop, self.shared.limit.take(piece.len())).await.is_none() {

@@ -1,4 +1,5 @@
 //! Talking to a site: the client, what a link says about its file, and what can go wrong.
+use crate::remote::{Refused, Remote};
 use crate::{Problem, Visit, names};
 use reqwest::header::{self, HeaderMap, HeaderName, HeaderValue};
 use reqwest::redirect::Policy;
@@ -32,6 +33,12 @@ const UNPROTECTED: &str =
 pub(crate) fn web(url: &str) -> Option<Url> {
     let url = Url::parse(url.trim()).ok()?;
     matches!(url.scheme(), "http" | "https").then_some(url)
+}
+
+/// The link if it is for a file on a server that somebody signs in to.
+pub(crate) fn on_a_server(url: &str) -> Option<Url> {
+    let url = Url::parse(url.trim()).ok()?;
+    (url.scheme() == "sftp" && url.host_str().is_some_and(|h| !h.is_empty())).then_some(url)
 }
 
 /// Asks for a file and follows where the site sends it. The sign-in goes only to the site of `link`, the address the
@@ -103,6 +110,20 @@ pub(crate) enum Fail {
     Changed,
     /// A redirect from https to http.
     Unprotected,
+    /// Nobody is signed in to the server.
+    SignIn,
+    /// What a server said, in words for a person.
+    Said(String),
+}
+
+impl From<Refused> for Fail {
+    fn from(why: Refused) -> Self {
+        match why {
+            Refused::Unreachable => Self::Network,
+            Refused::SignIn => Self::SignIn,
+            Refused::Said(words) => Self::Said(words),
+        }
+    }
 }
 
 impl Fail {
@@ -112,7 +133,7 @@ impl Fail {
 
     /// Trying again can't help.
     pub fn hopeless(&self) -> bool {
-        self.expired() || matches!(self, Self::Unprotected)
+        self.expired() || matches!(self, Self::Unprotected | Self::SignIn | Self::Said(_))
     }
 
     pub fn expired(&self) -> bool {
@@ -132,6 +153,8 @@ impl Fail {
             _ if self.expired() => Problem::LinkExpired,
             Self::Changed => Problem::Changed,
             Self::Unprotected => Problem::Other { message: UNPROTECTED.into() },
+            Self::SignIn => Problem::SignIn,
+            Self::Said(words) => Problem::Other { message: words.clone() },
             Self::Network => Problem::Unreachable,
             Self::Status(s, _) if s.is_server_error() || s.as_u16() == 429 => Problem::Unreachable,
             Self::Status(..) => Problem::Other { message: "The site refused the download.".into() },
@@ -141,11 +164,13 @@ impl Fail {
         }
     }
 
-    pub fn message(&self) -> &'static str {
+    pub fn message(&self) -> &str {
         match self {
             _ if self.expired() => "This link no longer works. Get a new one from the site.",
             Self::Network => "The site didn't answer. Check the link and your connection.",
             Self::Unprotected => UNPROTECTED,
+            Self::SignIn => "Connect to this server first.",
+            Self::Said(words) => words,
             Self::Status(s, _) if s.as_u16() == 429 || s.as_u16() == 503 => {
                 "The site is busy. Try again in a moment."
             }
@@ -237,6 +262,20 @@ pub(crate) async fn probe(client: &reqwest::Client, url: Url, visit: &Visit) -> 
         size,
         ranges,
         validator: validator(headers),
+    })
+}
+
+/// The same for a file on a server.
+pub(crate) async fn probe_server(remote: &dyn Remote, url: Url) -> Result<Info, Fail> {
+    let found = remote.open(url.as_str(), 0).await?;
+    let name = names::safe(&name_in(&url));
+    Ok(Info {
+        url,
+        at_home: true,
+        name,
+        size: found.size,
+        ranges: found.size.is_some(),
+        validator: found.version,
     })
 }
 

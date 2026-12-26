@@ -427,6 +427,11 @@ impl App {
         self.chosen_downloads().iter().map(|d| (d.id, d.state)).collect()
     }
 
+    /// The menu of what is chosen on the page of a server.
+    pub fn open_server_menu(&mut self, at: Point) {
+        self.menu = Some(Menu { at: Some(at), marked: None, about: self.about() });
+    }
+
     fn open_menu(&mut self, at: Option<Point>, marked: Option<usize>) {
         let about = self.about();
         self.menu = (!about.is_empty()).then_some(Menu { at, marked, about });
@@ -532,6 +537,11 @@ impl App {
                 Task::none()
             }
             Ask::Add { url, name, referrer, cookies, user_agent, folder, queue } => {
+                // A page must not reach for files on somebody's own servers.
+                if link(&url).is_none() {
+                    reply.say(Answer::no("refused", words::ONLY_WEB));
+                    return Task::none();
+                }
                 let visit = Visit { referrer, user_agent, cookies: cookies.map(|c| c.0) };
                 let mut new = self.as_the_browser_says(url, name, visit);
                 if let Some(folder) = folder {
@@ -573,7 +583,7 @@ impl App {
         }
     }
 
-    fn as_the_browser_says(&self, url: String, name: Option<String>, visit: Visit) -> New {
+    pub fn as_the_browser_says(&self, url: String, name: Option<String>, visit: Visit) -> New {
         // With a name the engine doesn't ask the site first, and the browser gets its answer in time.
         let name = name.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| host(&url));
         let folder = dialogs::inside(&self.settings.folder, self.prefs.sort.then(|| Category::of(&name)));

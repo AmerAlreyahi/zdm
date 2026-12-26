@@ -8,6 +8,9 @@ publish.workspace = true
 
 [dependencies]
 zdm-protocol.workspace = true
+zdm-core.workspace = true
+percent-encoding.workspace = true
+url.workspace = true
 keyring.workspace = true
 russh.workspace = true
 russh-sftp.workspace = true

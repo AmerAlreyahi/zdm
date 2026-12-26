@@ -6,7 +6,7 @@ pub(crate) const PART_SUFFIX: &str = ".zdmpart";
 const MAX: usize = 255 - PART_SUFFIX.len();
 
 /// One plain file name out of whatever a site or a person sent. It can't leave its folder.
-pub(crate) fn safe(raw: &str) -> String {
+pub fn safe(raw: &str) -> String {
     let cleaned: String = raw
         .chars()
         .map(|c| match c {

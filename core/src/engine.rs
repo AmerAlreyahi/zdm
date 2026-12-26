@@ -3,6 +3,7 @@ use crate::limit::Limiter;
 use crate::names::{self, PART_SUFFIX};
 use crate::parts::UNKNOWN;
 use crate::queue::{self, Moment};
+use crate::remote::Remote;
 use crate::store::{self, DOWNLOADS, Record, SETTINGS};
 use crate::{Download, Error, Id, New, Probe, Problem, Settings, State, Visit, link, run};
 use std::collections::{HashMap, HashSet};
@@ -36,6 +37,8 @@ pub struct Tuning {
     pub before_create: Arc<dyn Fn(&Path) + Send + Sync>,
     /// What the clock on the wall says.
     pub clock: Arc<dyn Fn() -> Moment + Send + Sync>,
+    /// Fetches files from servers. Without it only links of the web are taken.
+    pub remote: Option<Arc<dyn Remote>>,
 }
 
 impl Default for Tuning {
@@ -47,6 +50,7 @@ impl Default for Tuning {
             free_space: Arc::new(|folder| fs4::available_space(folder)),
             before_create: Arc::new(|_| {}),
             clock: Arc::new(queue::here_and_now),
+            remote: None,
         }
     }
 }
@@ -260,8 +264,8 @@ pub struct Engine {
 
 impl Engine {
     /// Loads the list and settings kept in `dir`. Call inside a tokio runtime.
-    pub fn open(dir: &Path) -> Result<Arc<Engine>, Error> {
-        Self::open_with(dir, Tuning::default())
+    pub fn open(dir: &Path, remote: Arc<dyn Remote>) -> Result<Arc<Engine>, Error> {
+        Self::open_with(dir, Tuning { remote: Some(remote), ..Tuning::default() })
     }
 
     #[doc(hidden)]
@@ -315,13 +319,18 @@ impl Engine {
     }
 
     async fn info(&self, url: &str, visit: &Visit) -> Result<link::Info, Error> {
+        if let Some((remote, url)) = self.shared.tuning.remote.as_ref().zip(link::on_a_server(url)) {
+            let info = link::probe_server(remote.as_ref(), url).await;
+            return info.map_err(|fail| Error::new(fail.message()));
+        }
         let url = web(url)?;
         link::probe(&self.shared.http, url, visit).await.map_err(|fail| Error::new(fail.message()))
     }
 
     /// Puts a download in the list. It starts when there is room, or at `start_at`.
     pub async fn add(&self, new: New) -> Result<Id, Error> {
-        let url = web(&new.url)?;
+        let server = link::on_a_server(&new.url).filter(|_| self.shared.tuning.remote.is_some());
+        let url = server.map_or_else(|| web(&new.url), Ok)?;
         let sha256 = match new.sha256.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
             Some(s) if s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()) => {
                 Some(s.to_ascii_lowercase())
@@ -331,7 +340,7 @@ impl Engine {
         };
         let name = if new.name.trim().is_empty() {
             // Without an answer the address still gives a name; the download itself reports the trouble.
-            match self.info(&new.url, &new.visit).await {
+            match self.info(url.as_str(), &new.visit).await {
                 Ok(info) => info.name,
                 Err(_) => names::safe(&link::name_in(&url)),
             }

@@ -8,10 +8,13 @@ mod mark;
 mod names;
 mod parts;
 mod queue;
+pub mod remote;
 mod run;
 mod store;
 
 pub use engine::{Engine, Tuning};
+/// One plain file name out of whatever a server sent.
+pub use names::safe as safe_name;
 #[doc(hidden)]
 pub use queue::Moment;
 pub use zdm_protocol::{Download, Id, New, Part, Probe, Problem, Queue, Settings, State, Visit};

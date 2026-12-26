@@ -1,6 +1,8 @@
 //! The engine against a site that misbehaves on request. Names say which Z-04 behaviour they prove.
+mod nas;
 mod server;
 
+use nas::Nas;
 use server::Server;
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
@@ -411,7 +413,7 @@ async fn z04_at_once_holds_and_the_rest_wait_in_order() {
     assert_eq!(most, 2);
     assert_eq!(finished.last(), Some(&ids[4]));
     engine.close().await;
-    let again = Engine::open(&temp.0).unwrap();
+    let again = Engine::open_with(&temp.0, Tuning::default()).unwrap();
     assert_eq!(again.settings().at_once, 2);
     assert_eq!(again.list().iter().map(|d| d.id).collect::<Vec<_>>(), ids);
 }
@@ -845,4 +847,76 @@ async fn z15_a_queue_runs_only_in_its_hours() {
     engine.set_settings(Settings { queues: Vec::new(), ..engine.settings() });
     identical(&ended(&engine, d).await, &server);
     engine.close().await;
+}
+
+const FILE: &str = "sftp://me@nas:22/films/My%20film.mkv";
+
+fn engine_with(temp: &Temp, nas: &Arc<Nas>) -> Arc<Engine> {
+    Engine::open_with(&temp.0, Tuning { remote: Some(nas.clone()), ..quick() }).unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn z23_a_file_of_a_server_comes_in_parts_through_cuts() {
+    let (temp, nas) = (Temp::new(), Arc::new(Nas::new(24 * MIB)));
+    // Each time it is opened it breaks off after 700 KB, for a while.
+    nas.set(|n| (n.cut_after, n.cuts) = (700_000, 12));
+    let engine = engine_with(&temp, &nas);
+    let id = engine.add(new(&temp, FILE.into(), 8)).await.unwrap();
+    let d = ended(&engine, id).await;
+    assert_eq!(
+        (d.state, d.name.as_str(), d.resumable),
+        (State::Done, "My film.mkv", true),
+        "{:?}",
+        d.problem
+    );
+    // A free connection helps a slow one, which makes more of them.
+    assert!(d.parts.len() >= 8);
+    covered(&d);
+    assert!(std::fs::read(&d.path).unwrap() == nas.file(), "the file differs");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn z23_without_a_sign_in_it_waits_and_goes_on_where_it_was() {
+    let (temp, nas) = (Temp::new(), Arc::new(Nas::new(8 * MIB)));
+    nas.set(|n| n.slow = true);
+    let engine = engine_with(&temp, &nas);
+    let id = engine.add(new(&temp, FILE.into(), 4)).await.unwrap();
+    until(&engine, id, |d| d.done > 0).await;
+    nas.set(|n| n.signed_in = false);
+    let d = ended(&engine, id).await;
+    assert_eq!((d.state, &d.problem), (State::NeedsYou, &Some(Problem::SignIn)));
+    let here = d.done;
+    assert!(here > 0);
+    nas.set(|n| (n.signed_in, n.slow, n.given) = (true, false, 0));
+    engine.resume(id);
+    let d = ended(&engine, id).await;
+    assert_eq!(d.state, State::Done, "{:?}", d.problem);
+    assert!(std::fs::read(&d.path).unwrap() == nas.file(), "the file differs");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn z23_a_file_changed_on_the_server_is_never_mixed() {
+    let (temp, nas) = (Temp::new(), Arc::new(Nas::new(8 * MIB)));
+    nas.set(|n| n.slow = true);
+    let engine = engine_with(&temp, &nas);
+    let id = engine.add(new(&temp, FILE.into(), 4)).await.unwrap();
+    until(&engine, id, |d| d.done > 0).await;
+    engine.pause(id);
+    nas.set(|n| (n.version, n.slow) = (2, false));
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    engine.resume(id);
+    assert_eq!(ended(&engine, id).await.problem, Some(Problem::Changed));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn z23_links_of_servers_need_somebody_who_can_fetch_them() {
+    let temp = Temp::new();
+    let engine = engine(&temp);
+    assert!(engine.add(new(&temp, FILE.into(), 4)).await.is_err());
+    // What the server says is said to the person, and not tried again and again.
+    let (temp, nas) = (Temp::new(), Arc::new(Nas::new(MIB)));
+    let engine = engine_with(&temp, &nas);
+    let id = engine.add(new(&temp, "sftp://me@nas:22/gone".into(), 4)).await.unwrap();
+    let d = ended(&engine, id).await;
+    assert_eq!(d.problem, Some(Problem::Other { message: "Not there.".into() }));
 }

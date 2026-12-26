@@ -41,7 +41,11 @@ pub fn facts<'a>(ui: Ui, d: &Download) -> [Vec<Element<'a, Message>>; 2] {
     // Written the way it is read, so that what stands there is where it goes.
     let address = crate::kinds::link(&d.url).map_or_else(|| d.url.clone(), String::from);
     let short = address.split_once("://").map_or(address.as_str(), |(_, rest)| rest);
-    let link = ui.link(short.to_string(), Message::OpenPage(address.clone()));
+    // Only pages open in the browser. The address of a file on a server is only shown.
+    let link = match crate::kinds::link(&d.url) {
+        Some(_) => ui.link(short.to_string(), Message::OpenPage(address.clone())),
+        None => plain(short.to_string()),
+    };
     let resume = if d.resumable {
         ui.status(Icon::Check, words::YES, Tone::Good)
     } else {

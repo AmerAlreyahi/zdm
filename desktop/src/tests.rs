@@ -921,3 +921,72 @@ fn z22_a_late_answer_never_reaches_another_server() {
     s.run(late);
     assert!(s.app.dialog.is_none(), "the key of the old server is offered for the new one");
 }
+
+#[test]
+fn z23_files_and_folders_of_a_server_are_downloaded() {
+    let (mut s, _) = with_a_server();
+    s.click(words::IT_MATCHES);
+    let before = s.app.list.len();
+    s.click("index.html");
+    s.hold(Modifiers::CTRL);
+    s.click("content");
+    s.hold(Modifiers::empty());
+    s.click("Download 2");
+    let new: Vec<_> =
+        s.app.list[before..].iter().map(|d| (d.url.as_str(), d.path.replace('\\', "/"))).collect();
+    let on = "sftp://me@nas.example:22/var/www/studio-site";
+    let urls: Vec<_> = new.iter().map(|(url, _)| url.strip_prefix(on).unwrap()).collect();
+    assert_eq!(urls, ["/index.html", "/content/about.md", "/content/..%5Cnews/first%20post.md"]);
+    // A folder stays together, and its names can't lead out of it on any system.
+    let paths: Vec<_> = new.iter().map(|(_, path)| path.rsplit_once("Downloads/").unwrap().1).collect();
+    assert_eq!(paths, ["Documents/index.html", "content/about.md", "content/_news/first post.md"]);
+    assert_eq!(s.app.notice.as_deref(), Some("3 downloads added. One folder can’t be read."));
+
+    // Right-click has the same, and an empty folder is said to be empty.
+    s.right_click("assets");
+    s.click(words::DOWNLOAD);
+    assert_eq!(s.app.notice.as_deref(), Some("There are no files in there."));
+}
+
+#[test]
+fn z23_a_page_can_not_reach_for_files_on_a_server() {
+    use zdm_protocol::door::{Answer, Ask, Link};
+    let (mut s, _) = with_a_server();
+    s.click(words::IT_MATCHES);
+    let before = s.app.list.len();
+    let url = || "sftp://me@nas.example:22/etc/shadow".to_string();
+    let one = Ask::Add {
+        url: url(),
+        name: None,
+        referrer: None,
+        cookies: None,
+        user_agent: None,
+        folder: None,
+        queue: None,
+    };
+    for ask in [one, Ask::AddMany { links: vec![Link { url: url(), name: None }], page: None }] {
+        let (reply, mut said) = crate::door::Reply::new();
+        s.tell(Message::Asked(ask, reply));
+        assert!(matches!(said.try_recv().unwrap(), Answer::No { .. } | Answer::Count { count: 0 }));
+    }
+    s.tell(Message::Pasted(Some(url())));
+    assert!(s.app.dialog.is_none() && s.app.list.len() == before);
+}
+
+#[test]
+fn z23_what_waited_for_a_server_goes_on_when_it_opens() {
+    let (mut s, _) = with_a_server();
+    let stuck = |id: u64, url: &str| (Id(id), url.to_string());
+    let (mine, other) = (stuck(1, "sftp://me@nas.example:22/a.iso"), stuck(2, "sftp://me@other:22/b.iso"));
+    for (id, url) in [&mine, &other] {
+        s.sample.edit(*id, |d| {
+            let why = Some(zdm_protocol::Problem::SignIn);
+            (d.url, d.state, d.problem) = (url.clone(), State::NeedsYou, why);
+        });
+    }
+    s.tell(Message::Tick);
+    assert_eq!(s.get(1).state, State::NeedsYou);
+    s.click(words::IT_MATCHES);
+    assert_ne!(s.get(1).state, State::NeedsYou);
+    assert_eq!(s.get(2).state, State::NeedsYou, "on another server");
+}

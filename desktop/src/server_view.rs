@@ -3,10 +3,10 @@ use iced::widget::{Column, Row, column, container, row};
 use iced::{Alignment, Element, Length};
 use zdm_protocol::Id;
 use zdm_servers::{Entry, Kind as What};
-use zdm_ui_kit::{Button, Icon, Kind, Level, Tone, dim, gap};
+use zdm_ui_kit::{Button, Icon, Kind, Level, MenuEntry, Tone, dim, gap};
 
 use crate::app::{App, Message as AppMessage, Page};
-use crate::servers::{FILES, Live, Message, Saved, Status, above, way_to};
+use crate::servers::{FILES, Live, Message, Saved, Status, above, join, way_to};
 use crate::{format, words};
 
 const CARDS: usize = 3;
@@ -134,8 +134,7 @@ fn line<'a>(
         on,
         !beside,
         move |press| say(Message::Press(id, place, press)),
-        // The menu comes with what can be done in it.
-        move |_| AppMessage::CloseMenu,
+        move |at| say(Message::Menu(id, place, at)),
     )
 }
 
@@ -187,6 +186,26 @@ fn way<'a>(app: &'a App, id: u32, live: &'a Live) -> Element<'a, AppMessage> {
     row![up, crumbs, again].spacing(gap::M).align_y(Alignment::Center).into()
 }
 
+/// The menu of the chosen files.
+pub fn entries(app: &App, id: u32) -> Vec<MenuEntry<AppMessage>> {
+    let chosen = app.chosen_entries(id);
+    let Some(live) = app.servers.live.get(&id).filter(|_| !chosen.is_empty()) else { return Vec::new() };
+    let entry = |icon, words: String, press| MenuEntry { icon, words, press, danger: false, apart: false };
+    let mut all = Vec::new();
+    if let [one] = chosen.as_slice()
+        && matches!(one.kind, What::Folder | What::Link)
+    {
+        let folder = join(&live.folder, &one.name);
+        all.push(entry(Icon::Open, words::OPEN.into(), say(Message::Look(id, Some(folder)))));
+    }
+    let get = words::several(words::DOWNLOAD, chosen.len());
+    all.push(entry(Icon::Download, get, say(Message::Download(id))));
+    let paths: Vec<String> = chosen.iter().map(|e| join(&live.folder, &e.name)).collect();
+    let copy = entry(Icon::Copy, words::copy_paths(paths.len()), AppMessage::Copy(paths.join("\n")));
+    all.push(MenuEntry { apart: true, ..copy });
+    all
+}
+
 pub fn one<'a>(app: &'a App, server: &'a Saved) -> Element<'a, AppMessage> {
     let ui = app.ui;
     let id = server.id;
@@ -202,9 +221,13 @@ pub fn one<'a>(app: &'a App, server: &'a Saved) -> Element<'a, AppMessage> {
             let off = Some(say(Message::Disconnect(id)));
             let off = ui.button(Button::Plain, Some(Icon::Power), words::DISCONNECT, off);
             let safe = ui.status(Icon::Lock, words::SFTP_SAFE, Tone::Good);
+            let count = live.chosen.ids().count();
+            let get = (count > 0).then(|| say(Message::Download(id)));
+            let says = words::several(words::DOWNLOAD, count.max(1));
+            let get = ui.button(Button::Main, Some(Icon::Download), says, get);
             let trouble = live.trouble.clone().map(|why| ui.notice(why, Tone::Warn));
             let page = Column::new().push(way(app, id, live)).push(trouble).push(table(app, id, live));
-            (vec![safe, edit, off], page.spacing(gap::PAGE).into())
+            (vec![safe, edit, off, get], page.spacing(gap::PAGE).into())
         }
         Some(Live { status: Status::Opening, .. }) => {
             (vec![edit], ui.empty(Icon::Server, words::CONNECTING, server.host.as_str(), Vec::new()))

@@ -102,6 +102,9 @@ fn frame(app: &App) -> Shell<'_, Message> {
 
 /// The menu of the chosen rows.
 pub fn entries(app: &App) -> Vec<MenuEntry<Message>> {
+    if let Page::Server(id) = app.page {
+        return server_view::entries(app, id);
+    }
     let chosen = app.chosen_downloads();
     let ids = |fits: &dyn Fn(&Download) -> bool| -> Vec<_> {
         chosen.iter().filter(|d| fits(d)).map(|d| d.id).collect()

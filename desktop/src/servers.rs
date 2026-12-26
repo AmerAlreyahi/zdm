@@ -3,12 +3,12 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use iced::Task;
 use iced::widget::operation::{RelativeOffset, focus, snap_to};
+use iced::{Point, Task};
 use serde::{Deserialize, Serialize};
-use zdm_protocol::Id;
 use zdm_protocol::door::Hidden;
-use zdm_servers::{Address, Entry, Kind, Problem, Sftp, SignIn, secret};
+use zdm_protocol::{Download, Id, New, Problem as Waiting, Visit};
+use zdm_servers::{Address, Entry, Kind, Problem, Sftp, Shelf, SignIn, secret, shelf};
 use zdm_ui_kit::Press;
 
 use crate::app::{App, Message as AppMessage, Page};
@@ -71,7 +71,21 @@ pub enum Reach {
 /// An open connection.
 #[derive(Clone)]
 pub enum Link {
-    Real(Arc<Sftp>),
+    /// Through the shelf, which signs in again when the connection breaks.
+    Real(Shelf, Address),
+    #[cfg(test)]
+    Sample(Arc<crate::sample::Server>),
+}
+
+/// What signing in gives. The connection ends with it, if nobody wants it any more.
+#[derive(Clone, Debug)]
+pub enum Opened {
+    Real {
+        to: Address,
+        key: String,
+        with: SignIn,
+        on: Arc<Sftp>,
+    },
     #[cfg(test)]
     Sample(Arc<crate::sample::Server>),
 }
@@ -83,13 +97,14 @@ impl std::fmt::Debug for Link {
 }
 
 impl Reach {
-    async fn connect(self, to: Address, known: Option<String>, with: SignIn) -> Result<Link, Problem> {
+    async fn connect(self, to: Address, known: Option<String>, with: SignIn) -> Result<Opened, Problem> {
         match self {
             Self::Real => {
-                Sftp::connect(&to, known.as_deref(), &with).await.map(|on| Link::Real(Arc::new(on)))
+                let on = Arc::new(Sftp::connect(&to, known.as_deref(), &with).await?);
+                Ok(Opened::Real { to, key: known.unwrap_or_default(), with, on })
             }
             #[cfg(test)]
-            Self::Sample(server) => server.connect(known.as_deref(), &with).map(|()| Link::Sample(server)),
+            Self::Sample(server) => server.connect(known.as_deref(), &with).map(|()| Opened::Sample(server)),
         }
     }
 
@@ -128,14 +143,7 @@ impl Link {
     /// A folder and what is in it. None is the one a person starts in.
     async fn look(self, folder: Option<String>) -> Result<(String, Vec<Entry>), Problem> {
         match self {
-            Self::Real(on) => {
-                let folder = match folder {
-                    Some(folder) => folder,
-                    None => on.home().await?,
-                };
-                let all = on.list(&folder).await?;
-                Ok((folder, all))
-            }
+            Self::Real(shelf, to) => shelf.look(to, folder).await,
             #[cfg(test)]
             Self::Sample(server) => server.look(folder),
         }
@@ -171,6 +179,8 @@ pub struct Servers {
     pub all: Vec<Saved>,
     pub live: HashMap<u32, Live>,
     pub reach: Reach,
+    /// The open connections, shared with the engine.
+    pub shelf: Shelf,
     /// None keeps nothing, for tests.
     file: Option<PathBuf>,
     /// Counts what was asked of all servers. It never goes back, so that an answer for one that was removed can't reach a
@@ -186,7 +196,7 @@ pub enum Message {
     Ask(Option<u32>),
     Connect(u32),
     Found(u32, u64, Option<Hidden>),
-    Answered(u32, u64, Result<Link, Problem>),
+    Answered(u32, u64, Result<Opened, Problem>),
     /// The name of a secret, and whether the store has it now.
     Kept(String, bool),
     Forgotten(bool),
@@ -197,6 +207,79 @@ pub enum Message {
     Press(u32, usize, Press),
     Check(u32, usize),
     CheckAll(u32),
+    Menu(u32, usize, Point),
+    /// What is chosen, with everything in chosen folders.
+    Download(u32),
+    Gathered(Result<Gathered, Problem>),
+    Added {
+        failed: usize,
+        all: usize,
+        closed: usize,
+        more: bool,
+    },
+}
+
+/// A file on a server that is to be downloaded.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Wanted {
+    pub path: String,
+    pub name: String,
+    /// The folders it lies in, from the chosen one on. Each is one clean name for this computer.
+    pub inside: Vec<String>,
+}
+
+/// Everything in what was chosen.
+#[derive(Debug, Clone, Default)]
+pub struct Gathered {
+    files: Vec<Wanted>,
+    /// Folders that can't be read.
+    closed: usize,
+    /// There were more files than ZDM takes at once.
+    more: bool,
+}
+
+/// More files than this are not added at once.
+const MOST_FILES: usize = 10_000;
+/// Folders inside of folders inside of folders.
+const DEEPEST: usize = 64;
+
+/// The chosen files, and those in the chosen folders. Links inside of folders are left out: they may lead in circles.
+async fn gather(link: Link, folder: String, chosen: Vec<Entry>) -> Result<Gathered, Problem> {
+    let (mut files, mut closed) = (Vec::new(), 0);
+    let mut open = Vec::new();
+    for entry in chosen {
+        let path = join(&folder, &entry.name);
+        match entry.kind {
+            Kind::Folder => open.push((path, vec![zdm_core::safe_name(&entry.name)])),
+            _ => files.push(Wanted { path, name: entry.name, inside: Vec::new() }),
+        }
+    }
+    while let Some((folder, inside)) = open.pop() {
+        let entries = match link.clone().look(Some(folder.clone())).await {
+            Ok((_, entries)) => entries,
+            Err(gone @ Problem::Unreachable(_)) => return Err(gone),
+            // One folder that is closed is no reason to leave out all others.
+            Err(_) => {
+                closed += 1;
+                continue;
+            }
+        };
+        for entry in entries {
+            if files.len() >= MOST_FILES || open.len() >= MOST_FILES {
+                return Ok(Gathered { files, closed, more: true });
+            }
+            let path = join(&folder, &entry.name);
+            match entry.kind {
+                Kind::Folder if inside.len() < DEEPEST => {
+                    let name = zdm_core::safe_name(&entry.name);
+                    open.push((path, inside.iter().cloned().chain([name]).collect()));
+                }
+                Kind::File => files.push(Wanted { path, name: entry.name, inside: inside.clone() }),
+                _ => {}
+            }
+        }
+    }
+    Ok(Gathered { files, closed, more: false })
 }
 
 pub fn join(folder: &str, name: &str) -> String {
@@ -230,7 +313,15 @@ impl Servers {
         }
         let all = read.and_then(Result::ok).unwrap_or_default();
         (
-            Self { all, live: HashMap::new(), reach: Reach::Real, file, turns: 0, typed: HashMap::new() },
+            Self {
+                all,
+                live: HashMap::new(),
+                reach: Reach::Real,
+                shelf: Shelf::default(),
+                file,
+                turns: 0,
+                typed: HashMap::new(),
+            },
             broken,
         )
     }
@@ -255,6 +346,11 @@ impl Servers {
         self.live.get_mut(&id).filter(|live| live.turn == turn)
     }
 
+    /// Ends the connection itself, also for the downloads that go through it.
+    fn hang_up(&self, server: &Saved) -> Task<AppMessage> {
+        Task::future(self.shelf.clone().take(server.address())).discard()
+    }
+
     fn close(&mut self, id: u32, status: Status) {
         let turn = self.next(id).turn;
         self.live.insert(id, Live { status, turn, ..Live::default() });
@@ -276,7 +372,9 @@ impl App {
     /// Saves what was written in the dialog, and connects.
     pub fn save_server(&mut self, mut new: Saved, typed: Option<Hidden>) -> Task<AppMessage> {
         let id = new.id;
-        let before = self.servers.get(id).and_then(Saved::secret);
+        let old = self.servers.get(id).cloned();
+        let before = old.as_ref().and_then(Saved::secret);
+        let hang_up = old.map_or_else(Task::none, |old| self.servers.hang_up(&old));
         let remember = new.remember;
         if let Some(old) = self.servers.all.iter_mut().find(|s| s.id == id) {
             // The key belongs to the address.
@@ -291,7 +389,8 @@ impl App {
         self.close_dialog();
         self.page = Page::Server(id);
         let forget = before.map_or_else(Task::none, |name| self.forget_unused(name));
-        Task::batch([forget, self.sign_in_with(id, typed, remember)])
+        // One after the other, or the new connection would be the one that ends.
+        hang_up.chain(Task::batch([forget, self.sign_in_with(id, typed, remember)]))
     }
 
     /// With what was just written, or with what is known.
@@ -343,7 +442,8 @@ impl App {
         self.keep_servers();
         self.close_dialog();
         self.page = Page::Servers;
-        gone.secret().map_or_else(Task::none, |name| self.forget_unused(name))
+        let forget = gone.secret().map_or_else(Task::none, |name| self.forget_unused(name));
+        Task::batch([self.servers.hang_up(&gone), forget])
     }
 
     fn connect_server(&mut self, id: u32) -> Task<AppMessage> {
@@ -392,10 +492,23 @@ impl App {
         }
     }
 
-    fn server_answered(&mut self, id: u32, answer: Result<Link, Problem>) -> Task<AppMessage> {
+    fn server_answered(&mut self, id: u32, answer: Result<Opened, Problem>) -> Task<AppMessage> {
         let Some(server) = self.servers.get(id).cloned() else { return Task::none() };
         let problem = match answer {
-            Ok(link) => {
+            Ok(opened) => {
+                let link = match opened {
+                    Opened::Real { to, key, with, on } => {
+                        self.servers.shelf.put(to.clone(), key, with, on);
+                        Link::Real(self.servers.shelf.clone(), to)
+                    }
+                    #[cfg(test)]
+                    Opened::Sample(server) => Link::Sample(server),
+                };
+                // What waited for this goes on.
+                let to = server.address();
+                let waits = |d: &&Download| d.problem == Some(Waiting::SignIn) && shelf::is_on(&d.url, &to);
+                self.list.iter().filter(waits).for_each(|d| self.engine.resume(d.id));
+                self.look_again();
                 if let Some(live) = self.servers.live.get_mut(&id) {
                     live.status = Status::Open(link);
                 }
@@ -440,6 +553,55 @@ impl App {
         live.looking = true;
         let (work, turn) = (link.clone().look(folder), live.turn);
         Task::perform(work, move |answer| say(Message::Looked(id, turn, answer)))
+    }
+
+    /// The entries that are chosen on the page of a server.
+    pub fn chosen_entries(&self, id: u32) -> Vec<&Entry> {
+        let Some(live) = self.servers.live.get(&id) else { return Vec::new() };
+        live.chosen.ids().filter_map(|place| live.entries.get(place.0 as usize)).collect()
+    }
+
+    fn download_chosen(&mut self, id: u32) -> Task<AppMessage> {
+        let chosen: Vec<Entry> = self.chosen_entries(id).into_iter().cloned().collect();
+        let Some(Live { status: Status::Open(link), folder, .. }) = self.servers.live.get(&id) else {
+            return Task::none();
+        };
+        let Some(to) = self.servers.get(id).map(Saved::address).filter(|_| !chosen.is_empty()) else {
+            return Task::none();
+        };
+        let work = gather(link.clone(), folder.clone(), chosen);
+        Task::perform(work, move |found| {
+            // The whole link from here on: the page may show another server when the answer comes.
+            let whole = |mut file: Wanted| {
+                file.path = shelf::link(&to, &file.path);
+                file
+            };
+            let found = found.map(|f| Gathered { files: f.files.into_iter().map(whole).collect(), ..f });
+            say(Message::Gathered(found))
+        })
+    }
+
+    fn add_files(&mut self, found: Gathered) -> Task<AppMessage> {
+        let Gathered { files, closed, more } = found;
+        let new = |file: Wanted| {
+            let mut new = self.as_the_browser_says(file.path, Some(file.name), Visit::default());
+            if !file.inside.is_empty() {
+                // A folder stays together, as it is on the server.
+                let folder = PathBuf::from(&self.settings.folder);
+                new.folder = file.inside.iter().fold(folder, |f, name| f.join(name)).display().to_string();
+            }
+            new
+        };
+        let new: Vec<New> = files.into_iter().map(new).collect();
+        let engine = self.engine.clone();
+        let work = async move {
+            let (all, mut failed) = (new.len(), 0);
+            for new in new {
+                failed += usize::from(engine.clone().add(new).await.is_err());
+            }
+            (failed, all)
+        };
+        Task::perform(work, move |(failed, all)| say(Message::Added { failed, all, closed, more }))
     }
 
     fn press_entry(&mut self, id: u32, place: usize, press: Press) -> Task<AppMessage> {
@@ -490,7 +652,23 @@ impl App {
                     self.notice = Some(words::NOT_FORGOTTEN.into());
                 }
             }
-            Message::Disconnect(id) => self.servers.close(id, Status::Closed),
+            Message::Disconnect(id) => {
+                self.servers.close(id, Status::Closed);
+                return self.servers.get(id).map_or_else(Task::none, |server| self.servers.hang_up(server));
+            }
+            Message::Menu(id, place, at) => {
+                if let Some(live) = self.servers.live.get_mut(&id) {
+                    live.chosen.menu(Id(place as u64));
+                    self.open_server_menu(at);
+                }
+            }
+            Message::Download(id) => return self.download_chosen(id),
+            Message::Gathered(Ok(found)) => return self.add_files(found),
+            Message::Gathered(Err(problem)) => self.notice = Some(words::server_problem(&problem)),
+            Message::Added { failed, all, closed, more } => {
+                self.notice = Some(words::files_added(failed, all, closed, more));
+                self.look_again();
+            }
             Message::Look(id, folder) => return self.look_in(id, folder),
             Message::Looked(id, turn, answer) => {
                 let Some(live) = self.servers.now(id, turn) else { return Task::none() };

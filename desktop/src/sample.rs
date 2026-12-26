@@ -318,7 +318,7 @@ impl Sample {
 
 /// A server without a network, for tests: it knows one password and has two folders.
 #[cfg(test)]
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct Server {
     /// Another one than remembered is a changed key.
     pub key: Mutex<String>,
@@ -385,6 +385,16 @@ impl Server {
                 one("styles.css", Kind::File, Some(48_000), at(12, 25, 13, 21), 0o644),
             ],
             "/var/www/studio-site/assets" => Vec::new(),
+            "/var/www/studio-site/content" => vec![
+                one("..\\news", Kind::Folder, None, at(12, 23, 21, 30), 0o755),
+                one("private", Kind::Folder, None, at(12, 23, 21, 30), 0o700),
+                one("round", Kind::Link, None, at(12, 23, 21, 30), 0o777),
+                one("about.md", Kind::File, Some(3_000), at(12, 23, 21, 30), 0o644),
+            ],
+            "/var/www/studio-site/content/..\\news" => {
+                vec![one("first post.md", Kind::File, Some(4_000), at(12, 23, 21, 30), 0o644)]
+            }
+            "/var/www/studio-site/content/private" => return Err(Problem::NotAllowed),
             "/var/www" => vec![one("studio-site", Kind::Folder, None, at(12, 25, 15, 0), 0o755)],
             "/var/www/studio-site/logs" => return Err(Problem::NotAllowed),
             _ => return Err(Problem::NotFound),

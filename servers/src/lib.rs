@@ -5,8 +5,10 @@
 mod keys;
 pub mod secret;
 mod sftp;
+pub mod shelf;
 
 pub use sftp::Sftp;
+pub use shelf::Shelf;
 use zdm_protocol::door::Hidden;
 
 #[derive(Clone, Debug, PartialEq, Eq)]

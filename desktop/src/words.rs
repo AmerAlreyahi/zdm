@@ -506,6 +506,7 @@ pub fn problem_short(problem: Option<&Problem>) -> &'static str {
         Some(Problem::NoSpace { .. }) => "Disk full",
         Some(Problem::WrongChecksum) => "Wrong file",
         Some(Problem::Unreachable) => "No answer",
+        Some(Problem::SignIn) => "Not connected",
         Some(Problem::Other { .. }) | None => "Stopped",
     }
 }
@@ -525,11 +526,13 @@ pub fn problem(problem: &Problem) -> String {
         }
         Problem::WrongChecksum => "This file isn’t what the site promised. Don’t open it.".into(),
         Problem::Unreachable => "The site didn’t answer after several tries.".into(),
+        Problem::SignIn => "Connect to its server under Servers, and it goes on by itself.".into(),
         Problem::Other { message } => message.clone(),
     }
 }
 
 // Servers
+pub const ONLY_WEB: &str = "ZDM takes only links that begin with http:// or https:// from outside.";
 pub const SERVERS: &str = "Servers";
 pub const ADD_SERVER: &str = "Add a server";
 pub const EDIT_SERVER: &str = "Edit the server";
@@ -606,6 +609,32 @@ pub fn sign_in_to(name: &str) -> String {
 
 pub fn trust_sub(host: &str) -> String {
     format!("{host} is new to this computer. Compare its fingerprint before you sign in.")
+}
+
+pub fn copy_paths(count: usize) -> String {
+    if count == 1 { "Copy the path".into() } else { format!("Copy {count} paths") }
+}
+
+/// After files of a server were put in the list.
+pub fn files_added(failed: usize, all: usize, closed: usize, more: bool) -> String {
+    let good = all - failed;
+    let mut says = match good {
+        0 if failed == 0 => "There are no files in there.".to_string(),
+        1 => "1 download added.".into(),
+        good => format!("{good} downloads added."),
+    };
+    if failed > 0 {
+        says += &format!(" {failed} can’t be saved here.");
+    }
+    match closed {
+        0 => {}
+        1 => says += " One folder can’t be read.",
+        closed => says += &format!(" {closed} folders can’t be read."),
+    }
+    if more {
+        says += " There were more than ZDM takes at once.";
+    }
+    says
 }
 
 pub fn more_files(count: usize) -> String {

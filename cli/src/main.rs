@@ -146,6 +146,7 @@ fn state(d: &Download) -> &'static str {
         (State::NeedsYou, Some(Problem::LinkExpired)) => "link expired",
         (State::NeedsYou, Some(Problem::NoSpace { .. })) => "disk full",
         (State::NeedsYou, Some(Problem::WrongChecksum)) => "wrong checksum",
+        (State::NeedsYou, Some(Problem::SignIn)) => "not connected",
         (State::NeedsYou, Some(Problem::Changed)) => "file changed",
         (State::NeedsYou, _) => "needs you",
     }

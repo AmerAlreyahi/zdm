@@ -78,6 +78,8 @@ pub enum Problem {
     WrongChecksum,
     /// Tried several times without an answer.
     Unreachable,
+    /// The file is on a server nobody is signed in to now.
+    SignIn,
     Other {
         message: String,
     },
