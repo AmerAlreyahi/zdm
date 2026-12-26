@@ -6,9 +6,9 @@ use zdm_servers::{Entry, Kind as What};
 use zdm_ui_kit::{Button, Icon, Kind, Level, MenuEntry, Tone, dim, gap};
 
 use crate::app::{App, Message as AppMessage, Page};
-use crate::servers::{FILES, Live, Message, Saved, Status, above, join, way_to};
+use crate::servers::{FILES, Live, Message, Part, Saved, Status, above, join, way_to};
 use crate::uploads::{Message as Upload, Sending};
-use crate::{console, format, words};
+use crate::{console, format, health, words};
 
 const CARDS: usize = 3;
 /// More lines than this make the window slow.
@@ -283,17 +283,25 @@ pub fn one<'a>(app: &'a App, server: &'a Saved) -> Element<'a, AppMessage> {
             let trouble = live.trouble.clone().map(|why| ui.notice(why, Tone::Warn));
             let page = Column::new().push(way(app, id, live)).push(trouble).push(table(app, id, live));
             let page = page.push(app.servers.sending.get(&id).map(|sending| uploading(app, id, sending)));
-            let show = |on| AppMessage::Console(console::Message::Show(id, on));
+            let tab = |words: &str, part| {
+                let press = AppMessage::Console(console::Message::Show(id, part));
+                (words.to_string(), live.part == part, press)
+            };
             let tabs = ui.choice(vec![
-                (words::FILES.to_string(), !live.terminal, show(false)),
-                (words::TERMINAL.to_string(), live.terminal, show(true)),
+                tab(words::FILES, Part::Files),
+                tab(words::TERMINAL, Part::Terminal),
+                tab(words::STATUS, Part::Status),
+                tab(words::DOCKER, Part::Docker),
             ]);
             let mut buttons = vec![safe, edit, off];
-            let page = if live.terminal {
-                console::view(app, id)
-            } else {
-                buttons.push(get);
-                page.spacing(gap::PAGE).into()
+            let page = match live.part {
+                Part::Terminal => console::view(app, id),
+                Part::Status => health::status(app, id),
+                Part::Docker => health::docker(app, id),
+                Part::Files => {
+                    buttons.push(get);
+                    page.spacing(gap::PAGE).into()
+                }
             };
             (buttons, column![tabs, page].spacing(gap::PAGE).into())
         }

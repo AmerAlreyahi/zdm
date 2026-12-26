@@ -51,7 +51,7 @@ A free, open source download manager for Windows, macOS and Linux, written in Ru
 | ✅ | Many links at once, and queues with hours and days | Works |
 | ✅ | Command line: `zdm add <link> --wait` | Works |
 | ✅ | Rules for sites: always this folder, or this queue | Works |
-| ✅ | Servers over SSH: download, upload by dragging in, rename and delete, and a terminal | 0.1.0 |
+| ✅ | Servers over SSH: download, upload by dragging in, rename and delete, a terminal, status and Docker | 0.1.0 |
 | 🔜 | Servers: FTP, WebDAV, S3 and sync | 0.3.0 |
 | 🔜 | ZDM Server: one home for files, for ZerOS and Linux | 0.4.0 |
 | 🔜 | Arabic, signed installers, an outside security test | 1.0 |

@@ -637,6 +637,10 @@
  "changelog": [
   {
    "date": "2026-12-26",
+   "change": "Status and Docker of servers, for looking. Space used and starting or stopping containers follow."
+  },
+  {
+   "date": "2026-12-26",
    "change": "A terminal on servers over SSH. Status, Docker and space used of Z-25 follow."
   },
   {

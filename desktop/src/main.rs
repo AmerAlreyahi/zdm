@@ -9,6 +9,7 @@ mod dialogs;
 mod door;
 mod engine;
 mod format;
+mod health;
 mod icons;
 mod kinds;
 mod list;

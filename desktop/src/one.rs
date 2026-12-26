@@ -110,7 +110,7 @@ fn speed<'a>(app: &App, d: &Download) -> Element<'a, Message> {
     let (value, unit) = format::speed(d.speed);
     let average = ui.text(words::on_average(&format::speed_line(d.average)), Kind::Small, ui.t.fg_3);
     let values = app.history.each.get(&d.id).map(|v| v.iter().copied().collect()).unwrap_or_default();
-    let line = Line { values, bands: 3, dot: d.state == State::Running };
+    let line = Line { values, bands: 3, dot: d.state == State::Running, most: None };
     let end = |words| ui.text(words, Kind::Micro, ui.t.fg_3);
     let figure = row![ui.kpi(&value, unit), container(average).padding(Padding::ZERO.bottom(gap::XS))];
     let body = column![

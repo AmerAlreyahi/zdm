@@ -14,6 +14,8 @@ pub struct Line {
     pub bands: u8,
     /// A dot at the newest value.
     pub dot: bool,
+    /// The value at the upper edge. None takes the highest one, with some room above.
+    pub most: Option<f32>,
 }
 
 struct Chart {
@@ -56,7 +58,8 @@ impl<M> canvas::Program<M> for Chart {
             [one] => vec![*one; 2],
             many => many.to_vec(),
         };
-        let top = values.iter().copied().fold(0.0, f32::max) * 1.3;
+        let highest = || values.iter().copied().fold(0.0, f32::max) * 1.3;
+        let top = self.line.most.unwrap_or_else(highest);
         let points: Vec<Point> = values
             .iter()
             .enumerate()

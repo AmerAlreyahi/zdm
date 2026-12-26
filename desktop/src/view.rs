@@ -48,6 +48,7 @@ fn frame(app: &App) -> Shell<'_, Message> {
         values: if runs { app.history.all.iter().copied().collect() } else { Vec::new() },
         bands: 0,
         dot: runs,
+        most: None,
     };
     let limit = app.settings.down_limit;
     let below = match (runs, limit) {

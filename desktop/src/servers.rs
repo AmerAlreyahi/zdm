@@ -8,6 +8,7 @@ use iced::{Point, Task};
 use serde::{Deserialize, Serialize};
 use zdm_protocol::door::Hidden;
 use zdm_protocol::{Download, Id, New, Problem as Waiting, Visit};
+use zdm_servers::health::{Container, Reading};
 use zdm_servers::{Address, Entry, Kind, Problem, Sftp, Shelf, SignIn, Way as Progress, secret, shelf};
 use zdm_ui_kit::Press;
 
@@ -15,6 +16,7 @@ use crate::app::{App, Message as AppMessage, Page};
 use crate::choose::{Chosen, How};
 use crate::console::Console;
 use crate::dialogs::{Dialog, FIRST};
+use crate::health::Health;
 use crate::uploads::Sending;
 use crate::{prefs, words};
 
@@ -160,6 +162,22 @@ impl Link {
     order!(rename(from, path));
     order!(delete(path));
 
+    pub async fn health(self) -> Result<Option<Reading>, Problem> {
+        match self {
+            Self::Real(shelf, to) => shelf.health(to).await,
+            #[cfg(test)]
+            Self::Sample(server) => Ok(server.health()),
+        }
+    }
+
+    pub async fn containers(self) -> Result<Option<Vec<Container>>, Problem> {
+        match self {
+            Self::Real(shelf, to) => shelf.containers(to).await,
+            #[cfg(test)]
+            Self::Sample(server) => Ok(Some(server.containers())),
+        }
+    }
+
     pub async fn upload(
         self,
         file: PathBuf,
@@ -187,6 +205,16 @@ impl Link {
     }
 }
 
+/// What is shown of an open server.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Part {
+    #[default]
+    Files,
+    Terminal,
+    Status,
+    Docker,
+}
+
 #[derive(Default)]
 pub enum Status {
     #[default]
@@ -208,8 +236,7 @@ pub struct Live {
     /// Places in `entries`.
     pub chosen: Chosen,
     pub looking: bool,
-    /// The terminal is shown instead of the files.
-    pub terminal: bool,
+    pub part: Part,
     /// Why the folder can't be shown.
     pub trouble: Option<String>,
 }
@@ -219,6 +246,7 @@ pub struct Servers {
     /// Files on their way to each server.
     pub sending: HashMap<u32, Sending>,
     pub consoles: HashMap<u32, Console>,
+    pub health: HashMap<u32, Health>,
     /// Terminals that were ever opened.
     pub opened: u64,
     pub live: HashMap<u32, Live>,
@@ -362,6 +390,7 @@ impl Servers {
                 live: HashMap::new(),
                 sending: HashMap::new(),
                 consoles: HashMap::new(),
+                health: HashMap::new(),
                 opened: 0,
                 reach: Reach::Real,
                 shelf: Shelf::default(),
@@ -393,9 +422,10 @@ impl Servers {
         self.live.get_mut(&id).filter(|live| live.turn == turn)
     }
 
-    /// Uploads and the terminal.
+    /// Uploads, the terminal, and what is known of its health.
     fn end_work(&mut self, id: u32) {
         self.consoles.remove(&id);
+        self.health.remove(&id);
         if let Some(mut sending) = self.sending.remove(&id) {
             sending.stop();
         }
