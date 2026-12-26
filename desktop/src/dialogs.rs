@@ -59,6 +59,8 @@ pub enum Dialog {
         id: u32,
         plan: Plan,
     },
+    /// Something will be deleted on a server.
+    Sync(u32),
     /// Is this the right server? With `before` it had another key.
     Trust {
         id: u32,
@@ -252,6 +254,7 @@ impl Dialog {
                 | Self::Name { .. }
                 | Self::DeleteFiles { .. }
                 | Self::Replace { .. }
+                | Self::Sync(_)
         )
     }
 
@@ -452,6 +455,7 @@ pub fn view<'a>(app: &'a App, dialog: &'a Dialog) -> Element<'a, AppMessage> {
         Dialog::StopContainer { id, name } => health::stop(app, *id, name),
         Dialog::Log { name, term } => health::log(app, name, term),
         Dialog::Replace { plan, .. } => server_dialogs::replace(app, to, plan),
+        Dialog::Sync(id) => crate::sync::confirm(app, to, *id),
         Dialog::Trust { id, fingerprint, before, .. } => {
             server_dialogs::trust(app, to, *id, fingerprint, before.as_deref())
         }

@@ -100,7 +100,7 @@ impl Draft {
         };
         let name = Some(self.name.trim()).filter(|n| !n.is_empty()).unwrap_or(&host).to_string();
         let (id, user, remember) = (self.id, user.to_string(), self.remember);
-        let saved = Saved { id, name, kind, host, port, user, start, way, remember, key: None };
+        let saved = Saved { id, name, kind, host, port, user, start, way, remember, key: None, pair: None };
         (!saved.user.is_empty()).then_some(saved)
     }
 
@@ -229,6 +229,11 @@ impl App {
                 let (id, plan) = (*id, std::mem::take(plan));
                 self.close_dialog();
                 return self.send_files(id, plan, replace);
+            }
+            (Some(Dialog::Sync(id)), Message::Replace(delete)) => {
+                let id = *id;
+                self.close_dialog();
+                return self.begin_sync(id, delete);
             }
             (Some(Dialog::RemoveServer(id)), Message::Send) => {
                 let id = *id;

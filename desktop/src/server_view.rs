@@ -8,7 +8,7 @@ use zdm_ui_kit::{Button, Icon, Kind, Level, MenuEntry, Tone, dim, gap};
 use crate::app::{App, Message as AppMessage, Page};
 use crate::servers::{FILES, Live, Message, Part, Saved, Status, above, join, way_to};
 use crate::uploads::{Message as Upload, Sending};
-use crate::{console, format, health, words};
+use crate::{console, format, health, sync, words};
 
 const CARDS: usize = 3;
 /// More lines than this make the window slow.
@@ -168,11 +168,17 @@ fn table<'a>(app: &'a App, id: u32, live: &'a Live) -> Element<'a, AppMessage> {
 }
 
 /// How far an upload is.
-fn uploading<'a>(app: &'a App, id: u32, sending: &'a Sending) -> Element<'a, AppMessage> {
+pub fn uploading<'a>(app: &'a App, id: u32, sending: &'a Sending) -> Element<'a, AppMessage> {
     let ui = app.ui;
     let ((at, count), (sent, all)) = (sending.count(), sending.bytes());
     let stopping = sending.way.stop.load(std::sync::atomic::Ordering::Relaxed);
-    let title = if stopping { words::STOPPING.to_string() } else { words::uploading(at, count) };
+    let title = if stopping {
+        words::STOPPING.to_string()
+    } else if sending.sync {
+        words::syncing(at, count)
+    } else {
+        words::uploading(at, count)
+    };
     let words =
         column![ui.cut(title, Kind::Name, ui.t.fg), ui.cut(sending.now.name(), Kind::Micro, ui.t.fg_3)];
     let part = if all == 0 { 0.0 } else { sent as f32 / all as f32 };
@@ -293,21 +299,24 @@ pub fn one<'a>(app: &'a App, server: &'a Saved) -> Element<'a, AppMessage> {
                 let press = AppMessage::Console(console::Message::Show(id, part));
                 (words.to_string(), live.part == part, press)
             };
-            let tabs = ui.choice(vec![
-                tab(words::FILES, Part::Files),
-                tab(words::TERMINAL, Part::Terminal),
-                tab(words::STATUS, Part::Status),
-                tab(words::DOCKER, Part::Docker),
-                tab(words::SPACE_USED, Part::Space),
-            ]);
+            let mut tabs = vec![tab(words::FILES, Part::Files), tab(words::SYNC, Part::Sync)];
             // The others need a shell on the server.
-            let tabs = (server.kind == Protocol::Sftp).then_some(tabs);
+            if server.kind == Protocol::Sftp {
+                tabs.extend([
+                    tab(words::TERMINAL, Part::Terminal),
+                    tab(words::STATUS, Part::Status),
+                    tab(words::DOCKER, Part::Docker),
+                    tab(words::SPACE_USED, Part::Space),
+                ]);
+            }
+            let tabs = ui.choice(tabs);
             let mut buttons = vec![safe, edit, off];
             let page = match live.part {
                 Part::Terminal => console::view(app, id),
                 Part::Status => health::status(app, id),
                 Part::Docker => health::docker(app, id),
                 Part::Space => health::space(app, id),
+                Part::Sync => sync::view(app, server),
                 Part::Files => {
                     buttons.push(get);
                     page.spacing(gap::PAGE).into()

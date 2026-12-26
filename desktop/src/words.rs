@@ -709,6 +709,102 @@ pub fn stop_title(name: &str) -> String {
     format!("Stop {name}?")
 }
 
+pub const SYNC: &str = "Sync";
+pub const SYNC_SUB: &str = "Choose two folders and look first. Nothing is touched until you press Sync.";
+pub const LOOK: &str = "Look";
+pub const COMPARING: &str = "Comparing…";
+pub const NOT_COMPARED: &str = "The folders couldn’t be compared";
+pub const BOTH_SAME: &str = "Both folders are the same";
+pub const THIS_COMPUTER: &str = "This computer";
+pub const DIRECTION: &str = "Direction";
+pub const TO_SERVER: &str = "To the server";
+pub const FROM_SERVER: &str = "From the server";
+pub const SYNC_HERE_HINT: &str = "A folder on this computer";
+pub const SYNC_THERE_HINT: &str = "/folder/on/the/server";
+pub const WHOLE_PATH: &str = "Write the whole path of the folder on this computer";
+pub const DELETE_ONLY_THERE: &str = "Delete what is only on the server";
+pub const BY_SIZE: &str = "Compare by size only";
+pub const LEAVE_OUT: &str = "Leave out .git and node_modules";
+pub const WOULD_CHANGE: &str = "What would change";
+pub const FILE: &str = "File";
+pub const DIFFERENCE: &str = "Difference";
+pub const THERE_NOW: &str = "There now";
+pub const HERE_NOW: &str = "Here now";
+pub const AFTER: &str = "After";
+pub const WHAT_HAPPENS: &str = "What happens";
+pub const NONE: &str = "None";
+pub const SEND: &str = "Send";
+pub const GET: &str = "Get";
+pub const KEEP: &str = "Keep";
+pub const KEPT: &str = "Kept";
+pub const SYNC_NEW: &str = "New";
+pub const NEWER_HERE: &str = "Newer here";
+pub const NEWER_THERE: &str = "Newer there";
+pub const OLDER_HERE: &str = "Older here";
+pub const OLDER_THERE: &str = "Older there";
+pub const OTHER_SIZE: &str = "Another size";
+pub const ONLY_THERE: &str = "Only on the server";
+pub const IN_THE_WAY: &str = "A folder or link is in its place";
+pub const NAME_NOT_HERE: &str = "Its name can’t be used here";
+pub const DELETE_NOTHING: &str = "Go on, but delete nothing";
+pub const NO_BIN: &str = "They are deleted on the server at once. Servers have no bin.";
+pub const SYNC_STOPPED: &str = "The sync was stopped. What was done stays.";
+
+fn count_files(count: usize) -> String {
+    if count == 1 { "1 file".into() } else { format!("{count} files") }
+}
+
+pub fn same_files(count: usize) -> String {
+    format!("{} compared. Nothing needs to be done.", count_files(count))
+}
+
+/// "4 files go up, 1 is deleted, 1 stays as it is"
+pub fn sync_sum(send: usize, delete: usize, keep: usize, down: bool) -> String {
+    let one =
+        |count: usize, one: &str, many: &str| format!("{count} {}", if count == 1 { one } else { many });
+    let go = if down { ("comes here", "come here") } else { ("goes up", "go up") };
+    let mut all = Vec::new();
+    if send > 0 {
+        all.push(format!("{} {}", count_files(send), if send == 1 { go.0 } else { go.1 }));
+    }
+    if delete > 0 {
+        all.push(one(delete, "is deleted", "are deleted"));
+    }
+    if keep > 0 {
+        all.push(one(keep, "stays as it is", "stay as they are"));
+    }
+    all.join(", ")
+}
+
+pub fn sync_rest(size: Option<String>, same: usize) -> String {
+    let same = if same == 1 { "1 file is".into() } else { format!("{same} files are") };
+    let size = size.map_or(String::new(), |size| format!("{size} in total. "));
+    format!("{size}{same} already the same.")
+}
+
+pub fn sync_title(send: usize, delete: usize) -> String {
+    if send == 0 {
+        format!("Delete {}?", count_files(delete))
+    } else {
+        format!("Send {} and delete {delete}?", count_files(send))
+    }
+}
+
+pub fn sync_and_delete(count: usize) -> String {
+    format!("Sync and delete {count}")
+}
+
+pub fn syncing(at: usize, count: usize) -> String {
+    if count <= 1 { "Syncing".into() } else { format!("Syncing {at} of {count}") }
+}
+
+pub fn not_synced(name: &str, count: usize, why: &str) -> String {
+    match count {
+        1 => format!("{name} wasn’t synced. {why}."),
+        count => format!("{count} things weren’t synced, {name} first. {why}."),
+    }
+}
+
 pub const UPLOAD: &str = "Upload";
 pub const CHOOSE_UPLOAD: &str = "Choose files to upload";
 pub const NEW_FOLDER: &str = "New folder";

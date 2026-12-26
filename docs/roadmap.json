@@ -332,7 +332,7 @@
     {
      "id": "Z-24",
      "title": "Sync with a look first",
-     "status": "todo",
+     "status": "done",
      "depends": [
       "Z-22"
      ]
@@ -641,6 +641,10 @@
  ],
  "archive": [],
  "changelog": [
+  {
+   "date": "2026-12-26",
+   "change": "Sync works in both directions, with a look first. Left out for now: saving it as a schedule. Of 0.3.0 only the import from FileZilla is left."
+  },
   {
    "date": "2026-12-26",
    "change": "FTP with encryption. All kinds of servers of 0.3.0 work; sync and the import from FileZilla are left."

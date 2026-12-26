@@ -20,7 +20,7 @@ use crate::server_dialogs::Change;
 use crate::servers::{self, Link, Live, Part, Saved, Status, Way};
 use crate::updates::State;
 use crate::uploads::{Plan, Sending, Step};
-use crate::{console, health, look, many};
+use crate::{console, health, look, many, sync};
 
 pub fn app(sample: Sample, size: Size, light: bool) -> App {
     let mut app = App::new(Ok(Engine::Sample(Arc::new(sample))), None);
@@ -172,6 +172,7 @@ fn pictures() {
             way: Way::Password,
             remember: true,
             key: None,
+            pair: None,
         };
         on.servers.all = vec![
             saved(1, "Studio server", "files.studio.example", "user"),
@@ -202,6 +203,7 @@ fn pictures() {
             way: Arc::default(),
             done: (1, 20_000_000),
             failed: Vec::new(),
+            sync: false,
         };
         sending.way.sent.store(31_000_000, std::sync::atomic::Ordering::Relaxed);
         on.servers.sending.insert(1, sending);
@@ -248,6 +250,15 @@ fn pictures() {
             health::Counted { folder, space, ..Default::default() };
         tell(&mut on, Message::Console(console::Message::Show(1, Part::Space)));
         draw(&on, &name("ServerSpace"));
+        tell(&mut on, Message::Console(console::Message::Show(1, Part::Sync)));
+        draw(&on, &name("ServerSyncStart"));
+        on.servers.sync.insert(1, sync::sample());
+        draw(&on, &name("ServerSync"));
+        tell(&mut on, Message::Sync(sync::Message::Go(1)));
+        draw(&on, &name("ServerSyncDelete"));
+        tell(&mut on, Message::CloseDialog);
+        on.servers.sync.get_mut(&1).unwrap().found.as_mut().unwrap().changes.clear();
+        draw(&on, &name("ServerSyncSame"));
         tell(&mut on, Message::Console(console::Message::Show(1, Part::Files)));
         tell(&mut on, Message::Go(Page::Server(4)));
         draw(&on, &name("ServerFailed"));

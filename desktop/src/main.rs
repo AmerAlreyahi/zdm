@@ -30,6 +30,7 @@ mod servers;
 #[cfg(test)]
 mod stage;
 mod summary;
+mod sync;
 mod system;
 #[cfg(test)]
 mod tests;

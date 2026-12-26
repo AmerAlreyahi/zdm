@@ -189,15 +189,13 @@ where
         };
         for entry in entries.into_iter().filter(|e| has_name(&e.name, skip)) {
             let at = inside(&path, &entry.name);
-            let node = match (entry.kind, entry.size) {
-                (Kind::Folder, _) => {
-                    open.push((at, deep + 1));
-                    continue;
+            match (entry.kind, entry.size) {
+                (Kind::Folder, _) => open.push((at, deep + 1)),
+                (Kind::File, Some(size)) => {
+                    tree.nodes.insert(at, Node::File(Stamp { size, changed: entry.changed }));
                 }
-                (Kind::File, Some(size)) => Node::File(Stamp { size, changed: entry.changed }),
-                _ => Node::Closed,
-            };
-            tree.nodes.insert(at, node);
+                _ => drop(tree.nodes.insert(at, Node::Closed)),
+            }
             if tree.nodes.len() + open.len() > MOST {
                 return Err(too_many());
             }
@@ -395,7 +393,14 @@ impl Shelf {
                 is_as_seen(&target, file.to)?;
                 let part = folder.join(part_name(&format!("/{name}")).trim_start_matches('/'));
                 // Never one that is there already, nor through a link.
-                let open = std::fs::File::create_new(&part).map_err(|e| local(&e))?;
+                let mut new = std::fs::File::options();
+                new.write(true).create_new(true);
+                // One that takes the place of another is private until it has the rights of that one.
+                #[cfg(unix)]
+                if file.to.is_some() {
+                    std::os::unix::fs::OpenOptionsExt::mode(&mut new, 0o600);
+                }
+                let open = new.open(&part).map_err(|e| local(&e))?;
                 Ok::<_, Problem>((folder, target, part, open))
             }
         };
@@ -408,6 +413,8 @@ impl Shelf {
             let open = open.into_std().await;
             let part = part.clone();
             let finish = move || {
+                // Before it has its name, so that nobody opens it unmarked, and before the time is set.
+                zdm_core::from_the_internet(&part);
                 if let Some(at) = file.from.changed.and_then(|at| u64::try_from(at).ok()) {
                     // Without the right time it would only be compared again.
                     let _ = open.set_modified(UNIX_EPOCH + Duration::from_secs(at));
@@ -419,6 +426,7 @@ impl Shelf {
                     return Err(changed_here());
                 }
                 if let Some(rights) = as_before {
+                    // Where this fails it stays private.
                     let _ = std::fs::set_permissions(&part, rights);
                 }
                 std::fs::rename(&part, &target).map_err(|e| local(&e))
@@ -591,6 +599,20 @@ mod tests {
         let (all, _) = compare(&there, &tree(&[("", WHOLE)]), Rules { up: false, ..UP });
         let acts: Vec<_> = all.iter().map(|c| (c.path.as_str(), c.why, c.act)).collect();
         assert_eq!(acts, [("..\\x", Why::Name, Act::Keep), ("ok", Why::New, Act::Send)]);
+    }
+
+    #[tokio::test]
+    async fn z24_a_server_can_not_keep_zdm_busy_forever() {
+        let asked = std::cell::Cell::new(0);
+        // Every folder has a thousand more in it.
+        let look = |folder: String| {
+            asked.set(asked.get() + 1);
+            let one =
+                |n| Entry { name: format!("{n}"), kind: Kind::Folder, size: None, changed: None, mode: None };
+            std::future::ready(Ok((folder, (0..1000).map(one).collect())))
+        };
+        assert!(there("/".into(), true, look).await.is_err());
+        assert!(asked.get() <= MOST / 999 + 2, "{}", asked.get());
     }
 
     #[test]

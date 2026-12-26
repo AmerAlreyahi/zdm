@@ -19,6 +19,7 @@ Newest first. Versions follow [semver](https://semver.org).
 - What takes room on a server, folder by folder.
 - After a restart ZDM connects by itself to servers that downloads wait for.
 - A terminal on the server, with colours, copy and paste, and 10,000 lines to scroll back to.
+- Sync of a folder here with one on a server, in both directions. ZDM first shows what it would send, delete and keep.
 - Uploads by dragging files and folders in: whole or not at all, and never over another file unasked. New folders, renaming and deleting.
 - Rules for a site: always this folder, these connections or this queue.
 - The command line: `zdm add`, `list`, `pause`, `resume`, with `--wait` and `--json` for scripts.
