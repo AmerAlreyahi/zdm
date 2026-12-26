@@ -1,0 +1,26 @@
+[package]
+name = "zdm-server"
+description = "ZDM Server: folders for several people, on a server of one's own"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { version = "1.1", features = ["fs"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+argon2 = { version = "0.5", default-features = false, features = ["alloc", "password-hash", "std"] }
+getrandom = "0.3"
+russh.workspace = true
+russh-sftp.workspace = true
+tokio.workspace = true
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+zdm-servers.workspace = true
+zdm-protocol.workspace = true
+zdm-core.workspace = true
+
+[lints]
+workspace = true

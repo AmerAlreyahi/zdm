@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["protocol", "core", "ui-kit", "desktop", "update", "door", "cli", "terminal", "servers"]
+members = ["protocol", "core", "ui-kit", "desktop", "update", "door", "cli", "terminal", "servers", "server"]
 exclude = ["vendor"]
 
 [workspace.package]
