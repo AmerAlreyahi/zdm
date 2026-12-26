@@ -11,8 +11,13 @@ export const loadSettings = async (): Promise<Settings> => (await api.storage.lo
 export const saveSettings = (s: Partial<Settings>): Promise<void> => api.storage.local.set(s);
 
 export const ZDM_PAGE = 'https://github.com/AmerAlreyahi/zdm';
+/** To pass on a sign-in. Firefox counts what goes to a program on the same computer as leaving the browser, and asks for that too. */
+export const SIGN_IN = {
+  permissions: ['cookies' as const],
+  ...(location.protocol === 'moz-extension:' ? { data_collection: ['authenticationInfo'] } : {}),
+};
 /** What catching needs, asked together when the person allows it. */
-export const ACCESS = { permissions: ['cookies' as const], origins: ['<all_urls>'] };
+export const ACCESS = { ...SIGN_IN, origins: ['<all_urls>'] };
 export const hasAccess = (): Promise<boolean> => api.permissions.contains({ origins: ACCESS.origins });
 
 export const ask = (a: Ask): Promise<Reply> =>
@@ -25,7 +30,7 @@ export const hello = (): Promise<Reply> => ask({ type: 'hello', browser: browser
 /** The sign-in for this one address, if the person allows it. Never stored, never logged. */
 export async function cookiesFor(url: string, storeId?: string): Promise<string> {
   try {
-    if (!(await loadSettings()).cookies || !(await api.permissions.contains({ permissions: ['cookies'] }))) return '';
+    if (!(await loadSettings()).cookies || !(await api.permissions.contains(SIGN_IN))) return '';
     const all = await api.cookies.getAll(storeId ? { url, storeId } : { url });
     return all.map((c) => (c.name ? `${c.name}=${c.value}` : c.value)).join('; ');
   } catch {

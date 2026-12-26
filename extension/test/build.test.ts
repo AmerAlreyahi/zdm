@@ -37,6 +37,9 @@ test('Z-13.11 the two manifests ask the same, cookies and sites only when allowe
     assert.deepEqual(f[k], c[k], k);
   assert.equal(c.host_permissions, undefined);
   assert.ok(!c.permissions.includes('cookies'));
+  // Mozilla's rule: what goes to a program on this computer counts too. The sign-in only when allowed.
+  const told = f.browser_specific_settings.gecko.data_collection_permissions;
+  assert.deepEqual(told, { required: ['browsingActivity', 'websiteActivity'], optional: ['authenticationInfo'] });
   const readme = read('README.md');
   for (const p of [...c.permissions, ...c.optional_permissions, ...c.optional_host_permissions])
     assert.ok(readme.includes(`\`${p}\``), `README explains ${p}`);

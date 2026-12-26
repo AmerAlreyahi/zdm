@@ -88,6 +88,9 @@ try {
   const manifest = JSON.parse(readFileSync(join(granted, 'manifest.json'), 'utf8'));
   manifest.permissions.push(...manifest.optional_permissions);
   manifest.host_permissions = manifest.optional_host_permissions;
+  const told = manifest.browser_specific_settings.gecko.data_collection_permissions;
+  told.required.push(...told.optional);
+  delete told.optional;
   delete manifest.optional_permissions;
   delete manifest.optional_host_permissions;
   writeFileSync(join(granted, 'manifest.json'), JSON.stringify(manifest));

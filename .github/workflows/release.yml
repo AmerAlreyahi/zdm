@@ -101,7 +101,7 @@ jobs:
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
           cd extension && npm ci --no-audit --no-fund && npm run check
           mkdir ../dist
-          for one in chrome firefox; do cp ../LICENSE "dist/$one/"; (cd "dist/$one" && zip -qr "../../../dist/ZDM-Extension-$version-$one.zip" .); done
+          for one in chrome chrome-store firefox; do cp ../LICENSE "dist/$one/"; (cd "dist/$one" && zip -qr "../../../dist/ZDM-Extension-$version-$one.zip" .); done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Extension
