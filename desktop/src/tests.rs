@@ -1065,6 +1065,56 @@ fn z23_folders_names_and_deleting_on_a_server() {
 }
 
 #[test]
+fn z58_the_files_of_a_server_by_keyboard() {
+    let (mut s, server) = with_a_server();
+    s.click(words::IT_MATCHES);
+    let id = s.app.servers.all[0].id;
+    let did = || std::mem::take(&mut *server.did.lock().unwrap());
+    let chosen = |s: &Stage| s.app.chosen_entries(id).iter().map(|e| e.name.clone()).collect::<Vec<_>>();
+    did();
+    s.key(Named::ArrowDown);
+    s.key(Named::ArrowDown);
+    assert_eq!(chosen(&s), ["content"]);
+    s.key(Named::F2);
+    assert!(matches!(&s.app.dialog, Some(Dialog::Name { from: Some(_), .. })));
+    s.key(Named::Escape);
+    s.key(Named::Delete);
+    assert!(matches!(&s.app.dialog, Some(Dialog::DeleteFiles { paths, .. }) if paths.len() == 1));
+    s.key(Named::Escape);
+    assert!(did().is_empty(), "nothing without a yes");
+    s.key(Named::ContextMenu);
+    assert!(s.app.menu.is_some());
+    s.key(Named::Escape);
+    assert!(s.app.page == Page::Server(id) && s.app.menu.is_none());
+    s.key(Named::Enter);
+    assert_eq!(s.app.servers.live[&id].folder, "/var/www/studio-site/content");
+    s.key(Named::Backspace);
+    assert_eq!(s.app.servers.live[&id].folder, "/var/www/studio-site");
+    // In another part of the page the keys touch no files.
+    s.app.servers.live.get_mut(&id).unwrap().part = crate::servers::Part::Sync;
+    s.app.choose_all_files(id);
+    s.key(Named::Delete);
+    assert!(s.app.dialog.is_none());
+}
+
+#[test]
+fn z58_a_slider_by_keyboard() {
+    let mut s = stage();
+    s.tell(Message::Go(Page::Settings));
+    let before = s.app.settings.connections;
+    for _ in 0..40 {
+        s.key(Named::Tab);
+        s.key(Named::ArrowRight);
+        if s.app.settings.connections != before {
+            break;
+        }
+    }
+    assert_eq!(s.app.settings.connections, before + 1);
+    s.key(Named::ArrowLeft);
+    assert_eq!(s.app.settings.connections, before);
+}
+
+#[test]
 fn z25_the_terminal_of_a_server() {
     use crate::console::{Event as Heard, Message as Console};
     let (mut s, server) = with_a_server();

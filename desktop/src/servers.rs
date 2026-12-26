@@ -3,6 +3,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use iced::keyboard::{Modifiers, key::Named};
 use iced::widget::operation::{RelativeOffset, focus, snap_to};
 use iced::{Point, Task};
 use serde::{Deserialize, Serialize};
@@ -13,15 +14,16 @@ use zdm_servers::invite::{self, Invitation};
 use zdm_servers::shelf::On;
 use zdm_servers::sync::{self, Stamp};
 use zdm_servers::{Address, Entry, Kind, Problem, Protocol, Shelf, SignIn, Way as Progress, secret, shelf};
-use zdm_ui_kit::Press;
+use zdm_ui_kit::{Press, reveal};
 
 use crate::app::{App, Message as AppMessage, Page};
 use crate::choose::{Chosen, How};
 use crate::console::Console;
 use crate::dialogs::{Dialog, FIRST};
 use crate::health::Health;
+use crate::server_view::MOST;
 use crate::sync::{Pair, Sync};
-use crate::uploads::Sending;
+use crate::uploads::{Message as Upload, Sending};
 use crate::{prefs, words};
 
 /// The name of the list of files, to scroll in it.
@@ -954,6 +956,55 @@ impl App {
         Task::perform(work, move |(failed, all)| say(Message::Added { failed, all, closed, more }))
     }
 
+    /// The files that are shown, if this is what one looks at.
+    fn files(&mut self, id: u32) -> Option<&mut Live> {
+        let live = self.servers.live.get_mut(&id)?;
+        (matches!(live.status, Status::Open(_)) && live.part == Part::Files).then_some(live)
+    }
+
+    pub fn choose_all_files(&mut self, id: u32) {
+        if let Some(live) = self.files(id) {
+            live.chosen.all(&(0..live.entries.len() as u64).map(Id).collect::<Vec<_>>());
+        }
+    }
+
+    /// As in the list of downloads, and as file managers have it.
+    pub fn key_on_server(&mut self, id: u32, named: Named, held: Modifiers) -> Task<AppMessage> {
+        let size = self.size;
+        let Some(live) = self.files(id) else { return Task::none() };
+        let one = live.chosen.ids().count();
+        match named {
+            Named::ArrowDown | Named::ArrowUp => {
+                let shown: Vec<Id> = (0..live.entries.len().min(MOST) as u64).map(Id).collect();
+                let how = if held.shift() { How::Range } else { How::Only };
+                live.chosen.step(named == Named::ArrowDown, how, &shown);
+                return live.chosen.stands().map_or_else(Task::none, |at| reveal(FILES, at.0 as usize));
+            }
+            Named::Enter if one == 1 => {
+                let folder = live.chosen.ids().next().and_then(|at| live.entries.get(at.0 as usize));
+                let folder = folder.filter(|e| matches!(e.kind, Kind::Folder | Kind::Link));
+                if let Some(folder) = folder.map(|e| join(&live.folder, &e.name)) {
+                    return self.look_in(id, Some(folder));
+                }
+            }
+            Named::Backspace => {
+                if let Some(folder) = above(&live.folder) {
+                    return self.look_in(id, Some(folder));
+                }
+            }
+            Named::Delete if one > 0 => return self.update(AppMessage::Uploads(Upload::AskDelete(id))),
+            Named::F2 if one == 1 => return self.update(AppMessage::Uploads(Upload::AskRename(id))),
+            Named::ContextMenu if one > 0 => {
+                self.open_server_menu(Point::new(size.width / 2.0, size.height / 3.0), Some(0))
+            }
+            Named::F10 if one > 0 && held.shift() => {
+                self.open_server_menu(Point::new(size.width / 2.0, size.height / 3.0), Some(0));
+            }
+            _ => {}
+        }
+        Task::none()
+    }
+
     fn press_entry(&mut self, id: u32, place: usize, press: Press) -> Task<AppMessage> {
         let how = self.how();
         let Some(live) = self.servers.live.get_mut(&id) else { return Task::none() };
@@ -1034,7 +1085,7 @@ impl App {
             Message::Menu(id, place, at) => {
                 if let Some(live) = self.servers.live.get_mut(&id) {
                     live.chosen.menu(Id(place as u64));
-                    self.open_server_menu(at);
+                    self.open_server_menu(at, None);
                 }
             }
             Message::Download(id) => return self.download_chosen(id),

@@ -316,7 +316,7 @@ impl App {
             tray: false,
             fixed_now: None,
         };
-        app.chosen.step(true, &app.shown_ids());
+        app.chosen.step(true, How::Only, &app.shown_ids());
         app.limit = look::limit_words(app.settings.down_limit);
         app
     }
@@ -438,8 +438,8 @@ impl App {
     }
 
     /// The menu of what is chosen on the page of a server.
-    pub fn open_server_menu(&mut self, at: Point) {
-        self.menu = Some(Menu { at: Some(at), marked: None, about: self.about() });
+    pub fn open_server_menu(&mut self, at: Point, marked: Option<usize>) {
+        self.menu = Some(Menu { at: Some(at), marked, about: self.about() });
     }
 
     fn open_menu(&mut self, at: Option<Point>, marked: Option<usize>) {
@@ -456,7 +456,7 @@ impl App {
 
     /// Bring the one chosen row into view.
     fn reveal(&self) -> Task<Message> {
-        let place = self.shown().iter().position(|d| self.chosen.has(d.id));
+        let place = self.shown().iter().position(|d| Some(d.id) == self.chosen.stands());
         // The line above a queue is as high as a row.
         let above = |row: usize| {
             let queue = self.shown()[row].queue.filter(|_| self.shows_queues());
@@ -993,10 +993,16 @@ impl App {
                 Some('v') => return iced::clipboard::read().map(Message::Pasted),
                 Some('n') => return self.open_add(String::new()),
                 Some('f') => return iced::widget::operation::focus(SEARCH),
-                Some('a') => self.chosen.all(&self.shown_ids()),
+                Some('a') => match self.page {
+                    Page::Server(id) => self.choose_all_files(id),
+                    _ => self.chosen.all(&self.shown_ids()),
+                },
                 _ => {}
             }
             return Task::none();
+        }
+        if let (Page::Server(id), Some(named)) = (self.page, named) {
+            return self.key_on_server(id, named, *held);
         }
         if !matches!(self.page, Page::List(_)) {
             return Task::none();
@@ -1004,7 +1010,8 @@ impl App {
         let chosen: Vec<Id> = self.chosen.ids().collect();
         match named {
             Some(Named::ArrowDown | Named::ArrowUp) => {
-                self.chosen.step(named == Some(Named::ArrowDown), &self.shown_ids());
+                let how = if held.shift() { How::Range } else { How::Only };
+                self.chosen.step(named == Some(Named::ArrowDown), how, &self.shown_ids());
                 return self.reveal();
             }
             Some(Named::Enter) if chosen.len() == 1 => self.page = Page::One(chosen[0]),
@@ -1090,6 +1097,8 @@ pub fn heard(event: Event, status: event::Status, id: window::Id) -> Option<Mess
                         | Named::ArrowUp
                         | Named::ArrowDown
                         | Named::ContextMenu
+                        | Named::Backspace
+                        | Named::F2
                         | Named::F10
                 )
             );

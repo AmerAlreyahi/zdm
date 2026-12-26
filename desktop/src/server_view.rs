@@ -13,7 +13,7 @@ use crate::{console, format, health, sync, words};
 const CARDS: usize = 3;
 /// More lines than this make the window slow.
 // ponytail: build only the lines in sight when somebody needs folders with more.
-const MOST: usize = 2_000;
+pub const MOST: usize = 2_000;
 
 fn say(message: Message) -> AppMessage {
     AppMessage::Servers(message)

@@ -487,12 +487,12 @@
     {
      "id": "Z-57",
      "title": "Private way to report problems, and who answers",
-     "status": "todo"
+     "status": "done"
     },
     {
      "id": "Z-58",
      "title": "Keyboard and screen reader pass",
-     "status": "todo"
+     "status": "in-progress"
     }
    ],
    "gate": [
@@ -641,6 +641,10 @@
  ],
  "archive": [],
  "changelog": [
+  {
+   "date": "2026-12-26",
+   "change": "Everything in the window can be reached by keyboard, also the files of a server and the sliders. Security problems can be reported in private at GitHub. Screen readers are still missing: Iced doesn't speak to them yet."
+  },
   {
    "date": "2026-12-26",
    "change": "Each package holds the licences of everything that is built in, and the checks refuse a part whose licence doesn't go with MIT. The extension is ready for the three stores, which need the owner's accounts."
