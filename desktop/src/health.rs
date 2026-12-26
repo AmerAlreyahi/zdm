@@ -1,16 +1,18 @@
 //! How a server is doing, and its containers. Read only.
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::time::Duration;
 
 use iced::widget::{Column, Row, column, container, row};
-use iced::{Alignment, Element, Length, Task};
+use iced::{Alignment, Element, Length, Padding, Task};
 use zdm_servers::Problem;
-use zdm_servers::health::{Container, Reading};
-use zdm_ui_kit::{Button, Icon, Kind, Level, Line, Tone, dim, gap};
+use zdm_servers::health::{Container, Order, Reading, Space, Standing};
+use zdm_terminal::{Input, Terminal};
+use zdm_ui_kit::{Button, Head, Icon, Kind, Level, Line, Tone, dim, gap};
 
 use crate::app::{App, Message as AppMessage, Page};
-use crate::servers::{Link, Part, Status};
-use crate::{format, words};
+use crate::dialogs::Dialog;
+use crate::servers::{Link, Part, Status, above, join};
+use crate::{console, format, words};
 
 const EVERY: Duration = Duration::from_secs(3);
 /// Two readings closer together than this say nothing about a speed.
@@ -18,6 +20,9 @@ const APART: f64 = 0.5;
 /// Readings in a line.
 const REMEMBERED: usize = 40;
 const LINE: f32 = 44.0;
+/// The window with a log.
+const LOG: f32 = 420.0;
+const WIDE: f32 = 860.0;
 
 /// What is known about a server while its page is open.
 #[derive(Default)]
@@ -35,6 +40,19 @@ pub struct Health {
     pub trouble: Option<String>,
     /// None: not asked yet. An empty answer: there is no Docker.
     pub docker: Option<Result<Option<Vec<Container>>, String>>,
+    /// Containers that are being started or stopped.
+    pub busy: HashSet<String>,
+    pub space: Counted,
+}
+
+/// What takes room in a folder.
+#[derive(Default)]
+pub struct Counted {
+    pub folder: String,
+    pub space: Option<Space>,
+    /// The folder that is being counted now.
+    pub counting: Option<String>,
+    pub trouble: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -43,6 +61,14 @@ pub enum Message {
     Again(u32, u64),
     AskDocker(u32),
     Docker(u32, Result<Option<Vec<Container>>, Problem>),
+    AskStop(u32, String),
+    Order(u32, String, Order),
+    Ordered(u32, String, Result<(), Problem>),
+    AskLog(u32, String),
+    Log(u32, String, Result<String, Problem>),
+    Scroll(Input),
+    Count(u32, String),
+    Counted(u32, String, Result<Space, Problem>),
 }
 
 fn say(message: Message) -> AppMessage {
@@ -105,6 +131,28 @@ impl App {
         Task::perform(link.containers(), move |answer| say(Message::Docker(id, answer)))
     }
 
+    /// The folder of the files, unless another one was counted already.
+    pub fn show_space(&mut self, id: u32) -> Task<AppMessage> {
+        let folder = self.servers.live.get(&id).map(|l| l.folder.clone()).unwrap_or_default();
+        let counted = &self.servers.health.entry(id).or_default().space;
+        if counted.counting.is_some() || counted.space.is_some() || folder.is_empty() {
+            return Task::none();
+        }
+        self.count_space(id, folder)
+    }
+
+    fn count_space(&mut self, id: u32, folder: String) -> Task<AppMessage> {
+        let Some(link) = self.health_link(id) else { return Task::none() };
+        let Some(health) = self.servers.health.get_mut(&id) else { return Task::none() };
+        // One at a time: it is work for the disks of the server.
+        if health.space.counting.is_some() {
+            return Task::none();
+        }
+        health.space.counting = Some(folder.clone());
+        let work = link.space(folder.clone());
+        Task::perform(work, move |answer| say(Message::Counted(id, folder.clone(), answer)))
+    }
+
     pub fn update_health(&mut self, message: Message) -> Task<AppMessage> {
         match message {
             Message::Read(id, round, answer) => {
@@ -141,6 +189,69 @@ impl App {
                 });
                 if let Some(health) = self.servers.health.get_mut(&id) {
                     health.docker = Some(answer);
+                }
+            }
+            Message::AskStop(id, name) => self.open_dialog(Dialog::StopContainer { id, name }),
+            Message::Order(id, name, order) => {
+                if order == Order::Stop {
+                    self.close_dialog();
+                }
+                let Some(link) = self.health_link(id) else { return Task::none() };
+                let Some(health) = self.servers.health.get_mut(&id) else { return Task::none() };
+                if !health.busy.insert(name.clone()) {
+                    return Task::none();
+                }
+                let work = link.container(name.clone(), order);
+                return Task::perform(work, move |done| say(Message::Ordered(id, name.clone(), done)));
+            }
+            Message::Ordered(id, name, done) => {
+                if let Some(health) = self.servers.health.get_mut(&id) {
+                    health.busy.remove(&name);
+                }
+                if let Err(problem) = done {
+                    self.notice = Some(words::server_problem(&problem));
+                }
+                return self.ask_docker(id);
+            }
+            Message::AskLog(id, name) => {
+                let Some(link) = self.health_link(id) else { return Task::none() };
+                let work = link.log(name.clone());
+                return Task::perform(work, move |log| say(Message::Log(id, name.clone(), log)));
+            }
+            Message::Log(id, name, Ok(log)) => {
+                // Not over something else somebody has opened meanwhile.
+                if self.dialog.is_none() && self.shows(id, Part::Docker) {
+                    let mut term = Terminal::new(100, 24);
+                    // Answers to questions in it go nowhere.
+                    drop(term.feed(log.replace("\r\n", "\n").replace('\n', "\r\n").as_bytes()));
+                    self.open_dialog(Dialog::Log { name, term: Box::new(term) });
+                }
+            }
+            Message::Log(_, _, Err(problem)) => self.notice = Some(words::server_problem(&problem)),
+            Message::Scroll(input) => {
+                let Some(Dialog::Log { term, .. }) = &mut self.dialog else { return Task::none() };
+                match input {
+                    Input::Size(columns, lines) => term.resize(columns, lines),
+                    Input::Scroll(lines) => term.scroll(lines),
+                    Input::Pick(spot) => term.pick(spot),
+                    Input::Copy => return term.picked().map_or_else(Task::none, iced::clipboard::write),
+                    Input::Write(bytes) if bytes == b"\x1b" => self.close_dialog(),
+                    // There is nobody to write to.
+                    Input::Write(_) | Input::Paste => {}
+                }
+            }
+            Message::Count(id, folder) => return self.count_space(id, folder),
+            Message::Counted(id, folder, answer) => {
+                let counted = self.servers.health.get_mut(&id).map(|h| &mut h.space);
+                let counted = counted.filter(|c| c.counting.as_ref() == Some(&folder));
+                let Some(counted) = counted else { return Task::none() };
+                counted.counting = None;
+                match answer {
+                    Ok(space) => {
+                        (counted.folder, counted.space, counted.trouble) = (folder, Some(space), None);
+                    }
+                    // What was counted before stays.
+                    Err(problem) => counted.trouble = Some(words::server_problem(&problem)),
                 }
             }
         }
@@ -274,8 +385,8 @@ pub fn docker<'a>(app: &'a App, id: u32) -> Element<'a, AppMessage> {
         }
         Some(Ok(Some(all))) => all,
     };
-    let cells = |all: [Element<'a, AppMessage>; 5]| {
-        let cells = [20, 26, 14, 24, 16].into_iter().zip(all).map(|(share, cell)| {
+    let cells = |all: [Element<'a, AppMessage>; 6]| {
+        let cells = [18, 22, 13, 19, 12, 16].into_iter().zip(all).map(|(share, cell)| {
             container(cell).padding([0.0, gap::M]).width(Length::FillPortion(share)).into()
         });
         Row::with_children(cells).align_y(Alignment::Center)
@@ -287,28 +398,126 @@ pub fn docker<'a>(app: &'a App, id: u32) -> Element<'a, AppMessage> {
         label(words::STATE),
         label(words::SINCE),
         label(words::PORTS),
+        label(""),
     ]);
     let mut rows = Column::new();
     for one in all {
-        let state = if one.running {
-            ui.status(Icon::Check, words::CONTAINER_RUNS, Tone::Good)
-        } else {
-            ui.status(Icon::Pause, words::CONTAINER_STOPPED, Tone::Quiet)
+        let state = match one.state {
+            Standing::Running => ui.status(Icon::Check, words::CONTAINER_RUNS, Tone::Good),
+            Standing::Restarting => ui.status(Icon::Warn, words::CONTAINER_RESTARTS, Tone::Warn),
+            Standing::Paused => ui.status(Icon::Pause, words::CONTAINER_PAUSED, Tone::Quiet),
+            Standing::Stopped => ui.status(Icon::Power, words::CONTAINER_STOPPED, Tone::Quiet),
         };
+        let busy = app.servers.health.get(&id).is_some_and(|h| h.busy.contains(&one.name));
+        let name = || one.name.clone();
+        let (words, press) = if one.state == Standing::Stopped {
+            (words::START_IT, Message::Order(id, name(), Order::Start))
+        } else {
+            (words::STOP, Message::AskStop(id, name()))
+        };
+        let log = ui.button(Button::Quiet, None, words::LOG, Some(say(Message::AskLog(id, name()))));
+        let order = ui.button(Button::Plain, None, words, (!busy).then(|| say(press)));
+        let orders = container(row![log, order].spacing(gap::XS)).align_right(Length::Fill);
         let line = cells([
             ui.cut(one.name.as_str(), Kind::Name, t.fg),
             ui.cut(one.image.as_str(), Kind::Small, t.fg_2),
             state,
             ui.cut(one.since.as_str(), Kind::Small, t.fg_2),
             ui.cut(one.ports.as_str(), Kind::Micro, t.fg_3),
+            orders.into(),
         ]);
         rows = rows.push(ui.rule()).push(line.height(dim::ITEM));
     }
-    let count = words::containers(all.len(), all.iter().filter(|c| c.running).count());
+    let count = words::containers(all.len(), all.iter().filter(|c| c.state == Standing::Running).count());
     let above = ui.between(ui.text(count, Kind::Plain, t.fg_2), again(Button::Plain));
-    column![above, row![head].height(dim::TABLE_HEAD), ui.scroll(rows).height(Length::Fill)]
-        .spacing(gap::M)
+    // The bar stands beside the buttons, not on them; the words above keep to their columns.
+    let beside =
+        |content: Element<'a, AppMessage>| container(content).padding(Padding::ZERO.right(gap::PAGE));
+    let rows = ui.scroll(beside(rows.into())).height(Length::Fill);
+    column![above, beside(row![head].height(dim::TABLE_HEAD).into()), rows].spacing(gap::M).into()
+}
+
+pub fn space<'a>(app: &'a App, id: u32) -> Element<'a, AppMessage> {
+    let ui = app.ui;
+    let t = ui.t;
+    let Some(counted) = app.servers.health.get(&id).map(|h| &h.space) else { return Column::new().into() };
+    let trouble = counted.trouble.clone().map(|why| ui.notice(why, Tone::Warn));
+    let Some(space) = &counted.space else {
+        let (title, folder) = (words::COUNTING, counted.counting.as_deref().unwrap_or_default());
+        let page = Column::new().push(trouble).spacing(gap::PAGE);
+        return match counted.counting {
+            Some(_) => ui.empty(Icon::Disk, title, folder, Vec::new()),
+            None => page.into(),
+        };
+    };
+    let free = counted.counting.is_none();
+    let count = |folder: String| free.then(|| say(Message::Count(id, folder)));
+    let up = above(&counted.folder).and_then(count);
+    let up = ui.icon_button(Button::Plain, Icon::Up, words::FOLDER_ABOVE, dim::CONTROL, up);
+    // Where one is matters more than how one came there.
+    let here = counted.folder.rsplit('/').find(|name| !name.is_empty()).unwrap_or("/");
+    let names = column![
+        ui.cut(here, Kind::Title, t.fg),
+        ui.cut(words::space_of(&format::size(space.all), space.closed), Kind::Small, t.fg_2),
+        ui.cut(counted.folder.as_str(), Kind::Micro, t.fg_3)
+    ];
+    let again = if free { words::COUNT_AGAIN } else { words::COUNTING };
+    let again = ui.button(Button::Plain, Some(Icon::Refresh), again, count(counted.folder.clone()));
+    let head = row![up, names.width(Length::Fill), again].spacing(gap::L).align_y(Alignment::Center);
+    let mut rows = Column::new();
+    // The largest first; what comes after these hardly matters.
+    for (name, size) in space.parts.iter().take(200) {
+        let part = *size as f32 / space.all.max(1) as f32;
+        let folder = join(&counted.folder, name);
+        let press = move |how| match (how, free) {
+            (zdm_ui_kit::Press::Twice, true) => say(Message::Count(id, folder.clone())),
+            _ => AppMessage::CloseMenu,
+        };
+        let line = row![
+            container(ui.cut(name.as_str(), Kind::Name, t.fg)).width(Length::FillPortion(5)),
+            container(ui.bar(part, Tone::Plain)).width(Length::FillPortion(6)),
+            container(ui.text(format::size(*size), Kind::Small, t.fg)).width(Length::FillPortion(2)),
+        ];
+        let line = container(line.spacing(gap::PAGE).align_y(Alignment::Center)).padding([0.0, gap::M]);
+        let line = line.center_y(Length::Fill);
+        rows = rows.push(ui.choosable(line, false, true, press, |_| AppMessage::CloseMenu));
+    }
+    let hint = ui.text(words::SPACE_HINT, Kind::Micro, t.fg_3);
+    Column::new()
+        .push(head)
+        .push(trouble)
+        .push(ui.scroll(rows).height(Length::Fill))
+        .push(hint)
+        .spacing(gap::PAGE)
         .into()
+}
+
+/// The last lines of a container.
+pub fn log<'a>(app: &'a App, name: &'a str, term: &'a Terminal) -> Element<'a, AppMessage> {
+    let ui = app.ui;
+    let close = Some(AppMessage::CloseDialog);
+    let body = vec![
+        container(console::screen(app, term, |input| say(Message::Scroll(input)))).height(LOG).into(),
+        ui.answers(vec![ui.button(Button::Main, None, words::CLOSE, close)]),
+    ];
+    let head = Head { icon: None, title: words::log_of(name), sub: None, close: words::CLOSE };
+    ui.dialog(head, WIDE, AppMessage::CloseDialog, body)
+}
+
+pub fn stop<'a>(app: &'a App, id: u32, name: &'a str) -> Element<'a, AppMessage> {
+    let ui = app.ui;
+    let send = Some(say(Message::Order(id, name.to_string(), Order::Stop)));
+    let body = vec![ui.answers(vec![
+        ui.button(Button::Plain, None, words::CANCEL, Some(AppMessage::CloseDialog)),
+        ui.button(Button::Danger, None, words::STOP, send),
+    ])];
+    let head = Head {
+        icon: Some((Icon::Warn, Tone::Warn)),
+        title: words::stop_title(name),
+        sub: Some(words::STOP_SUB.into()),
+        close: words::CLOSE,
+    };
+    ui.dialog(head, dim::SMALL_DIALOG, AppMessage::CloseDialog, body)
 }
 
 #[cfg(test)]

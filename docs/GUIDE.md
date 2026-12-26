@@ -37,7 +37,7 @@ ZDM opens servers you can reach over SSH, such as a NAS, a web server or a Linux
 4. Double-click opens a folder. Choose files or whole folders and press **Download**, or use the right mouse button.
 
 These downloads work like all others: in parts, with pause, queues and the speed limit. When the connection breaks, ZDM signs in again by
-itself. After a restart, connect to the server once and what waited for it goes on.
+itself. After a restart, ZDM connects by itself to servers that downloads wait for, if it knows how to sign in.
 
 **The key has changed?** Then ZDM stops and sends nothing. The server was set up again, or somebody stands between you and it. Ask first.
 
@@ -58,8 +58,10 @@ yet; the button does.
 - The wheel or Shift+Page Up shows what is past.
 - It goes on while you look at the files or the downloads. **Disconnect**, or closing ZDM, ends it and what runs in it.
 
-**Status and Docker:** how busy a Linux server is, how full its disks are, and which containers run. ZDM only reads here and changes nothing. It
-asks every three seconds, and only while you look at the page.
+**Status and Docker:** how busy a Linux server is, how full its disks are, and which containers run. The status
+is read every three seconds, and only while you look at it. Containers have a log, and can be started and stopped.
+
+**Space used:** what takes room in a folder, the largest first. Double-click looks into a folder. Nothing is deleted here.
 
 ## When something needs you
 

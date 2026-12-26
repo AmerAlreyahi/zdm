@@ -643,6 +643,8 @@ pub const IMAGE: &str = "Image";
 pub const SINCE: &str = "Since";
 pub const PORTS: &str = "Ports";
 pub const CONTAINER_RUNS: &str = "Running";
+pub const CONTAINER_RESTARTS: &str = "Keeps restarting";
+pub const CONTAINER_PAUSED: &str = "Paused";
 pub const CONTAINER_STOPPED: &str = "Stopped";
 
 pub fn cores(count: usize, load: f32) -> String {
@@ -657,6 +659,31 @@ pub fn sent_speed(speed: &str) -> String {
 pub fn containers(all: usize, running: usize) -> String {
     let containers = if all == 1 { "container" } else { "containers" };
     format!("{all} {containers}, {running} running")
+}
+
+pub const SPACE_USED: &str = "Space used";
+pub const COUNTING: &str = "Counting…";
+pub const COUNT_AGAIN: &str = "Count again";
+pub const SPACE_HINT: &str =
+    "Double-click a folder to look into it. Other disks inside of a folder are not counted.";
+pub const LOG: &str = "Log";
+pub const START_IT: &str = "Start";
+pub const STOP_SUB: &str = "What it does ends at once. You can start it again here.";
+
+pub fn space_of(size: &str, closed: usize) -> String {
+    match closed {
+        0 => format!("{size} in here"),
+        1 => format!("{size} in here. One folder is closed to you and isn’t counted"),
+        n => format!("{size} in here. {n} folders are closed to you and aren’t counted"),
+    }
+}
+
+pub fn log_of(name: &str) -> String {
+    format!("Log of {name}")
+}
+
+pub fn stop_title(name: &str) -> String {
+    format!("Stop {name}?")
 }
 
 pub const UPLOAD: &str = "Upload";

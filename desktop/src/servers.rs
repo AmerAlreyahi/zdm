@@ -1,5 +1,5 @@
 //! The servers somebody has saved: signing in, and walking through their folders.
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -8,7 +8,7 @@ use iced::{Point, Task};
 use serde::{Deserialize, Serialize};
 use zdm_protocol::door::Hidden;
 use zdm_protocol::{Download, Id, New, Problem as Waiting, Visit};
-use zdm_servers::health::{Container, Reading};
+use zdm_servers::health::{Container, Order, Reading, Space};
 use zdm_servers::{Address, Entry, Kind, Problem, Sftp, Shelf, SignIn, Way as Progress, secret, shelf};
 use zdm_ui_kit::Press;
 
@@ -178,6 +178,30 @@ impl Link {
         }
     }
 
+    pub async fn container(self, name: String, order: Order) -> Result<(), Problem> {
+        match self {
+            Self::Real(shelf, to) => shelf.order(to, name, order).await,
+            #[cfg(test)]
+            Self::Sample(server) => server.does(&[&format!("{order:?}"), &name]),
+        }
+    }
+
+    pub async fn log(self, name: String) -> Result<String, Problem> {
+        match self {
+            Self::Real(shelf, to) => shelf.log(to, name).await,
+            #[cfg(test)]
+            Self::Sample(_) => Ok(format!("{name} \x1b[32mstarted\x1b[0m\nready\n")),
+        }
+    }
+
+    pub async fn space(self, folder: String) -> Result<Space, Problem> {
+        match self {
+            Self::Real(shelf, to) => shelf.space(to, folder).await,
+            #[cfg(test)]
+            Self::Sample(server) => server.space(&folder),
+        }
+    }
+
     pub async fn upload(
         self,
         file: PathBuf,
@@ -213,6 +237,7 @@ pub enum Part {
     Terminal,
     Status,
     Docker,
+    Space,
 }
 
 #[derive(Default)]
@@ -247,6 +272,8 @@ pub struct Servers {
     pub sending: HashMap<u32, Sending>,
     pub consoles: HashMap<u32, Console>,
     pub health: HashMap<u32, Health>,
+    /// Servers ZDM connects to by itself: they ask nobody anything.
+    quiet: HashSet<u32>,
     /// Terminals that were ever opened.
     pub opened: u64,
     pub live: HashMap<u32, Live>,
@@ -391,6 +418,7 @@ impl Servers {
                 sending: HashMap::new(),
                 consoles: HashMap::new(),
                 health: HashMap::new(),
+                quiet: HashSet::new(),
                 opened: 0,
                 reach: Reach::Real,
                 shelf: Shelf::default(),
@@ -482,6 +510,7 @@ impl App {
 
     /// With what was just written, or with what is known.
     pub fn sign_in_with(&mut self, id: u32, typed: Option<Hidden>, remember: bool) -> Task<AppMessage> {
+        self.servers.quiet.remove(&id);
         let Some(server) = self.servers.all.iter_mut().find(|s| s.id == id) else { return Task::none() };
         let changed = std::mem::replace(&mut server.remember, remember) != remember;
         let name = server.secret();
@@ -534,6 +563,20 @@ impl App {
         Task::batch([self.servers.hang_up(&gone), forget])
     }
 
+    /// Signs in where downloads wait for it, once after the start. A server that was closed by hand stays closed.
+    pub fn connect_waiting(&mut self) -> Task<AppMessage> {
+        let waits = |s: &&Saved| {
+            let to = s.address();
+            let stuck = |d: &Download| d.problem == Some(Waiting::SignIn) && shelf::is_on(&d.url, &to);
+            s.key.is_some() && !self.servers.live.contains_key(&s.id) && self.list.iter().any(stuck)
+        };
+        let all: Vec<u32> = self.servers.all.iter().filter(waits).map(|s| s.id).collect();
+        Task::batch(all.into_iter().map(|id| {
+            self.servers.quiet.insert(id);
+            self.connect_server(id)
+        }))
+    }
+
     fn connect_server(&mut self, id: u32) -> Task<AppMessage> {
         let Some(server) = self.servers.get(id).cloned() else { return Task::none() };
         let live = self.servers.next(id);
@@ -570,12 +613,13 @@ impl App {
         let says = if wrong { words::NOT_ACCEPTED } else { words::NEEDS_PASSWORD };
         self.servers.close(id, Status::Failed(says.into()));
         let remember = self.servers.get(id).is_none_or(|s| s.remember);
-        self.ask_unless_busy(Dialog::sign_in(id, wrong, remember));
+        self.ask_unless_busy(id, Dialog::sign_in(id, wrong, remember));
     }
 
     /// What somebody is writing in another dialog stays there. The server says what it needs.
-    fn ask_unless_busy(&mut self, dialog: Dialog) {
-        if self.dialog.is_none() {
+    /// Nobody is interrupted either by a server that ZDM connects to by itself.
+    fn ask_unless_busy(&mut self, id: u32, dialog: Dialog) {
+        if self.dialog.is_none() && !self.servers.quiet.contains(&id) {
             self.open_dialog(dialog);
         }
     }
@@ -615,10 +659,10 @@ impl App {
         self.servers.close(id, Status::Failed(words::server_problem(&problem)));
         match problem {
             Problem::NewKey { key, fingerprint } => {
-                self.ask_unless_busy(Dialog::Trust { id, key, fingerprint, before: None });
+                self.ask_unless_busy(id, Dialog::Trust { id, key, fingerprint, before: None });
             }
             Problem::KeyChanged { before, key, fingerprint } => {
-                self.ask_unless_busy(Dialog::Trust { id, key, fingerprint, before: Some(before) });
+                self.ask_unless_busy(id, Dialog::Trust { id, key, fingerprint, before: Some(before) });
             }
             Problem::Refused if server.way == Way::Password => return self.ask_again(&server, true),
             Problem::KeyLocked { wrong } => return self.ask_again(&server, wrong),
@@ -714,6 +758,7 @@ impl App {
                 return focus(FIRST);
             }
             Message::Connect(id) => {
+                self.servers.quiet.remove(&id);
                 self.page = Page::Server(id);
                 return self.connect_server(id);
             }

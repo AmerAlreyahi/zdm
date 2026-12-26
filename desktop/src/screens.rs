@@ -234,6 +234,16 @@ fn pictures() {
         draw(&on, &name("ServerStatus"));
         tell(&mut on, Message::Console(console::Message::Show(1, Part::Docker)));
         draw(&on, &name("ServerDocker"));
+        let log = "\x1b[32mINFO\x1b[0m  worker 1.5 starts\n\x1b[33mWARN\x1b[0m  470 of 512 MB used\n\x1b[31mERROR\x1b[0m killed\n";
+        tell(&mut on, Message::Health(health::Message::Log(1, "worker".into(), Ok(log.into()))));
+        draw(&on, &name("ServerLog"));
+        tell(&mut on, Message::CloseDialog);
+        let folder = "/var/www/studio-site".to_string();
+        let space = Some(sample.space(&folder).unwrap());
+        on.servers.health.get_mut(&1).unwrap().space =
+            health::Counted { folder, space, ..Default::default() };
+        tell(&mut on, Message::Console(console::Message::Show(1, Part::Space)));
+        draw(&on, &name("ServerSpace"));
         tell(&mut on, Message::Console(console::Message::Show(1, Part::Files)));
         tell(&mut on, Message::Go(Page::Server(4)));
         draw(&on, &name("ServerFailed"));

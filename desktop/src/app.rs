@@ -670,7 +670,7 @@ impl App {
                     self.history.note(&self.list);
                 }
                 self.tell_tray();
-                return self.icons.look(&self.list);
+                return Task::batch([self.connect_waiting(), self.icons.look(&self.list)]);
             }
             Message::Icons(found) => self.icons.found(found),
             Message::Focused => {

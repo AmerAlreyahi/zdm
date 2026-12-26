@@ -1,12 +1,16 @@
 //! How a Linux server is doing, and the containers on it. Only reads: the commands are fixed and hold nothing a person or
 //! a server has written.
+use std::time::Duration;
+
 use russh::ChannelMsg;
 
-use crate::sftp::in_time;
 use crate::{Address, Problem, Sftp, Shelf};
 
 /// More than this no honest answer is long.
 const LONGEST: usize = 1 << 20;
+const SHORT: Duration = Duration::from_secs(30);
+/// Counting a large disk takes its time.
+const LONG: Duration = Duration::from_secs(10 * 60);
 const MOST_DISKS: usize = 8;
 const MOST_TASKS: usize = 6;
 const MOST_CONTAINERS: usize = 500;
@@ -19,6 +23,30 @@ const LOOK: &str = "LC_ALL=C; export LC_ALL; \
     echo @tasks; ps -eo pcpu,rss,user,comm --sort=-pcpu 2>/dev/null | head -n 7; echo @end";
 const DOCKER: &str = "docker ps -a --format \
     \"{{.Names}}\\t{{.Image}}\\t{{.State}}\\t{{.Status}}\\t{{.Ports}}\" 2>&1";
+
+/// The name of a container comes in as a line.
+const START: &str = "IFS= read -r n && docker start \"$n\" 2>&1";
+const STOP: &str = "IFS= read -r n && docker stop \"$n\" 2>&1";
+const LOG: &str = "IFS= read -r n && docker logs --tail 500 \"$n\" 2>&1 | tail -c 200000";
+/// So does the folder. Other disks inside of it are not counted.
+const SPACE: &str = "IFS= read -r d && cd \"$d\" && LC_ALL=C du -axk -d 1 . 2>&1";
+
+/// What can be done with a container.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Order {
+    Start,
+    Stop,
+}
+
+/// What a folder holds.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Space {
+    pub all: u64,
+    /// Files and folders in it with their size, the largest first.
+    pub parts: Vec<(String, u64)>,
+    /// Folders that couldn't be read and aren't counted.
+    pub closed: usize,
+}
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Reading {
@@ -57,11 +85,20 @@ pub struct Running {
     pub memory: u64,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Standing {
+    /// It ends and is started again, over and over.
+    Restarting,
+    Running,
+    Paused,
+    Stopped,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Container {
     pub name: String,
     pub image: String,
-    pub running: bool,
+    pub state: Standing,
     /// "Up 6 days", in Docker's words.
     pub since: String,
     pub ports: String,
@@ -166,19 +203,64 @@ fn containers(answer: &str) -> Vec<Container> {
         let mut words = line.split('\t').map(clean);
         let mut next = || words.next();
         let (name, image, state, since) = (next()?, next()?, next()?, next()?);
-        let running = state == "running";
-        Some(Container { name, image, running, since, ports: next().unwrap_or_default() })
+        let state = match state.as_str() {
+            "running" => Standing::Running,
+            "restarting" => Standing::Restarting,
+            "paused" => Standing::Paused,
+            _ => Standing::Stopped,
+        };
+        Some(Container { name, image, state, since, ports: next().unwrap_or_default() })
     };
     answer.lines().filter_map(one).take(MOST_CONTAINERS).collect()
 }
 
+fn space(answer: &str) -> Option<Space> {
+    let mut space = Space::default();
+    let mut whole = None;
+    for line in answer.lines() {
+        let Some((size, name)) = line.split_once('\t') else {
+            space.closed += usize::from(line.starts_with("du:"));
+            continue;
+        };
+        let Ok(size) = size.trim().parse::<u64>() else { continue };
+        let size = size.saturating_mul(1024);
+        match name.strip_prefix("./") {
+            Some(name) => space.parts.push((name.to_string(), size)),
+            None if name == "." => whole = Some(size),
+            None => {}
+        }
+    }
+    space.all = whole?;
+    space.parts.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    Some(space)
+}
+
+/// Docker's own rule for names. One that begins with a dash would be an option.
+fn is_container(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
+}
+
 impl Sftp {
-    /// What a command writes, and whether it was content with itself.
-    async fn ask(&self, command: &str) -> Result<(String, bool), Problem> {
+    /// What a command writes, and whether it was content with itself. `name` is something a server or a person has named.
+    /// It is never a part of the command: the command reads it as a line, so that it can't become an order.
+    async fn ask(
+        &self,
+        command: &str,
+        name: Option<&str>,
+        patience: Duration,
+    ) -> Result<(String, bool), Problem> {
         debug_assert!(!command.contains('\''));
-        in_time(async {
+        if name.is_some_and(|n| n.is_empty() || n.contains(['\n', '\r', '\0'])) {
+            return Err(Problem::Other("This name can’t be used.".into()));
+        }
+        let work = async {
             let mut channel = self.ssh.channel_open_session().await?;
             channel.exec(true, format!("exec /bin/sh -c '{command}'")).await?;
+            if let Some(name) = name {
+                channel.data_bytes(format!("{name}\n").into_bytes()).await?;
+            }
+            channel.eof().await?;
             let (mut all, mut good) = (Vec::new(), false);
             while let Some(message) = channel.wait().await {
                 match message {
@@ -193,24 +275,50 @@ impl Sftp {
                 }
             }
             Ok((String::from_utf8_lossy(&all).into_owned(), good))
-        })
-        .await
+        };
+        match tokio::time::timeout(patience, work).await {
+            Ok(answer) => answer,
+            Err(_) => Err(Problem::Other("It takes too long.".into())),
+        }
     }
 }
 
 impl Shelf {
     /// None if the server isn't Linux.
     pub async fn health(self, to: Address) -> Result<Option<Reading>, Problem> {
-        let (answer, _) = self.on(&to).await?.ask(LOOK).await?;
+        let (answer, _) = self.on(&to).await?.ask(LOOK, None, SHORT).await?;
         Ok(read(&answer))
     }
 
-    /// The containers, running ones first. None if there is no Docker.
+    pub async fn order(self, to: Address, name: String, order: Order) -> Result<(), Problem> {
+        if !is_container(&name) {
+            return Err(Problem::Other("This name can’t be used.".into()));
+        }
+        let command = if order == Order::Start { START } else { STOP };
+        let (answer, good) = self.on(&to).await?.ask(command, Some(&name), 2 * SHORT).await?;
+        if good { Ok(()) } else { Err(Problem::Other(clean(&answer))) }
+    }
+
+    /// The last lines a container has written, as it wrote them: only for a terminal, which knows what to do with them.
+    pub async fn log(self, to: Address, name: String) -> Result<String, Problem> {
+        if !is_container(&name) {
+            return Err(Problem::Other("This name can’t be used.".into()));
+        }
+        Ok(self.on(&to).await?.ask(LOG, Some(&name), SHORT).await?.0)
+    }
+
+    pub async fn space(self, to: Address, folder: String) -> Result<Space, Problem> {
+        // It ends with a complaint when one folder is closed; what it counted is good all the same.
+        let (answer, _) = self.on(&to).await?.ask(SPACE, Some(&folder), LONG).await?;
+        space(&answer).ok_or_else(|| Problem::Other(clean(answer.lines().next().unwrap_or("No answer."))))
+    }
+
+    /// The containers: first those in trouble, then running ones. None if there is no Docker.
     pub async fn containers(self, to: Address) -> Result<Option<Vec<Container>>, Problem> {
-        let (answer, good) = self.on(&to).await?.ask(DOCKER).await?;
+        let (answer, good) = self.on(&to).await?.ask(DOCKER, None, SHORT).await?;
         if good {
             let mut all = containers(&answer);
-            all.sort_by_key(|c| (!c.running, c.name.to_lowercase()));
+            all.sort_by_key(|c| (c.state, c.name.to_lowercase()));
             return Ok(Some(all));
         }
         let says = answer.to_lowercase();
@@ -267,10 +375,26 @@ mod tests {
     #[test]
     fn z25_containers() {
         let all = containers(
-            "web\tstudio/site:1.5\trunning\tUp 6 days\t80/tcp\nold\tx\texited\tExited (137)\t\nbroken line\n",
+            "web\tstudio/site:1.5\trunning\tUp 6 days\t80/tcp\nold\tx\texited\tExited (137)\t\nloop\tx\trestarting\tRestarting (1) 5 seconds ago\t\nbroken line\n",
         );
-        assert_eq!(all.len(), 2);
-        assert!(all[0].running && all[0].ports == "80/tcp" && !all[1].running);
-        assert!(!LOOK.contains('\'') && !DOCKER.contains('\''));
+        let states: Vec<_> = all.iter().map(|c| c.state).collect();
+        assert_eq!(states, [Standing::Running, Standing::Stopped, Standing::Restarting]);
+        assert_eq!(all[0].ports, "80/tcp");
+        for command in [LOOK, DOCKER, START, STOP, LOG, SPACE] {
+            assert!(!command.contains('\''));
+        }
+        for bad in ["", "-f", "a b", "a;b", "$(x)", "../x", "a\nb"] {
+            assert!(!is_container(bad), "{bad:?}");
+        }
+        assert!(is_container("nyra-immich_server.1"));
+    }
+
+    #[test]
+    fn z25_space() {
+        let s = space("8\t./small\n100\t./my films\ndu: cannot read directory './x': Permission denied\n4\t./x\n112\t.\n").unwrap();
+        assert_eq!((s.all, s.closed), (112 * 1024, 1));
+        let names: Vec<_> = s.parts.iter().map(|p| p.0.as_str()).collect();
+        assert_eq!(names, ["my films", "small", "x"]);
+        assert_eq!(space("sh: cd: no such folder"), None);
     }
 }

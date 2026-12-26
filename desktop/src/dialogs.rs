@@ -14,7 +14,8 @@ use crate::many::{self, Many};
 use crate::queues::{self, Change, Draft};
 use crate::servers::Saved;
 use crate::uploads::Plan;
-use crate::{format, rules, server_dialogs, words};
+use crate::{format, health, rules, server_dialogs, words};
+use zdm_terminal::Terminal;
 
 /// The field that gets the cursor when a dialog opens.
 pub const FIRST: &str = "first";
@@ -43,6 +44,15 @@ pub enum Dialog {
     DeleteFiles {
         id: u32,
         paths: Vec<String>,
+    },
+    StopContainer {
+        id: u32,
+        name: String,
+    },
+    /// What a container has written.
+    Log {
+        name: String,
+        term: Box<Terminal>,
     },
     /// Some files of an upload are there already.
     Replace {
@@ -439,6 +449,8 @@ pub fn view<'a>(app: &'a App, dialog: &'a Dialog) -> Element<'a, AppMessage> {
         Dialog::RemoveServer(id) => server_dialogs::remove(app, to, *id),
         Dialog::Name { from, name, .. } => server_dialogs::name(app, to, from.as_deref(), name),
         Dialog::DeleteFiles { paths, .. } => server_dialogs::delete(app, to, paths),
+        Dialog::StopContainer { id, name } => health::stop(app, *id, name),
+        Dialog::Log { name, term } => health::log(app, name, term),
         Dialog::Replace { plan, .. } => server_dialogs::replace(app, to, plan),
         Dialog::Trust { id, fingerprint, before, .. } => {
             server_dialogs::trust(app, to, *id, fingerprint, before.as_deref())

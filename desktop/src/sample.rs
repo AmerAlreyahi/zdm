@@ -409,20 +409,37 @@ impl Server {
         })
     }
 
+    pub fn space(&self, folder: &str) -> Result<zdm_servers::health::Space, zdm_servers::Problem> {
+        if !folder.starts_with("/var/www") {
+            return Err(zdm_servers::Problem::Other("not a folder".into()));
+        }
+        let of = |name: &str, size| (name.to_string(), size * MB);
+        let parts = vec![
+            of("content", 61_200),
+            of("assets", 38_700),
+            of("backups-old", 24_900),
+            of("logs", 11_400),
+            of("node_modules", 5_800),
+        ];
+        Ok(zdm_servers::health::Space { all: 142_000 * MB, parts, closed: 3 })
+    }
+
     pub fn containers(&self) -> Vec<zdm_servers::health::Container> {
-        let one =
-            |name: &str, image: &str, running, since: &str, ports: &str| zdm_servers::health::Container {
-                name: name.into(),
-                image: image.into(),
-                running,
-                since: since.into(),
-                ports: ports.into(),
-            };
+        use zdm_servers::health::Container;
+        use zdm_servers::health::Standing::{self, Restarting, Running, Stopped};
+        let one = |name: &str, image: &str, state: Standing, since: &str, ports: &str| Container {
+            name: name.into(),
+            image: image.into(),
+            state,
+            since: since.into(),
+            ports: ports.into(),
+        };
         vec![
-            one("cache", "redis:8", true, "Up 18 days", "6379/tcp"),
-            one("db", "postgres:18", true, "Up 18 days", "5432/tcp"),
-            one("web", "studio/site:1.5", true, "Up 6 days", "0.0.0.0:80->80/tcp"),
-            one("worker", "studio/worker:1.5", false, "Exited (137) 2 hours ago", ""),
+            one("cache", "redis:8", Running, "Up 18 days", "6379/tcp"),
+            one("db", "postgres:18", Running, "Up 18 days", "5432/tcp"),
+            one("web", "studio/site:1.5", Running, "Up 6 days", "0.0.0.0:80->80/tcp"),
+            one("worker", "studio/worker:1.5", Stopped, "Exited (137) 2 hours ago", ""),
+            one("mailer", "studio/mail:1.2", Restarting, "Restarting (1) 9 seconds ago", ""),
         ]
     }
 

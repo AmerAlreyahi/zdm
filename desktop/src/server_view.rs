@@ -292,12 +292,14 @@ pub fn one<'a>(app: &'a App, server: &'a Saved) -> Element<'a, AppMessage> {
                 tab(words::TERMINAL, Part::Terminal),
                 tab(words::STATUS, Part::Status),
                 tab(words::DOCKER, Part::Docker),
+                tab(words::SPACE_USED, Part::Space),
             ]);
             let mut buttons = vec![safe, edit, off];
             let page = match live.part {
                 Part::Terminal => console::view(app, id),
                 Part::Status => health::status(app, id),
                 Part::Docker => health::docker(app, id),
+                Part::Space => health::space(app, id),
                 Part::Files => {
                     buttons.push(get);
                     page.spacing(gap::PAGE).into()
