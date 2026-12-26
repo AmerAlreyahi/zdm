@@ -643,6 +643,10 @@
  "changelog": [
   {
    "date": "2026-12-26",
+   "change": "Owner: Arabic comes after 0.1.0. A test picture shows that the window draws it correctly; the mirrored layout and the texts are still to do."
+  },
+  {
+   "date": "2026-12-26",
    "change": "Everything in the window can be reached by keyboard, also the files of a server and the sliders. Security problems can be reported in private at GitHub. Screen readers are still missing: Iced doesn't speak to them yet."
   },
   {
