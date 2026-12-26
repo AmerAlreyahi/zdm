@@ -209,6 +209,10 @@ async fn z29_uploads_and_changes() {
     let full = shelf.clone().delete(to.clone(), at("My films")).await;
     assert!(matches!(&full, Err(Problem::Other(words)) if words.contains("only empty")), "{full:?}");
     assert!(home.join("My films/keep").exists() && home.join("My films/deep").exists());
+    // Hidden ones count too.
+    std::fs::write(home.join("My films/deep/.hidden"), "keep").unwrap();
+    assert!(shelf.clone().delete(to.clone(), at("My films/deep")).await.is_err());
+    std::fs::remove_file(home.join("My films/deep/.hidden")).unwrap();
     shelf.clone().delete(to.clone(), at("My films/deep")).await.unwrap();
     assert!(!home.join("My films/deep").exists());
     #[cfg(unix)]

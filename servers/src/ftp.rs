@@ -130,6 +130,50 @@ async fn said(line: &mut Open, command: &str) -> Result<Option<String>, FtpError
     Ok(Some(String::from_utf8_lossy(&all).into_owned()))
 }
 
+/// Whether this answer tells of nothing but the folder itself and the one around it. What can't be read counts as something.
+fn is_bare(words: &str) -> bool {
+    let mut seen = Vec::new();
+    words.lines().filter(|l| !l.is_empty()).all(|line| {
+        let own = match line.split_once(' ') {
+            // type=cdir;modify=20261223213000; .
+            Some((facts, name)) if facts.ends_with(';') => {
+                let is = |kind: &str| facts.split(';').any(|f| f.eq_ignore_ascii_case(kind));
+                if is("type=cdir") || (is("type=dir") && name == ".") {
+                    "."
+                } else if is("type=pdir") || (is("type=dir") && name == "..") {
+                    ".."
+                } else {
+                    return false;
+                }
+            }
+            _ => match *line.split_ascii_whitespace().collect::<Vec<_>>() {
+                ["total", size] if size.parse::<u64>().is_ok() => return true,
+                [rights, _, _, _, _, _, _, _, name @ ("." | "..")] if rights.starts_with('d') => name,
+                [_, _, "<DIR>", name @ ("." | "..")] => name,
+                _ => return false,
+            },
+        };
+        // A second one is something else whose name only looks like it.
+        let new = !seen.contains(&own);
+        seen.push(own);
+        new
+    })
+}
+
+/// Whether nothing is in the folder this connection stands in, by every way there is to ask.
+async fn is_empty(line: &mut Open) -> Result<bool, Problem> {
+    let mut answered = false;
+    for command in ["MLSD", "LIST", "LIST -a"] {
+        match said(line, command).await {
+            Ok(Some(words)) if is_bare(&words) => answered = true,
+            Ok(_) => return Ok(false),
+            Err(FtpError::UnexpectedResponse(_)) => {}
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Ok(answered)
+}
+
 impl Ftp {
     pub async fn connect(to: &Address, known: Option<&str>, with: &SignIn) -> Result<Self, Problem> {
         let SignIn::Password(password) = with else {
@@ -359,8 +403,19 @@ impl Ftp {
         match self.about(path).await? {
             None => Err(Problem::NotFound),
             Some(there) if there.kind != Kind::Folder => self.remove_file(path).await,
-            Some(_) if !self.list(path).await?.is_empty() => Err(Problem::Other(ONLY_EMPTY.into())),
-            Some(_) => match self.ask(async |line| Ok(line.rmdir(path).await?)).await {
+            Some(_) => match self
+                .ask(async |line| {
+                    line.cwd(path).await?;
+                    let empty = is_empty(line).await?;
+                    // Some don't remove the folder one stands in.
+                    line.cwd(plain(around(path).0)?).await?;
+                    if !empty {
+                        return Err(Problem::Other(ONLY_EMPTY.into()));
+                    }
+                    Ok(line.rmdir(path).await?)
+                })
+                .await
+            {
                 Err(why @ (Problem::Unreachable(_) | Problem::NotAllowed)) => Err(why),
                 Err(_) => Err(Problem::Other(ONLY_EMPTY.into())),
                 Ok(()) => Ok(()),
@@ -400,5 +455,34 @@ impl Reading {
             Ok(None)
         })
         .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn z29_only_what_is_surely_empty_is_empty() {
+        let unix = "total 8\r\ndrwxr-xr-x 2 me me 4096 Dec 23 21:30 .\r\ndrwxr-xr-x 9 me me 4096 Dec 23 21:30 ..\r\n";
+        let newer = "type=cdir;modify=20261223213000; /a/b\r\ntype=pdir;modify=20261223213000; /a\r\n";
+        let windows =
+            "12-23-26  09:30PM       <DIR>          .\r\n12-23-26  09:30PM       <DIR>          ..\r\n";
+        for words in ["", "total 0\r\n", unix, newer, windows, "type=dir;size=0; .\r\n"] {
+            assert!(is_bare(words), "{words}");
+        }
+        for more in [
+            "-rw-r--r-- 1 me me 5 Dec 23 21:30 a.txt",
+            "drwxr-xr-x 2 me me 4096 Dec 23 21:30 .hidden",
+            "drwxr-xr-x 2 me me 4096 Dec 23 21:30 a .",
+            "drwxr-xr-x 2 me me 4096 Dec 23 21:30 \u{a0}.",
+            // The name is a space and a dot.
+            "drwxr-xr-x 2 me me 4096 Dec 23 21:30  .",
+            "type=file;size=5; a.txt",
+            "type=file;size=5; .",
+            "something nobody can read",
+        ] {
+            assert!(!is_bare(&format!("{unix}{more}\r\n")), "{more}");
+        }
     }
 }
