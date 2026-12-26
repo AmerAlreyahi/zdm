@@ -468,9 +468,25 @@ impl Share {
         Err(No::Exists)
     }
 
-    /// Takes a hidden place away, with what is still in it.
-    pub fn leave_place(&self, place: &str) -> Result<(), No> {
-        if is_a_name(place) { destroy(&self.ours(INCOMING)?, OsStr::new(place), 4) } else { Err(No::Name) }
+    /// Takes a hidden place away, with what is still in it. Whether it is gone: something may just be written there.
+    pub fn leave_place(&self, place: &str) -> bool {
+        let gone = || match self.folder(INCOMING) {
+            Ok(all) if is_a_name(place) => destroy(&all, OsStr::new(place), 4),
+            Ok(_) => Ok(()),
+            Err(no) => Err(no),
+        };
+        matches!(gone(), Ok(()) | Err(No::NotFound))
+    }
+
+    /// The hidden places there are.
+    pub fn places(&self) -> Result<Vec<String>, No> {
+        let all = match self.folder(INCOMING) {
+            Err(No::NotFound) => return Ok(Vec::new()),
+            all => all?,
+        };
+        let names =
+            Dir::read_from(&all)?.filter_map(|one| one.ok()?.file_name().to_str().ok().map(Into::into));
+        Ok(names.filter(|name: &String| is_a_name(name)).collect())
     }
 
     /// Into the bin, from where it can come back for 30 days.

@@ -184,10 +184,18 @@ impl House {
         Ok(new)
     }
 
-    pub fn leave_place(&self, folder: u32, place: &str) {
-        if let Ok((share, _)) = self.share_of(folder) {
-            let _ = share.leave_place(place);
-        }
+    /// Whether nothing is left there. What is in a folder that is no longer shared is no longer ours.
+    pub fn leave_place(&self, folder: u32, place: &str) -> bool {
+        self.share_of(folder).map_or(true, |(share, _)| share.leave_place(place))
+    }
+
+    /// All hidden places, with the folder each is in.
+    pub fn places(&self) -> Vec<(u32, String)> {
+        let of = |folder: u32| {
+            let all = self.share_of(folder).and_then(|(share, _)| share.places()).unwrap_or_default();
+            all.into_iter().map(move |place| (folder, place))
+        };
+        self.book().folders.iter().flat_map(|f| of(f.id)).collect()
     }
 
     pub fn here(&self) -> Vec<Connected> {

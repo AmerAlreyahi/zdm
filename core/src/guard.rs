@@ -1,0 +1,228 @@
+//! For an engine on a server: a site must not send it to places only the server can reach, such as itself, the services
+//! beside it, or the network at home. What it gets there would end up in a folder that others see.
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::sync::Arc;
+
+use reqwest::dns::{Addrs, Name, Resolve, Resolving};
+use url::{Host, Url};
+
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Guard {
+    /// On the computer of a person, who may go where they like.
+    #[default]
+    Off,
+    On,
+    /// For tests, which have only their own computer: that counts as the network at home.
+    Test,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Place {
+    Public,
+    /// At home. Only where a person has written it, not where a site leads.
+    Near,
+    /// The server itself, and what is only for machines.
+    Never,
+}
+
+#[derive(Debug)]
+pub(crate) struct Inside;
+
+impl std::fmt::Display for Inside {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("an address inside of the network")
+    }
+}
+
+impl std::error::Error for Inside {}
+
+fn place_v4(ip: Ipv4Addr) -> Place {
+    let [a, b, ..] = ip.octets();
+    if ip.is_private() || (a == 100 && (64..128).contains(&b)) {
+        return Place::Near;
+    }
+    let machines = a == 0
+        || a >= 224
+        || ip.is_loopback()
+        || ip.is_link_local()
+        || ip.is_documentation()
+        || matches!((a, b), (192, 0) | (198, 18 | 19));
+    if machines { Place::Never } else { Place::Public }
+}
+
+fn place_v6(ip: Ipv6Addr) -> Place {
+    let s = ip.segments();
+    let old = |a: u16, b: u16| place_v4(Ipv4Addr::from((u32::from(a) << 16) | u32::from(b)));
+    match s {
+        // Ways that carry an address of the old kind in them.
+        [0x64, 0xff9b, 0, 0, 0, 0, a, b] | [0, 0, 0, 0, 0 | 0xffff, 0, a, b]
+            if (a, b) != (0, 0) && (a, b) != (0, 1) =>
+        {
+            old(a, b)
+        }
+        [0, 0, 0, 0, 0, 0xffff, a, b] => old(a, b),
+        [0x2002, a, b, ..] => old(a, b),
+        // Only what is given out on the internet.
+        [first, ..] if first & 0xe000 == 0x2000 => {
+            if s[0] == 0x2001 && (s[1] < 0x200 || s[1] == 0xdb8) {
+                Place::Never
+            } else {
+                Place::Public
+            }
+        }
+        [first, ..] if first & 0xfe00 == 0xfc00 => Place::Near,
+        _ => Place::Never,
+    }
+}
+
+impl Guard {
+    pub(crate) fn place(self, ip: IpAddr) -> Place {
+        if self == Self::Test && ip.is_loopback() {
+            return Place::Near;
+        }
+        match ip {
+            IpAddr::V4(ip) => place_v4(ip),
+            IpAddr::V6(ip) => place_v6(ip),
+        }
+    }
+}
+
+/// Finds the address of a name, and gives only those that may be reached. The connection goes to these very ones.
+pub(crate) struct Finder {
+    pub guard: Guard,
+    pub most: Place,
+}
+
+impl Resolve for Finder {
+    fn resolve(&self, name: Name) -> Resolving {
+        let (guard, most) = (self.guard, self.most);
+        Box::pin(async move {
+            let all: Vec<SocketAddr> = tokio::net::lookup_host((name.as_str(), 0)).await?.collect();
+            let any = !all.is_empty();
+            let good: Vec<_> = all.into_iter().filter(|a| guard.place(a.ip()) <= most).collect();
+            if any && good.is_empty() {
+                return Err(Inside.into());
+            }
+            Ok(Box::new(good.into_iter()) as Addrs)
+        })
+    }
+}
+
+/// A name that is only known at home, or an address. Nobody outside can make such a name lead somewhere else.
+fn is_of_home(link: &Url) -> bool {
+    match link.host() {
+        Some(Host::Domain(name)) => {
+            let name = name.trim_end_matches('.').to_ascii_lowercase();
+            !name.contains('.')
+                || [".local", ".lan", ".home", ".home.arpa", ".internal"].iter().any(|e| name.ends_with(e))
+        }
+        Some(_) => true,
+        None => false,
+    }
+}
+
+/// How the engine asks sites.
+pub(crate) struct Http {
+    /// Goes where it may always go.
+    usual: reqwest::Client,
+    /// Goes to the network at home too. None where everything is allowed.
+    home: Option<(Guard, reqwest::Client)>,
+}
+
+impl Http {
+    pub fn new(guard: Guard, make: impl Fn() -> reqwest::ClientBuilder) -> reqwest::Result<Self> {
+        if guard == Guard::Off {
+            return Ok(Self { usual: make().build()?, home: None });
+        }
+        // Whoever stands in between would look for the name, and not we.
+        let with = |most| make().no_proxy().dns_resolver(Arc::new(Finder { guard, most })).build();
+        Ok(Self { usual: with(Place::Public)?, home: Some((guard, with(Place::Near)?)) })
+    }
+
+    /// Who may ask for `url`, which `link` has led to.
+    pub fn for_step(&self, url: &Url, link: &Url) -> Result<&reqwest::Client, Inside> {
+        let Some((guard, home)) = &self.home else { return Ok(&self.usual) };
+        let written = url.host() == link.host() && is_of_home(link);
+        let most = if written { Place::Near } else { Place::Public };
+        let ip = match url.host() {
+            Some(Host::Ipv4(ip)) => Some(IpAddr::from(ip)),
+            Some(Host::Ipv6(ip)) => Some(IpAddr::from(ip)),
+            _ => None,
+        };
+        // No name has to be found for these, so nobody else looks at them.
+        if ip.is_some_and(|ip| guard.place(ip) > most) {
+            return Err(Inside);
+        }
+        Ok(if written { home } else { &self.usual })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn z38_where_a_server_may_go() {
+        let place = |ip: &str| Guard::On.place(ip.parse().unwrap());
+        for ip in ["1.1.1.1", "93.184.215.14", "2606:4700::1111", "::ffff:1.1.1.1", "64:ff9b::101:101"] {
+            assert_eq!(place(ip), Place::Public, "{ip}");
+        }
+        for ip in [
+            "10.0.0.1",
+            "172.16.5.5",
+            "192.168.1.1",
+            "100.100.1.1",
+            "fd00::1",
+            "::ffff:192.168.1.1",
+            "2002:c0a8:101::1",
+        ] {
+            assert_eq!(place(ip), Place::Near, "{ip}");
+        }
+        for ip in [
+            "127.0.0.1",
+            "127.9.9.9",
+            "0.0.0.0",
+            "169.254.169.254",
+            "224.0.0.1",
+            "255.255.255.255",
+            "192.0.0.1",
+            "198.18.0.1",
+            "::1",
+            "::",
+            "fe80::1",
+            "ff02::1",
+            "::ffff:127.0.0.1",
+            "::ffff:169.254.169.254",
+            "64:ff9b::7f00:1",
+            "2002:7f00:1::",
+            "2001:db8::1",
+            "2001::1",
+            "fec0::1",
+        ] {
+            assert_eq!(place(ip), Place::Never, "{ip}");
+        }
+    }
+
+    #[test]
+    fn z38_a_site_can_not_send_a_server_home() {
+        let http = Http::new(Guard::On, reqwest::Client::builder).unwrap();
+        let may =
+            |url: &str, link: &str| http.for_step(&url.parse().unwrap(), &link.parse().unwrap()).is_ok();
+        assert!(may("https://example.org/a", "https://example.org/a"));
+        assert!(may("http://192.168.1.5/film", "http://192.168.1.5/film"), "written by a person");
+        assert!(
+            !may("http://192.168.1.1/", "https://example.org/a")
+                && !may("http://192.168.1.1/", "http://192.168.1.5/")
+        );
+        for own in [
+            "http://127.0.0.1/",
+            "http://[::1]/",
+            "http://169.254.169.254/latest",
+            "http://2130706433/",
+            "http://0x7f.1/",
+        ] {
+            assert!(!may(own, own) && !may(own, "https://example.org/a"), "{own}");
+        }
+    }
+}

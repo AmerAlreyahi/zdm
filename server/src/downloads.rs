@@ -1,10 +1,11 @@
 //! Downloads that run here, while the computers of their people are off. The engine is the one of the app. A file comes into
 //! a hidden place in the shared folder it is for, and gets its real one when it is whole: that takes no time and no space.
+use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _, PermissionsExt as _};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde::{Deserialize, Serialize};
-use zdm_core::{Engine, Id, New, Problem, State, Tuning, Visit};
+use zdm_core::{Engine, Guard, Id, New, Problem, State, Tuning, Visit};
 
 use crate::house::House;
 use crate::people::now;
@@ -56,6 +57,8 @@ pub struct Downloads {
     engine: Arc<Engine>,
     file: PathBuf,
     lines: Mutex<Vec<Line>>,
+    /// Hidden places nobody needs any more. The engine may still be writing there for a moment.
+    leaving: Mutex<Vec<(u32, String)>>,
 }
 
 fn trouble(problem: &Problem) -> String {
@@ -84,7 +87,12 @@ impl Downloads {
     /// Goes on with what was running. Call inside of a tokio runtime.
     pub fn open(house: Arc<House>) -> std::io::Result<Arc<Self>> {
         let dir = house.own().join("downloads");
-        let engine = Engine::open_with(&dir, Tuning::default()).map_err(std::io::Error::other)?;
+        // Links can hold somebody's sign-in.
+        std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir)?;
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?;
+        let guard = if cfg!(test) { Guard::Test } else { Guard::On };
+        let engine =
+            Engine::open_with(&dir, Tuning { guard, ..Tuning::default() }).map_err(std::io::Error::other)?;
         let file = dir.join("places.json");
         let lines: Vec<Line> = match std::fs::read(&file) {
             Ok(bytes) => serde_json::from_slice(&bytes).map_err(std::io::Error::other)?,
@@ -97,7 +105,10 @@ impl Downloads {
                 engine.remove(one.id, true);
             }
         }
-        Ok(Arc::new(Self { house, engine, file, lines: Mutex::new(lines) }))
+        // What a crash has left behind.
+        let known = |place: &(u32, String)| lines.iter().any(|l| l.engine.is_some() && l.place == place.1);
+        let leaving = house.places().into_iter().filter(|p| !known(p)).collect();
+        Ok(Arc::new(Self { house, engine, file, lines: Mutex::new(lines), leaving: Mutex::new(leaving) }))
     }
 
     fn lines(&self) -> MutexGuard<'_, Vec<Line>> {
@@ -106,7 +117,8 @@ impl Downloads {
 
     fn save(&self, lines: &[Line]) -> std::io::Result<()> {
         let new = self.file.with_extension("new");
-        let open = std::fs::File::create(&new)?;
+        let _ = std::fs::remove_file(&new);
+        let open = std::fs::File::options().write(true).create_new(true).mode(0o600).open(&new)?;
         serde_json::to_writer(&open, lines)?;
         open.sync_all()?;
         std::fs::rename(new, &self.file)
@@ -140,7 +152,7 @@ impl Downloads {
             let id = match self.engine.add(new).await {
                 Ok(id) => id,
                 Err(e) => {
-                    self.house.leave_place(folder, &place);
+                    self.leave(folder, &place);
                     return Err(e.to_string());
                 }
             };
@@ -161,14 +173,24 @@ impl Downloads {
             if self.save(&lines).is_err() {
                 lines.pop();
                 self.engine.remove(id, true);
+                self.leave(folder, &place);
                 return Err("It couldn’t be saved. Is the disk full?".into());
             }
         }
         Ok(())
     }
 
+    fn leave(&self, folder: u32, place: &str) {
+        if !self.house.leave_place(folder, place) {
+            self.leaving.lock().unwrap_or_else(PoisonError::into_inner).push((folder, place.into()));
+        }
+    }
+
     /// Puts what is whole in its place. Called again and again.
     pub fn tidy(&self) {
+        let mut leaving = self.leaving.lock().unwrap_or_else(PoisonError::into_inner);
+        leaving.retain(|(folder, place)| !self.house.leave_place(*folder, place));
+        drop(leaving);
         let whole: Vec<_> = self.engine.list().into_iter().filter(|d| d.state == State::Done).collect();
         if whole.is_empty() {
             return;
@@ -183,7 +205,7 @@ impl Downloads {
                     (line.name, line.size) = (name, one.done);
                     changed = true;
                     self.engine.remove(one.id, false);
-                    self.house.leave_place(line.folder, &line.place);
+                    self.leave(line.folder, &line.place);
                 }
                 Err(no) => {
                     let says = Some(why(no));
@@ -275,7 +297,7 @@ impl Downloads {
         self.save(&lines).map_err(|_| "It couldn’t be saved. Is the disk full?")?;
         if let Some(id) = line.engine {
             self.engine.remove(Id(id), true);
-            self.house.leave_place(line.folder, &line.place);
+            self.leave(line.folder, &line.place);
         }
         Ok(())
     }
@@ -324,7 +346,14 @@ mod tests {
                 tokio::spawn(async move {
                     let mut asked = vec![0; 4096];
                     let n = line.read(&mut asked).await.unwrap_or(0);
-                    let slow = String::from_utf8_lossy(&asked[..n]).contains("slow");
+                    let asked = String::from_utf8_lossy(&asked[..n]).into_owned();
+                    let slow = asked.contains("slow");
+                    if asked.contains("home") {
+                        // It sends whoever asks to the router.
+                        let to = "HTTP/1.1 302 Found\r\nLocation: http://192.168.1.1/secret\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                        let _ = line.write_all(to.as_bytes()).await;
+                        return;
+                    }
                     let _ = line
                         .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 200000\r\nConnection: close\r\n\r\n")
                         .await;
@@ -394,6 +423,16 @@ mod tests {
         }
         assert_eq!(std::fs::read_dir(on.0.join("media/.zdm-incoming")).unwrap().count(), 0);
 
+        // A site can't send this server into its own network, and nobody can send it to itself in earnest.
+        add(&format!("{site}/home"), "").await.unwrap();
+        let list = until(&downloads, |l| l[0].state == "stuck").await;
+        assert!(list[0].trouble.as_ref().unwrap().contains("network of the server"), "{list:?}");
+        downloads.remove(list[0].number).unwrap();
+        for file in ["own/downloads", "own/downloads/places.json"] {
+            let mode = std::fs::metadata(on.0.join(file)).unwrap().permissions().mode();
+            assert_eq!(mode & 0o077, 0, "{file}");
+        }
+
         // Half a film: hidden, gone on with after a restart, and gone when it is taken off the list.
         add(&format!("{site}/slow.mkv"), "").await.unwrap();
         until(&downloads, |l| l[0].done > 0).await;
@@ -404,8 +443,14 @@ mod tests {
         let list = downloads.list();
         assert!(list.len() == 3 && list[0].name == "slow.mkv" && list[0].state != "done", "{list:?}");
         downloads.remove(list[0].number).unwrap();
-        tokio::time::sleep(Duration::from_millis(500)).await;
-        assert_eq!(std::fs::read_dir(on.0.join("media/.zdm-incoming")).unwrap().count(), 0);
-        assert_eq!(downloads.list().len(), 2);
+        let hidden = || std::fs::read_dir(on.0.join("media/.zdm-incoming")).unwrap().count();
+        until(&downloads, |l| l.len() == 2 && hidden() == 0).await;
+        // Also what a crash has left behind.
+        downloads.close().await;
+        drop(downloads);
+        std::fs::create_dir_all(on.0.join("media/.zdm-incoming/left")).unwrap();
+        std::fs::write(on.0.join("media/.zdm-incoming/left/half"), "x").unwrap();
+        let downloads = Downloads::open(house.clone()).unwrap();
+        until(&downloads, |_| hidden() == 0).await;
     }
 }
