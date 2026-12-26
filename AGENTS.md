@@ -35,6 +35,7 @@ See `ARCHITECTURE.md`. Parts: `core`, `protocol`, `service`, `ui-kit`, `desktop`
 - **Top bar:** search in the centre, large, no frame, no shortcut text, the same space above and below.
 - **Files on servers:** one list with drag in, right-click and Download, not two panes. Sync is a tab of a server.
 - **Settings:** a page with tabs.
+- **Arabic** comes after 0.1.0, as an update (26 December 2026).
 - **Missing extension:** tell the person and give the link, but not as a banner across the page.
 - **Files show their real icon** where the system gives one, otherwise their type.
 
