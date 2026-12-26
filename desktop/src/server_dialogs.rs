@@ -520,8 +520,9 @@ pub fn name<'a>(app: &'a App, to: Say, from: Option<&'a str>, name: &'a str) -> 
     ui.dialog(head, dim::SMALL_DIALOG, AppMessage::CloseDialog, body)
 }
 
-pub fn delete<'a>(app: &'a App, to: Say, paths: &'a [String]) -> Element<'a, AppMessage> {
+pub fn delete<'a>(app: &'a App, to: Say, id: u32, paths: &'a [String]) -> Element<'a, AppMessage> {
     let ui = app.ui;
+    let ftp = app.servers.get(id).is_some_and(|s| s.kind == Protocol::Ftps);
     let title = match paths {
         [one] => words::delete_title(one.rsplit('/').next().unwrap_or_default()),
         many => words::delete_title(&words::things(many.len())),
@@ -529,7 +530,7 @@ pub fn delete<'a>(app: &'a App, to: Say, paths: &'a [String]) -> Element<'a, App
     let head = Head {
         icon: Some((Icon::Trash, Tone::Bad)),
         title,
-        sub: Some(words::DELETE_SUB.into()),
+        sub: Some(if ftp { words::DELETE_SUB_FTP } else { words::DELETE_SUB }.into()),
         close: words::CLOSE,
     };
     let body = vec![ui.answers(vec![

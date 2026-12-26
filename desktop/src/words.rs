@@ -716,6 +716,8 @@ pub const MAKE_FOLDER: &str = "Make the folder";
 pub const RENAME: &str = "Rename";
 pub const NAME_BAD: &str = "A name can’t have a / in it.";
 pub const DELETE_THERE: &str = "Delete";
+pub const DELETE_SUB_FTP: &str =
+    "It is deleted on the server at once. This can’t be undone. Over FTP only empty folders can go.";
 pub const DELETE_SUB: &str =
     "It is deleted on the server at once, folders with everything in them. This can’t be undone.";
 pub const REPLACE: &str = "Replace";

@@ -1,5 +1,4 @@
 //! Files over FTP with TLS (FTPS). Never without: the password would be read by everybody on the way.
-use std::collections::HashMap;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant, UNIX_EPOCH};
@@ -24,8 +23,7 @@ const LONGEST: usize = 32 << 20;
 const TRANSFERS: usize = 3;
 /// Servers hang up on those who say nothing for a while.
 const FRESH: Duration = Duration::from_secs(30);
-/// Folders inside of folders inside of folders.
-const DEEPEST: usize = 64;
+const ONLY_EMPTY: &str = "Over FTP ZDM deletes only empty folders.";
 
 /// A connection that is signed in.
 type Open = AsyncRustlsFtpStream;
@@ -94,79 +92,6 @@ impl Moves for Ftp {
     }
 }
 
-/// Goes to a folder. The answer is where the server says that is.
-async fn stand(line: &mut Open, folder: &str) -> Result<String, Problem> {
-    in_time(async {
-        line.cwd(folder).await?;
-        Ok(line.pwd().await?)
-    })
-    .await
-}
-
-/// Goes into the folder `name` of the one this connection stands in, if it still is a folder and not a link.
-///
-/// Some servers say only where one asked to go, not where one is. So it is also looked at right before. FTP can't do both in
-/// one step: whoever may write around this folder could still swap it in the moment between.
-async fn enter(line: &mut Open, around: &str, name: &str) -> Result<String, Problem> {
-    let all = in_time(look(line)).await?;
-    let truth = in_time(truth(line, &all)).await?;
-    // Exactly one with this name, and all agree that it is a folder.
-    let mut same = all.iter().filter(|e| e.name == name);
-    let (Some(there), None) = (same.next(), same.next()) else { return Err(changed()) };
-    if !is_folder(there, &truth)? {
-        return Err(changed());
-    }
-    let is = format!("{}/{name}", around.trim_end_matches('/'));
-    if stand(line, name).await? == is { Ok(is) } else { Err(changed()) }
-}
-
-fn changed() -> Problem {
-    Problem::Other("Somebody changed this folder while it was being deleted.".into())
-}
-
-/// Deletes the folder `name` of the one this connection stands in, with everything in it.
-async fn empty(line: &mut Open, base: &str, name: &str) -> Result<(), Problem> {
-    // The folders on the way down, and for each those that are left in it.
-    let mut way: Vec<(String, Vec<String>)> = Vec::new();
-    let mut next = Some(name.to_string());
-    loop {
-        if let Some(name) = next.take() {
-            if way.len() > DEEPEST {
-                return Err(Problem::Other("There are too many folders inside of each other.".into()));
-            }
-            let around = way.last().map_or(base, |w| &w.0);
-            let here = enter(line, around, &name).await?;
-            let mut folders = Vec::new();
-            let all = in_time(look(line)).await?;
-            let truth = in_time(truth(line, &all)).await?;
-            // All of it is clear before the first is deleted.
-            let all: Vec<(bool, Entry)> =
-                all.into_iter().map(|e| Ok((is_folder(&e, &truth)?, e))).collect::<Result<_, Problem>>()?;
-            for (goes_in, entry) in all {
-                if goes_in {
-                    folders.push(entry.name);
-                } else {
-                    in_time(async { Ok(line.rm(&entry.name).await?) }).await?;
-                }
-            }
-            way.push((here, folders));
-        }
-        let Some((here, folders)) = way.last_mut() else { return Ok(()) };
-        if let Some(name) = folders.pop() {
-            next = Some(name);
-            continue;
-        }
-        // Empty: back to the folder around it, which has to be the same as before.
-        let name = around(here).1.to_string();
-        way.pop();
-        let around = way.last().map_or(base, |w| &w.0);
-        if stand(line, around).await? != *around {
-            return Err(changed());
-        }
-        in_time(async { Ok(line.rmdir(&name).await?) }).await?;
-    }
-}
-
 /// What is in the folder this connection stands in.
 async fn look(line: &mut Open) -> Result<Vec<Entry>, Problem> {
     let (words, exact) = match said(line, "MLSD").await {
@@ -176,77 +101,16 @@ async fn look(line: &mut Open) -> Result<Vec<Entry>, Problem> {
         Err(e) => return Err(e.into()),
     };
     let words = words.ok_or_else(|| Problem::Other("This folder is too large.".into()))?;
-    let read = |line: &str| if exact { ListParser::parse_mlsd(line).ok() } else { old_line(line) };
+    let read = |line: &str| {
+        if exact {
+            ListParser::parse_mlsd(line).ok()
+        } else {
+            ListParser::parse_posix(line).or_else(|_| ListParser::parse_dos(line)).ok()
+        }
+    };
     let mut all: Vec<Entry> = words.lines().filter_map(read).filter_map(|l| entry(&l)).collect();
     all.sort_by_cached_key(|e| (e.kind != Kind::Folder, e.name.to_lowercase(), e.name.clone()));
     Ok(all)
-}
-
-/// A line of the older listing, as `ls -l` or Windows writes it.
-fn old_line(line: &str) -> Option<Line> {
-    ListParser::parse_posix(line).or_else(|_| ListParser::parse_dos(line)).ok()
-}
-
-/// What names really are. None where the answers are not clear.
-type Truth = HashMap<String, Option<Kind>>;
-
-/// What the names in the folder this connection stands in really are. `all` is what the newer listing says.
-///
-/// That one says of a link to a folder on some servers that it is a folder. Whoever empties that deletes files somewhere
-/// else. The older one is `ls -l`, which shows links as links.
-async fn truth(line: &mut Open, all: &[Entry]) -> Result<Truth, Problem> {
-    let large = || Problem::Other("This folder is too large.".into());
-    let plain = said(line, "LIST").await?.ok_or_else(large)?;
-    // This one also shows the hidden ones. Where something has this very name, it would tell of what is in there.
-    let hidden = if all.iter().any(|e| e.name == "-a") {
-        String::new()
-    } else {
-        match said(line, "LIST -a").await {
-            Err(FtpError::UnexpectedResponse(_)) => String::new(),
-            words => words?.ok_or_else(large)?,
-        }
-    };
-    Ok(judge(&plain, &hidden))
-}
-
-/// Puts both older listings together. A name that is told of in two ways is not clear.
-fn judge(plain: &str, hidden: &str) -> Truth {
-    let read = |words: &str| {
-        let mut all = Truth::new();
-        for entry in words.lines().filter_map(old_line).filter_map(|l| entry(&l)) {
-            all.entry(entry.name).and_modify(|kind| *kind = None).or_insert(Some(entry.kind));
-        }
-        all
-    };
-    let mut truth = read(plain);
-    for (name, kind) in read(hidden) {
-        match truth.get_mut(&name) {
-            Some(known) if *known == kind => {}
-            Some(known) => *known = None,
-            // Only hidden ones may be missing in the first.
-            None => {
-                let kind = kind.filter(|_| name.starts_with('.'));
-                truth.insert(name, kind);
-            }
-        }
-    }
-    truth
-}
-
-/// Whether to go into this one to empty it. False for all that can be deleted by its name, links among them.
-fn is_folder(entry: &Entry, truth: &Truth) -> Result<bool, Problem> {
-    // The older listing loses spaces at the edges of a name, and then it may tell of another one.
-    let whole = entry.name.trim() == entry.name;
-    match truth.get(&entry.name).copied().flatten().filter(|_| whole) {
-        Some(Kind::Link) => Ok(false),
-        Some(kind) if kind == entry.kind => Ok(entry.kind == Kind::Folder),
-        // A file is deleted by its name, and nothing else goes with it.
-        _ if entry.kind == Kind::File => Ok(false),
-        _ => Err(Problem::Other(format!(
-            "The server doesn’t say clearly whether {} is a folder or a link, so ZDM stopped there.",
-            entry.name
-        ))),
-    }
 }
 
 /// The whole answer to a command that is answered like a file. None if it is too long.
@@ -487,32 +351,21 @@ impl Ftp {
         self.ask(async |line| Ok(line.rm(path).await?)).await
     }
 
-    /// Deletes a file, or a folder with everything in it. A link goes, what it leads to stays.
+    /// Deletes a file, a link or an empty folder, and never a folder with what is in it: some servers call a link to a
+    /// folder a folder, FTP has no question that tells for sure, and whoever empties such a link deletes files somewhere
+    /// else. Servers refuse to remove a full one, and it is looked at before, in case one doesn't.
     pub async fn delete(&self, path: &str) -> Result<(), Problem> {
         let path = plain(path)?.trim_end_matches('/');
-        let Some(there) = self.about(path).await? else { return Err(Problem::NotFound) };
-        let around_it = plain(around(path).0)?;
-        let known = self.ask(async |line| {
-            line.cwd(around_it).await?;
-            let all = look(line).await?;
-            truth(line, &all).await
-        });
-        if !is_folder(&there, &known.await?)? {
-            return self.remove_file(path).await;
+        match self.about(path).await? {
+            None => Err(Problem::NotFound),
+            Some(there) if there.kind != Kind::Folder => self.remove_file(path).await,
+            Some(_) if !self.list(path).await?.is_empty() => Err(Problem::Other(ONLY_EMPTY.into())),
+            Some(_) => match self.ask(async |line| Ok(line.rmdir(path).await?)).await {
+                Err(why @ (Problem::Unreachable(_) | Problem::NotAllowed)) => Err(why),
+                Err(_) => Err(Problem::Other(ONLY_EMPTY.into())),
+                Ok(()) => Ok(()),
+            },
         }
-        let (folder, name) = around(path);
-        // All on one connection that stands in the folder it empties, and names without a way. Where the server really goes
-        // into a folder, a link that is put in its place later leads nowhere else.
-        let mut line = self.line().await?;
-        let done = async {
-            let base = stand(&mut line, folder).await?;
-            empty(&mut line, &base, name).await
-        };
-        let done = done.await;
-        if !matches!(done, Err(Problem::Unreachable(_))) {
-            self.give_back(line);
-        }
-        done
     }
 
     /// Hangs up. Transfers that go on end with an error.
@@ -547,67 +400,5 @@ impl Reading {
             Ok(None)
         })
         .await
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn z29_strange_names_are_left_alone() {
-        let folder = |name: &str| Entry {
-            name: name.into(),
-            kind: Kind::Folder,
-            size: None,
-            changed: None,
-            mode: None,
-        };
-        let dir = |name: &str| format!("drwxr-xr-x 2 me me 4096 Dec 23 21:30 {name}\r\n");
-        let link = |name: &str| format!("lrwxrwxrwx 1 me me 9 Dec 23 21:30 {name} -> /srv/all\r\n");
-        // A link, and a folder whose name only has a space more, in either order.
-        for (one, two) in [(link("x"), dir("\u{a0}x")), (dir("\u{a0}x"), link("x")), (link("x"), dir(" x"))] {
-            let truth = judge(&format!("{one}{two}"), "");
-            assert!(!matches!(is_folder(&folder("x"), &truth), Ok(true)), "{one}{two}");
-            for name in ["\u{a0}x", " x", "x "] {
-                assert!(is_folder(&folder(name), &truth).is_err(), "{name:?}");
-            }
-        }
-        // The second listing told of another folder: what it says of ours doesn't count.
-        assert!(is_folder(&folder("x"), &judge(&link("x"), &dir("x"))).is_err());
-        assert!(is_folder(&folder("x"), &judge("", &dir("x"))).is_err());
-        // Hidden ones are only in the second.
-        assert_eq!(is_folder(&folder(".git"), &judge("", &dir(".git"))), Ok(true));
-        assert_eq!(is_folder(&folder("x"), &judge(&dir("x"), &dir("x"))), Ok(true));
-        assert_eq!(is_folder(&folder("x"), &judge(&dir("x"), "")), Ok(true));
-    }
-
-    #[test]
-    fn z29_a_link_is_never_taken_for_a_folder() {
-        let newer = |line: &str| entry(&ListParser::parse_mlsd(line).unwrap()).unwrap();
-        let older = |lines: &str| judge(lines, "");
-        // Both say "folder" in the newer listing.
-        let (real, link) = (
-            newer("type=dir;modify=20261223213000; photos"),
-            newer("type=dir;modify=20261223213000; everything"),
-        );
-        assert_eq!((real.kind, link.kind), (Kind::Folder, Kind::Folder));
-        let file = newer("type=file;size=5;modify=20261223213000; a.txt");
-        let unix = older(
-            "drwxr-xr-x 2 me me 4096 Dec 23 21:30 photos\r\nlrwxrwxrwx 1 me me 9 Dec 23 21:30 everything -> /srv/all\r\n\
-             -rw-r--r-- 1 me me 5 Dec 23 21:30 a.txt\r\n",
-        );
-        assert_eq!(is_folder(&real, &unix), Ok(true));
-        assert_eq!(is_folder(&link, &unix), Ok(false), "only the link itself is deleted");
-        assert_eq!(is_folder(&file, &unix), Ok(false));
-        // Windows shows a link in its own way, which is not that of a folder.
-        let windows = older(
-            "12-23-26  09:30PM  <DIR>  photos\r\n12-23-26  09:30PM  <SYMLINKD>  everything [D:\\all]\r\n",
-        );
-        assert_eq!(is_folder(&real, &windows), Ok(true));
-        assert!(is_folder(&link, &windows).is_err());
-        // One that isn't in the older listing is not touched.
-        assert!(is_folder(&link, &Truth::new()).is_err());
-        assert_eq!(is_folder(&file, &Truth::new()), Ok(false));
     }
 }

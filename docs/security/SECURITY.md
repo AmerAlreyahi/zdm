@@ -25,9 +25,8 @@ These are conditions for release, not wishes. Reporting a problem: [SECURITY.md]
   begin it again. What remains: without https nothing can prove who answers. That is why ZDM warns.
 - FTP only with TLS, for the commands and for the files, and only to the computer that was signed in to. A name with a line break in it, which
   would begin another command, is refused.
-- Some FTP servers call a link to a folder a folder. ZDM asks in both ways there are before it empties one, deletes only the link itself, and
-  deletes nothing where the server doesn't say which it is.
-- Over FTP each folder is looked at right before it is emptied. Whoever may write around it could swap it for a link in the moment between.
+- Over FTP only files and empty folders are deleted. Some servers call a link to a folder a folder, and whoever empties that deletes files
+  somewhere else. FTP has no question that tells for sure, so ZDM doesn't try.
 - Where a server can't move over another file, the old one steps aside first and goes only when the new one is in its place. Whatever breaks, a
   whole file is left.
 - S3: the secret key is never sent, only signatures made with it, and always over https.

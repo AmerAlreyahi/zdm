@@ -204,30 +204,24 @@ async fn z29_uploads_and_changes() {
     shelf.clone().make_folder(to.clone(), at("made")).await.unwrap();
     assert_eq!(shelf.clone().rename(to.clone(), at("made"), at("My films")).await, Err(Problem::Exists));
     shelf.clone().rename(to.clone(), at("made"), at("My films/deep")).await.unwrap();
-    // Deep, with files at each step and names that look like others.
-    std::fs::create_dir_all(home.join("My films/deep/deeper/deep")).unwrap();
-    std::fs::create_dir_all(home.join("My films/other one")).unwrap();
-    // One whose name looks like an option, with a namesake of ours in it, and a hidden one.
-    std::fs::create_dir_all(home.join("My films/deep/-a/deeper")).unwrap();
-    std::fs::create_dir_all(home.join("My films/deep/.hidden/x")).unwrap();
-    for file in ["My films/a", "My films/deep/b c", "My films/deep/deeper/deep/d", "My films/other one/e"] {
-        std::fs::write(home.join(file), "x").unwrap();
-    }
-    // A link in it, and one by itself: they go, and what they lead to stays.
+    // Only an empty folder goes. One with something in it stays whole, and so does what a link leads to.
+    std::fs::write(home.join("My films/keep"), "keep").unwrap();
+    let full = shelf.clone().delete(to.clone(), at("My films")).await;
+    assert!(matches!(&full, Err(Problem::Other(words)) if words.contains("only empty")), "{full:?}");
+    assert!(home.join("My films/keep").exists() && home.join("My films/deep").exists());
+    shelf.clone().delete(to.clone(), at("My films/deep")).await.unwrap();
+    assert!(!home.join("My films/deep").exists());
     #[cfg(unix)]
     {
-        std::fs::create_dir(on.dir.join("ftp/precious")).unwrap();
-        std::fs::write(on.dir.join("ftp/precious/keep"), "keep").unwrap();
-        std::os::unix::fs::symlink("../../precious", home.join("My films/link")).unwrap();
-        std::os::unix::fs::symlink("../precious", home.join("alone")).unwrap();
-        shelf.clone().delete(to.clone(), at("alone")).await.unwrap();
-        assert!(home.join("alone").symlink_metadata().is_err());
+        std::os::unix::fs::symlink("My films", home.join("link")).unwrap();
+        let _ = shelf.clone().delete(to.clone(), at("link")).await;
     }
-    shelf.clone().delete(to.clone(), at("My films")).await.unwrap();
-    assert!(!home.join("My films").exists() && on.dir.join("ftp/outside.txt").exists());
-    #[cfg(unix)]
-    assert!(on.dir.join("ftp/precious/keep").exists(), "deleted through a link");
-    assert_eq!(shelf.clone().delete(to.clone(), at("My films")).await, Err(Problem::NotFound));
+    for file in ["My films/keep", "My films/new ü.bin"] {
+        assert!(home.join(file).exists(), "{file} was deleted through a link");
+    }
+    shelf.clone().delete(to.clone(), at("My films/keep")).await.unwrap();
+    assert!(!home.join("My films/keep").exists());
+    assert_eq!(shelf.clone().delete(to.clone(), at("gone")).await, Err(Problem::NotFound));
     shelf.clone().take(to.clone()).await;
     assert!(matches!(shelf.look(to, None).await, Err(Problem::Unreachable(_))));
 }

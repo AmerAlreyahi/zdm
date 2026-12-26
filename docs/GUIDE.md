@@ -37,6 +37,7 @@ your keys may see them. S3 can't rename folders, and buckets are made and delete
 
 For **FTPS**, FTP with encryption, write an address such as `ftps://ftp.example.org`. ZDM doesn't speak FTP without encryption, because everybody
 on the way could read your password. Most web hosts have both; ask yours for "FTP over TLS" or SFTP.
+Over FTPS ZDM deletes only files and empty folders: many of these servers don't say clearly what is a link to somewhere else.
 
 Many a NAS has made its certificate itself. Then ZDM shows the fingerprint and asks once whether it is yours. For a server on the internet the
 answer should be no: there it means that somebody may stand between you and it.
