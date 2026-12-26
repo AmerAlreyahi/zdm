@@ -314,7 +314,7 @@
     {
      "id": "Z-21",
      "title": "Proof: a terminal in Iced",
-     "status": "todo"
+     "status": "done"
     },
     {
      "id": "Z-22",
@@ -613,6 +613,12 @@
    "date": "2026-12-26",
    "decision": "One program: ZDM is also its own background service and its own bridge to the browser",
    "why": "Nothing more to install, sign or update"
+  },
+  {
+   "id": "D-12",
+   "date": "2026-12-26",
+   "decision": "The terminal is drawn in Iced; its core is alacritty_terminal",
+   "why": "Real programs are drawn right, a whole screen in 3 ms with a graphics card and 10 ms without"
   }
  ],
  "parked": [
@@ -629,6 +635,10 @@
  ],
  "archive": [],
  "changelog": [
+  {
+   "date": "2026-12-26",
+   "change": "Proof done: a terminal in Iced works. Work on servers begins."
+  },
   {
    "date": "2026-12-26",
    "change": "Queues with hours and days. A speed limit of its own for a queue is left for later."

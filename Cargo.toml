@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["protocol", "core", "ui-kit", "desktop", "update", "door", "cli"]
+members = ["protocol", "core", "ui-kit", "desktop", "update", "door", "cli", "terminal"]
 exclude = ["vendor"]
 
 [workspace.package]
@@ -34,6 +34,8 @@ url = "2"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 rfd = { version = "0.17", default-features = false, features = ["xdg-portal"] }
 ed25519-dalek = "2.1"
+# The core of a terminal: what the bytes of a server mean. Drawing is ours.
+alacritty_terminal = { version = "0.26", default-features = false }
 # The icon beside the clock.
 ksni = "0.4"
 # The icons the system has for files.
