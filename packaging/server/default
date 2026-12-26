@@ -1,0 +1,8 @@
+# Settings of ZDM Server. Afterwards: sudo systemctl restart zdm-server
+#
+# Where ZDM connects, and where FileZilla does once it is switched on in the page:
+#ZDM_DOOR=0.0.0.0:7422
+#ZDM_SFTP=0.0.0.0:7423
+#
+# Its page is only on this computer. How to open it from another one: docs/SERVER.md
+#ZDM_PAGE=127.0.0.1:7420
