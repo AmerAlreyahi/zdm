@@ -1,10 +1,11 @@
-# Builds the installers. A tag makes a draft release that the owner tries and publishes; a pull request only builds.
+# Builds the installers. A tag makes a draft release that the owner tries and publishes; a pull request, or a start by hand, only builds.
 name: release
 on:
   push:
     tags: ['v*']
   pull_request:
     paths: ['packaging/**', '.github/workflows/release.yml', 'update/**']
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
@@ -66,7 +67,7 @@ jobs:
   # The only place with the key. It may read, and nothing else; the environment gives the key only to version tags.
   sign:
     needs: build
-    if: github.ref_type == 'tag'
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-latest
     environment: release
     steps:

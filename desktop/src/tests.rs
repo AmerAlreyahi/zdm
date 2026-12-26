@@ -928,7 +928,7 @@ fn z23_files_and_folders_of_a_server_are_downloaded() {
     s.click(words::IT_MATCHES);
     let before = s.app.list.len();
     s.click("index.html");
-    s.hold(Modifiers::CTRL);
+    s.hold(Modifiers::COMMAND);
     s.click("content");
     s.hold(Modifiers::empty());
     s.click("Download 2");
