@@ -1,12 +1,15 @@
 // The page of ZDM Server. Everything that comes from people or their computers is put in as text, never as HTML.
 
 const KEY = "zdm-page-key";
+// On the server itself the key goes with the tab: another program could take this port once the server has ended.
+// Elsewhere https and another sign-in stand before the page, and the browser remembers it.
+const store = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname) ? sessionStorage : localStorage;
 // The key stands behind the # of the address, which no browser sends anywhere. It leaves the address at once.
 if (location.hash.length > 20) {
-  localStorage.setItem(KEY, location.hash.slice(1));
+  store.setItem(KEY, location.hash.slice(1));
   history.replaceState(null, "", "/");
 }
-const key = () => localStorage.getItem(KEY) ?? "";
+const key = () => store.getItem(KEY) ?? "";
 
 const ICONS = {
   home: "M4 11l8-7 8 7v9h-5v-6H9v6H4z",
@@ -295,6 +298,7 @@ const settings = () => {
       line("key", "FileZilla and SFTP", `Port ${state.sftpPort}, encrypted. With name and password. No plain FTP.`, toggle("FileZilla and SFTP", state.passwords, (on) => order({ what: "passwords", on }))),
       line("shield", "Block after wrong passwords", "5 tries, then this address waits an hour.", status("good", "check", "On")))),
     titled("The key of this server", h("p.sm.f2", {}, "Programs show it when they connect the first time. It has to be the same."), h(".code", {}, h("span.words", {}, state.fingerprint), copy(state.fingerprint))),
+    titled("This page", line("lock", "Lock it in this browser", "The next time it asks for the key again. A new key: sudo zdm-server new-key, then start the server again.", button("Lock", () => { store.removeItem(KEY); state = null; locked(); }, { kind: "sm" }))),
     h("p.xs.f3", {}, `ZDM Server ${state.version}`),
   ];
 };
@@ -338,11 +342,14 @@ const locked = () => {
   const open = (e) => {
     e.preventDefault();
     // Also when somebody pastes the whole address.
-    localStorage.setItem(KEY, input.value.trim().split("#").at(-1).split(" ").at(-1));
+    store.setItem(KEY, input.value.trim().split("#").at(-1).split(" ").at(-1));
     show();
   };
-  const wrong = key() && h("p.sm.warn", { role: "alert" }, "The key isn’t right.");
-  put(h(".ov", {}, h("form.dlg", { onsubmit: open }, h("h1.h2", {}, "This page is locked"), h("p.f2", {}, "On the server, run this. It shows the key:"), h(".code", {}, h("span", {}, words), copy(words)), field("Key", input, "This browser remembers it."), wrong, h(".ft", {}, h("button.btn.pri", {}, "Open")))));
+  const tried = key();
+  // One that is wrong, or was changed, isn't kept.
+  store.removeItem(KEY);
+  const wrong = tried && h("p.sm.warn", { role: "alert" }, "The key isn’t right.");
+  put(h(".ov", {}, h("form.dlg", { onsubmit: open }, h("h1.h2", {}, "This page is locked"), h("p.f2", {}, "On the server, run this. It shows the key:"), h(".code", {}, h("span", {}, words), copy(words)), field("Key", input, store === localStorage ? "This browser remembers it until you lock the page." : "It is forgotten with this tab."), wrong, h(".ft", {}, h("button.btn.pri", {}, "Open")))));
   input.focus();
 };
 

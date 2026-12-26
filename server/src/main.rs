@@ -34,6 +34,7 @@ ZDM Server: folders for several people, on a server of one's own.
 
   zdm-server            runs it
   zdm-server page       shows the address of its page
+  zdm-server new-key    makes a new key for the page; start the server again afterwards
 
   ZDM_HOME              where it keeps its own things (/var/lib/zdm-server)
   ZDM_PAGE              where its page is (127.0.0.1:7420)
@@ -55,6 +56,11 @@ ZDM Server: folders for several people, on a server of one's own.
             None => {}
             Some("--version") => {
                 println!("zdm-server {}", env!("CARGO_PKG_VERSION"));
+                return Ok(());
+            }
+            Some("new-key") => {
+                web::new_page_key(&own)?;
+                println!("Done. Start ZDM Server again: the old key opens the page until then.");
                 return Ok(());
             }
             Some("page") => {

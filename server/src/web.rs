@@ -34,22 +34,29 @@ pub struct Page {
 
 /// The key of the page, made the first time. Only who may read this file on the server, or its log, can open the page.
 pub fn page_key(own: &Path) -> std::io::Result<String> {
-    use std::io::Write as _;
-    use std::os::unix::fs::OpenOptionsExt as _;
     let file = own.join("page_key");
     match std::fs::read_to_string(&file) {
         Ok(key) if key.trim().len() >= 32 => return Ok(key.trim().into()),
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
         _ => {}
     }
+    new_page_key(own)
+}
+
+/// The one from before opens nothing any more, once the server was started again.
+pub fn new_page_key(own: &Path) -> std::io::Result<String> {
+    use std::io::Write as _;
+    use std::os::unix::fs::OpenOptionsExt as _;
+    let (file, new) = (own.join("page_key"), own.join("page_key.new"));
     let key = hex(&random::<24>());
-    let _ = std::fs::remove_file(&file);
+    let _ = std::fs::remove_file(&new);
     std::fs::File::options()
         .write(true)
         .create_new(true)
         .mode(0o600)
-        .open(&file)?
+        .open(&new)?
         .write_all(key.as_bytes())?;
+    std::fs::rename(new, file)?;
     Ok(key)
 }
 
@@ -392,6 +399,9 @@ mod tests {
         let (_, log) = ask(port, "GET /api/log HTTP/1.1\r\nHost: x\r\nx-zdm-key: right", "").await;
         assert!(log.contains("connected"), "{log}");
         let own = on.0.join("own");
-        assert_eq!(page_key(&own).unwrap(), page_key(&own).unwrap());
+        let key = page_key(&own).unwrap();
+        assert_eq!(page_key(&own).unwrap(), key);
+        assert_ne!(new_page_key(&own).unwrap(), key);
+        assert_ne!(page_key(&own).unwrap(), key);
     }
 }
