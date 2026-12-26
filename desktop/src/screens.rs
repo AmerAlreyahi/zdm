@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use iced::keyboard::Modifiers;
 use iced::{Point, Size};
-use zdm_protocol::{Id, Probe};
+use zdm_protocol::{Id, Probe, Rule};
 use zdm_ui_kit::{FONTS, Press, SANS};
 
 use zdm_update::{Kind, Release};
@@ -157,7 +157,21 @@ fn pictures() {
         let mut other = app(Sample::new(), at(1500.0), light);
         tell(&mut other, Message::Go(Page::Settings));
         other.size = at(760.0);
+        let rule = |site: &str, folder: Option<&str>, connections| Rule {
+            site: site.into(),
+            folder: folder.map(Into::into),
+            connections,
+            queue: None,
+        };
+        other.settings.rules = vec![
+            rule("images.nasa.gov", Some("Videos/Space"), None),
+            rule("releases.ubuntu.com", None, Some(8)),
+        ];
+        other.size = at(900.0);
         draw(&other, &name("Settings"));
+        tell(&mut other, Message::AskRule(Some(0)));
+        draw(&other, &name("Rule"));
+        tell(&mut other, Message::CloseDialog);
         other.size = at(1500.0);
         tell(&mut other, Message::Set(look::Change::Part(look::Part::Appearance)));
         draw(&other, &name("Appearance"));

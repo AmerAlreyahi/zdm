@@ -21,7 +21,7 @@ use crate::many::{self, Many};
 use crate::prefs::{Dock, Mode, Prefs};
 use crate::queues::Draft;
 use crate::updates::{self, Updates};
-use crate::{format, look, prefs, system, tray, view, words};
+use crate::{format, look, prefs, rules, system, tray, view, words};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
@@ -131,6 +131,7 @@ pub enum Message {
     AskNewLink(Id),
     /// None for a new one.
     AskQueue(Option<u32>),
+    AskRule(Option<usize>),
     StartQueue(u32),
     PutIn(Vec<Id>, Option<u32>),
     /// With the number of the dialog it belongs to.
@@ -558,7 +559,7 @@ impl App {
         // With a name the engine doesn't ask the site first, and the browser gets its answer in time.
         let name = name.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| host(&url));
         let folder = dialogs::inside(&self.settings.folder, self.prefs.sort.then(|| Category::of(&name)));
-        New {
+        let mut new = New {
             url,
             name,
             folder,
@@ -567,7 +568,9 @@ impl App {
             queue: None,
             sha256: None,
             visit,
-        }
+        };
+        rules::follow(&self.settings, &mut new);
+        new
     }
 
     fn tell_tray(&self) {
@@ -801,6 +804,10 @@ impl App {
             Message::AskQueue(id) => {
                 let draft = Draft::of(self.settings.queues.iter().find(|q| Some(q.id) == id));
                 self.open_dialog(Dialog::Queue(draft));
+                return iced::widget::operation::focus(dialogs::FIRST);
+            }
+            Message::AskRule(place) => {
+                self.open_dialog(Dialog::Rule(rules::Draft::of(&self.settings.rules, place)));
                 return iced::widget::operation::focus(dialogs::FIRST);
             }
             Message::StartQueue(id) => {

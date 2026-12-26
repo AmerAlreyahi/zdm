@@ -5,12 +5,13 @@ use std::time::Duration;
 use iced::futures::{StreamExt as _, stream};
 use iced::widget::{Column, column, container, row, text_editor};
 use iced::{Alignment, Element, Length, Task};
-use zdm_protocol::{New, Probe};
+use zdm_protocol::{New, Probe, Settings};
 use zdm_ui_kit::{Button, Head, Icon, Kind, Tone, dim, gap};
 
 use crate::app::{App, Message as AppMessage};
 use crate::dialogs::{Message, Say, inside, tile_icon};
 use crate::kinds::{Category, last_word, link};
+use crate::rules::follow;
 use crate::{format, words};
 
 /// More than this is most likely a mistake in the numbers.
@@ -142,7 +143,7 @@ impl Many {
     }
 
     /// The downloads as they would begin now.
-    pub fn ready(&self, home: &str, sort: bool, connections: u8) -> Vec<New> {
+    pub fn ready(&self, settings: &Settings, sort: bool) -> Vec<New> {
         let new = |item: &Item| {
             let (name, splits) = match &item.state {
                 State::Found(probe) => (probe.name.clone(), probe.resumable),
@@ -150,16 +151,26 @@ impl Many {
                 _ => (String::new(), true),
             };
             let kind = if name.is_empty() { last_word(&item.url) } else { name.clone() };
-            New {
+            let mut new = New {
                 url: item.url.clone(),
                 name,
-                folder: inside(home, self.category.or_else(|| sort.then(|| Category::of(&kind)))),
-                connections: if splits { connections } else { 1 },
+                folder: inside(&settings.folder, self.category.or_else(|| sort.then(|| Category::of(&kind)))),
+                connections: settings.connections,
                 start_at: None,
                 queue: self.queue,
                 sha256: None,
                 visit: Default::default(),
+            };
+            follow(settings, &mut new);
+            // What was chosen here counts more than a rule.
+            if let Some(category) = self.category {
+                new.folder = inside(&settings.folder, Some(category));
             }
+            new.queue = self.queue.or(new.queue);
+            if !splits {
+                new.connections = 1;
+            }
+            new
         };
         self.wanted().map(new).collect()
     }
@@ -222,7 +233,7 @@ impl App {
 
     pub fn add_many(&mut self) -> Task<AppMessage> {
         let Some(crate::dialogs::Dialog::Many(many)) = &self.dialog else { return Task::none() };
-        let new = many.ready(&self.settings.folder, self.prefs.sort, self.settings.connections);
+        let new = many.ready(&self.settings, self.prefs.sort);
         if new.is_empty() {
             return Task::none();
         }
@@ -241,7 +252,7 @@ impl App {
 
 /// A choice in a list, with its words.
 #[derive(Clone, PartialEq)]
-struct Pick<T>(T, String);
+pub struct Pick<T>(pub T, pub String);
 
 impl<T> std::fmt::Display for Pick<T> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

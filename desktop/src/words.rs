@@ -142,6 +142,30 @@ pub const NO_LIMIT_HINT: &str = "None";
 pub const CHOOSE: &str = "Choose";
 pub const SORT: &str = "Sort into categories";
 pub const SORT_SUB: &str = "Programs, Archives, Video and so on, each in a folder of its own.";
+// Rules for sites
+pub const RULES: &str = "Rules for a site";
+pub const ADD_RULE: &str = "Add a rule";
+pub const NEW_RULE: &str = "New rule for a site";
+pub const EDIT_RULE: &str = "Change the rule";
+pub const DELETE_RULE: &str = "Delete the rule";
+pub const RULE_SUB: &str = "Counts for new downloads. You can still choose something else for each one.";
+pub const NO_RULES: &str =
+    "None yet. With a rule, the files of a site always go to the same folder, for example.";
+pub const RULE_EMPTY: &str = "Its queue is gone, so it changes nothing.";
+pub const SITE: &str = "Site";
+pub const SITE_SUB: &str = "Also counts for the sites below it: nasa.gov includes images.nasa.gov.";
+pub const SITE_BAD: &str = "Write a site, such as images.nasa.gov, or paste a link from it.";
+pub const AS_USUAL: &str = "As usual";
+pub const RULE_FOLDER: &str = "A name alone is a folder inside of your download folder.";
+pub fn always_to(folder: &str) -> String {
+    format!("always to {folder}")
+}
+pub fn always_connections(count: u8) -> String {
+    if count == 1 { "always 1 connection".into() } else { format!("always {count} connections") }
+}
+pub fn always_in(queue: &str) -> String {
+    format!("always in {queue}")
+}
 // Updates
 pub const UPDATES: &str = "Updates";
 pub const RESTART_NOW: &str = "Restart now";

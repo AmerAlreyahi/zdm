@@ -56,6 +56,9 @@ The `.deb` puts it in your path. On Windows it lies in `%LOCALAPPDATA%\Programs\
 Under **Downloads**: how many connections and downloads at once, a speed limit for everything together (in MB a second, empty for none), the
 folder, and whether each kind of file gets a folder of its own. A change counts from the next download on; the limit counts at once.
 
+**Rules for a site**: the files of a site can always go to the same folder, use fewer connections, or wait in a queue. A rule for `nasa.gov` also
+counts for `images.nasa.gov`, unless that has one of its own. What you choose while adding a link counts more than a rule.
+
 ## New versions
 
 ZDM looks once a day and shows a small box above the speed. **Restart now** fetches the new version, checks our signature, and starts it;

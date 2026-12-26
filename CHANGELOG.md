@@ -9,6 +9,7 @@ Newest first. Versions follow [semver](https://semver.org).
 - Checks the SHA-256, the free space and whether the file changed on the site. Never overwrites a file.
 - One speed limit for everything, and a number of downloads at once.
 - Finished files show their real icon on Windows and macOS. Linux shows the type.
+- Rules for a site: always this folder, these connections or this queue.
 - The command line: `zdm add`, `list`, `pause`, `resume`, with `--wait` and `--json` for scripts.
 - A finished file that was moved or deleted says so.
 - Settings: folder, categories, connections, how many at once and a speed limit; the look; updates.
