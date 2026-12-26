@@ -42,7 +42,7 @@ impl From<SftpError> for Problem {
     }
 }
 
-async fn in_time<T>(work: impl Future<Output = Result<T, Problem>>) -> Result<T, Problem> {
+pub(crate) async fn in_time<T>(work: impl Future<Output = Result<T, Problem>>) -> Result<T, Problem> {
     match tokio::time::timeout(PATIENCE, work).await {
         Ok(answer) => answer,
         Err(_) => Err(Problem::Unreachable("No answer.".into())),
@@ -71,7 +71,7 @@ impl client::Handler for Guard {
 /// An open connection. It ends when this is dropped.
 pub struct Sftp {
     ssh: Handle<Guard>,
-    files: SftpSession,
+    pub(crate) files: SftpSession,
 }
 
 impl std::fmt::Debug for Sftp {

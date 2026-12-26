@@ -44,7 +44,13 @@ itself. After a restart, connect to the server once and what waited for it goes 
 **Your password** goes into the password store of your computer, never into a file. With "Remember it" off, or on a computer without such a
 store, ZDM asks again after each start.
 
-Links inside of a chosen folder are left out, because they can lead in circles. Uploading comes later.
+Links inside of a chosen folder are left out, because they can lead in circles.
+
+**Uploading:** drag files or folders from your file manager onto the list, or press **Upload**. ZDM asks before it replaces anything. A file
+gets its real name on the server only when it has arrived whole, so nobody there sees half of one. On Linux with Wayland dragging doesn't work
+yet; the button does.
+
+**New folder, rename, delete:** the button above the list, and the right mouse button. What is deleted on a server is gone at once.
 
 ## When something needs you
 

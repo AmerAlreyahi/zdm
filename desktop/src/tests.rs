@@ -990,3 +990,73 @@ fn z23_what_waited_for_a_server_goes_on_when_it_opens() {
     assert_ne!(s.get(1).state, State::NeedsYou);
     assert_eq!(s.get(2).state, State::NeedsYou, "on another server");
 }
+
+#[test]
+fn z23_files_dropped_on_a_server_are_sent() {
+    use crate::uploads::Message as Upload;
+    let (mut s, server) = with_a_server();
+    s.click(words::IT_MATCHES);
+    let dir = std::env::temp_dir().join(format!("zdm-drop-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("content")).unwrap();
+    for name in ["new.txt", "index.html", "content/about.md", "content/more.md"] {
+        std::fs::write(dir.join(name), "x").unwrap();
+    }
+    let did = || std::mem::take(&mut *server.did.lock().unwrap());
+    let on = "/var/www/studio-site";
+    // Held over the window it says where they would go.
+    s.event(iced::Event::Window(iced::window::Event::FileHovered(dir.join("new.txt"))));
+    assert!(s.find(words::LET_GO).is_some());
+    s.event(iced::Event::Window(iced::window::Event::FileDropped(dir.join("new.txt"))));
+    assert_eq!(did(), [format!("upload {on}/new.txt")]);
+    assert!(s.find(words::LET_GO).is_none() && s.app.servers.sending.is_empty());
+
+    // What is there already, also deep in a folder, is only replaced after somebody has said so.
+    let both = || vec![dir.join("index.html"), dir.join("content")];
+    s.tell(Message::Uploads(Upload::Picked(1, both())));
+    assert!(s.find("2 files are already there").is_some() && s.find("about.md").is_some());
+    assert!(did().is_empty());
+    s.click(words::LEAVE_THEM);
+    assert_eq!(did(), [format!("make_folder {on}/content"), format!("upload {on}/content/more.md")]);
+    s.tell(Message::Uploads(Upload::Picked(1, both())));
+    s.click(words::REPLACE);
+    let all = did();
+    assert_eq!(all.iter().filter(|d| d.starts_with("replace")).count(), 2, "{all:?}");
+
+    // One that fails is said, and doesn't stop the others. Without a server the rest isn't tried.
+    *server.fails.lock().unwrap() = Some(("more.md".into(), zdm_servers::Problem::NotAllowed));
+    s.tell(Message::Uploads(Upload::Picked(1, vec![dir.join("content/more.md"), dir.join("new.txt")])));
+    assert_eq!(did(), [format!("upload {on}/new.txt")]);
+    assert!(s.app.notice.as_deref().unwrap().starts_with("more.md wasn’t sent"), "{:?}", s.app.notice);
+    *server.fails.lock().unwrap() = Some(("more.md".into(), zdm_servers::Problem::Unreachable("x".into())));
+    s.tell(Message::Uploads(Upload::Picked(1, vec![dir.join("content/more.md"), dir.join("new.txt")])));
+    assert!(did().is_empty() && s.app.notice.as_deref().unwrap().starts_with("2 files weren’t sent"));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn z23_folders_names_and_deleting_on_a_server() {
+    let (mut s, server) = with_a_server();
+    s.click(words::IT_MATCHES);
+    let did = || std::mem::take(&mut *server.did.lock().unwrap());
+    let on = "/var/www/studio-site";
+    s.click(words::NEW_FOLDER);
+    s.write("a/b");
+    s.key(Named::Enter);
+    assert!(s.app.dialog.is_some() && did().is_empty(), "a name with a / in it");
+    s.key(Named::Escape);
+    s.click(words::NEW_FOLDER);
+    s.write("news");
+    s.key(Named::Enter);
+    assert_eq!(did(), [format!("make_new_folder {on}/news")]);
+    s.right_click("index.html");
+    s.click(words::RENAME);
+    let number = s.app.dialog_number;
+    s.tell(Message::Dialog(number, Ask::Name("start.html".into())));
+    s.key(Named::Enter);
+    assert_eq!(did(), [format!("rename {on}/index.html {on}/start.html")]);
+    s.right_click("styles.css");
+    s.click(words::DELETE_THERE);
+    assert!(did().is_empty(), "not without asking");
+    s.click(words::DELETE_THERE);
+    assert_eq!(did(), [format!("delete {on}/styles.css")]);
+}

@@ -2,11 +2,13 @@
 //!
 //! What a server says is untrusted: its key is checked before anything secret is sent, and names of files that could
 //! lead out of a folder are left out.
+mod change;
 mod keys;
 pub mod secret;
 mod sftp;
 pub mod shelf;
 
+pub use change::Way;
 pub use sftp::Sftp;
 pub use shelf::Shelf;
 use zdm_protocol::door::Hidden;
@@ -57,6 +59,12 @@ pub enum Problem {
     Unreachable(String),
     NotFound,
     NotAllowed,
+    /// Something with this name is already there.
+    Exists,
+    /// Something with the file on this computer.
+    Here(String),
+    /// The person didn't want it any more.
+    Stopped,
     Other(String),
 }
 
@@ -84,6 +92,6 @@ pub struct Entry {
 }
 
 /// Whether this can be the name of something inside of a folder on the server.
-fn is_a_name(name: &str) -> bool {
+pub fn is_a_name(name: &str) -> bool {
     !matches!(name, "" | "." | "..") && !name.contains(['/', '\0'])
 }

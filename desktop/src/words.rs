@@ -611,6 +611,69 @@ pub fn trust_sub(host: &str) -> String {
     format!("{host} is new to this computer. Compare its fingerprint before you sign in.")
 }
 
+pub const UPLOAD: &str = "Upload";
+pub const CHOOSE_UPLOAD: &str = "Choose files to upload";
+pub const NEW_FOLDER: &str = "New folder";
+pub const MAKE_FOLDER: &str = "Make the folder";
+pub const RENAME: &str = "Rename";
+pub const NAME_BAD: &str = "A name can’t have a / in it.";
+pub const DELETE_THERE: &str = "Delete";
+pub const DELETE_SUB: &str =
+    "It is deleted on the server at once, folders with everything in them. This can’t be undone.";
+pub const REPLACE: &str = "Replace";
+pub const LEAVE_THEM: &str = "Leave them, send the rest";
+pub const ALREADY_SUB: &str = "Replacing writes over what is on the server. This can’t be undone.";
+pub const STOP: &str = "Stop";
+pub const STOPPING: &str = "Stopping…";
+pub const UPLOAD_STOPPED: &str = "The upload was stopped. Files that had arrived stay on the server.";
+pub const DISCONNECTED: &str = "Disconnected.";
+pub const LET_GO: &str = "Let go to upload";
+
+pub fn they_go_to(folder: &str) -> String {
+    format!("They go to {folder}")
+}
+
+pub fn uploading(at: usize, count: usize) -> String {
+    if count == 1 { "Uploading".into() } else { format!("Uploading {at} of {count}") }
+}
+
+pub fn things(count: usize) -> String {
+    format!("{count} things")
+}
+
+pub fn delete_title(name: &str) -> String {
+    format!("Delete {name}?")
+}
+
+pub fn already_there(count: usize) -> String {
+    if count == 1 { "One file is already there".into() } else { format!("{count} files are already there") }
+}
+
+pub fn and_more(count: usize) -> String {
+    format!("and {count} more")
+}
+
+pub fn not_sent(name: &str, count: usize, why: &str) -> String {
+    match count {
+        1 => format!("{name} wasn’t sent. {why}."),
+        count => format!("{count} files weren’t sent, {name} first. {why}."),
+    }
+}
+
+/// What an upload can't take along.
+pub fn left_out(count: usize, more: bool) -> String {
+    let mut says = match count {
+        0 => String::new(),
+        1 => "One thing is left out: a link, or something that can’t be read.".into(),
+        count => format!("{count} things are left out: links, or what can’t be read."),
+    };
+    if more {
+        says += if says.is_empty() { "" } else { " " };
+        says += "There were more files than ZDM takes at once.";
+    }
+    says
+}
+
 pub fn copy_paths(count: usize) -> String {
     if count == 1 { "Copy the path".into() } else { format!("Copy {count} paths") }
 }
@@ -652,7 +715,10 @@ pub fn server_problem(problem: &ServerProblem) -> String {
         ServerProblem::SecondStep => "The server asks for a second step, which ZDM can’t do yet".into(),
         ServerProblem::Unreachable(why) => format!("The server can’t be reached: {why}"),
         ServerProblem::NotFound => "This folder is not there".into(),
-        ServerProblem::NotAllowed => "You are not allowed to open this".into(),
+        ServerProblem::NotAllowed => "You are not allowed to do this".into(),
+        ServerProblem::Exists => "Something with this name is already there".into(),
+        ServerProblem::Here(why) => format!("The file on this computer: {why}"),
+        ServerProblem::Stopped => "Stopped".into(),
         ServerProblem::Other(why) => format!("The server said: {why}"),
     }
 }

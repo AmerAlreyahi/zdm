@@ -36,6 +36,8 @@ async fn start(name: &str) -> Option<Running> {
     }
     let dir = std::env::temp_dir().join(format!("zdm-sshd-{name}-{}", std::process::id()));
     std::fs::create_dir_all(dir.join("files/inside")).unwrap();
+    // On a Mac the folder for such things is behind a link.
+    let dir = dir.canonicalize().unwrap();
     std::fs::write(dir.join("files/hello.txt"), "hello").unwrap();
     std::os::unix::fs::symlink("inside", dir.join("files/link")).unwrap();
     // Two keys of its own, as servers have.
@@ -200,4 +202,113 @@ async fn z23_a_download_survives_a_server_that_falls_over() {
     shelf.clone().take(on.to.clone()).await;
     assert!(matches!(shelf.look(on.to.clone(), None).await, Err(Problem::Unreachable(_))));
     engine.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn z23_uploads_arrive_whole_or_not_at_all() {
+    use std::os::unix::fs::PermissionsExt as _;
+    use std::sync::Arc;
+    use std::sync::atomic::Ordering;
+    use zdm_servers::Way;
+    let Some(mut on) = start("up").await else { return };
+    let (shelf, key, with) = (Shelf::default(), on.host("host_ed25519"), on.key("mine", None));
+    let open = Sftp::connect(&on.to, Some(&key), &with).await.unwrap();
+    shelf.put(on.to.clone(), key, with, Arc::new(open));
+    let there = on.dir.join("files");
+    let at = |name: &str| there.join(name).display().to_string();
+    let names = || {
+        let mut all: Vec<_> = std::fs::read_dir(&there)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        all.sort();
+        all
+    };
+    let before = names();
+
+    // A large one, with the server falling over in the middle.
+    let big: Vec<u8> = (0u32..40_000_000).flat_map(|i| i.wrapping_mul(2_654_435_761).to_le_bytes()).collect();
+    let file = on.dir.join("big.bin");
+    std::fs::write(&file, &big).unwrap();
+    let way = Arc::new(Way::default());
+    let work = tokio::spawn({
+        let (shelf, to, file, path, way) =
+            (shelf.clone(), on.to.clone(), file.clone(), at("big ü.bin"), way.clone());
+        async move { shelf.upload(to, &file, &path, false, &way).await }
+    });
+    while way.sent.load(Ordering::Relaxed) < 20_000_000 {
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    assert!(!there.join("big ü.bin").exists(), "not under its name before it is whole");
+    on.falls_over().await;
+    work.await.unwrap().unwrap();
+    assert!(std::fs::read(there.join("big ü.bin")).unwrap() == big, "the file differs");
+
+    // Nothing is replaced unasked, and a replaced one keeps who may read it.
+    let small = on.dir.join("small");
+    std::fs::write(&small, "new").unwrap();
+    std::fs::set_permissions(there.join("hello.txt"), std::fs::Permissions::from_mode(0o600)).unwrap();
+    let up = |path: String, replace| {
+        let (shelf, to, small) = (shelf.clone(), on.to.clone(), small.clone());
+        async move { shelf.upload(to, &small, &path, replace, &Way::default()).await }
+    };
+    assert_eq!(up(at("hello.txt"), false).await, Err(Problem::Exists));
+    assert_eq!(std::fs::read(there.join("hello.txt")).unwrap(), b"hello");
+    up(at("hello.txt"), true).await.unwrap();
+    assert_eq!(std::fs::read(there.join("hello.txt")).unwrap(), b"new");
+    assert_eq!(std::fs::metadata(there.join("hello.txt")).unwrap().permissions().mode() & 0o777, 0o600);
+    // A new one is as private as it is here, and never open for others to write.
+    for (here, there_is) in [(0o600, 0o600), (0o777, 0o755), (0o644, 0o644)] {
+        std::fs::set_permissions(&small, std::fs::Permissions::from_mode(here)).unwrap();
+        up(at("fresh"), false).await.unwrap();
+        assert_eq!(std::fs::metadata(there.join("fresh")).unwrap().permissions().mode() & 0o777, there_is);
+        std::fs::remove_file(there.join("fresh")).unwrap();
+    }
+    // A link that was put in the place of a file, or of a folder on the way, is not followed.
+    std::fs::create_dir(on.dir.join("real")).unwrap();
+    std::fs::write(on.dir.join("real/secret"), "secret").unwrap();
+    std::os::unix::fs::symlink("real", on.dir.join("swapped")).unwrap();
+    std::os::unix::fs::symlink("real/secret", on.dir.join("swapped-file")).unwrap();
+    for file in ["swapped/secret", "swapped-file"] {
+        let way = Way::default();
+        let sent = shelf.clone().upload(on.to.clone(), &on.dir.join(file), &at("got"), false, &way).await;
+        assert!(matches!(sent, Err(Problem::Here(_))) && !there.join("got").exists(), "{file} {sent:?}");
+    }
+    // A link stays a link; a folder is never replaced by a file.
+    std::os::unix::fs::symlink("hello.txt", there.join("to-hello")).unwrap();
+    std::fs::write(&small, "newer").unwrap();
+    up(at("to-hello"), true).await.unwrap();
+    assert!(there.join("to-hello").is_symlink());
+    assert_eq!(std::fs::read(there.join("hello.txt")).unwrap(), b"newer");
+    assert_eq!(up(at("inside"), true).await, Err(Problem::Exists));
+
+    // Stopped in the middle: nothing half is left.
+    let way = Arc::new(Way::default());
+    way.stop.store(true, Ordering::Relaxed);
+    let stopped = shelf.clone().upload(on.to.clone(), &file, &at("stopped"), false, &way).await;
+    assert_eq!(stopped, Err(Problem::Stopped));
+    let mut now = before.clone();
+    now.extend(["big ü.bin".to_string(), "to-hello".into()]);
+    now.sort();
+    assert_eq!(names(), now, "and no part file either");
+
+    // Folders, names and deleting. What a link leads to is never deleted with it.
+    let (to, folder) = (on.to.clone(), at("made"));
+    shelf.clone().make_folder(to.clone(), folder.clone()).await.unwrap();
+    shelf.clone().make_folder(to.clone(), folder.clone()).await.unwrap();
+    assert_eq!(shelf.clone().make_folder(to.clone(), at("hello.txt")).await, Err(Problem::Exists));
+    shelf.clone().make_folder(to.clone(), at("made/deep")).await.unwrap();
+    up(at("made/deep/file"), false).await.unwrap();
+    std::fs::write(there.join("inside/keep"), "keep").unwrap();
+    std::os::unix::fs::symlink(there.join("inside"), there.join("made/way-out")).unwrap();
+    assert_eq!(shelf.clone().rename(to.clone(), folder, at("inside")).await, Err(Problem::Exists));
+    shelf.clone().rename(to.clone(), at("made"), at("moved")).await.unwrap();
+    shelf.clone().delete(to.clone(), at("moved")).await.unwrap();
+    assert!(!there.join("moved").exists() && there.join("inside/keep").exists());
+    // Deleted through a link on the way there, which is honest: only the folder itself goes.
+    shelf.clone().make_folder(to.clone(), at("inside/old")).await.unwrap();
+    shelf.clone().delete(to.clone(), at("link/old")).await.unwrap();
+    assert!(!there.join("inside/old").exists() && there.join("inside/keep").exists());
+    shelf.delete(to, at("hello.txt")).await.unwrap();
+    assert!(!there.join("hello.txt").exists());
 }

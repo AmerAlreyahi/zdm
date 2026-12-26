@@ -8,12 +8,13 @@ use iced::{Point, Task};
 use serde::{Deserialize, Serialize};
 use zdm_protocol::door::Hidden;
 use zdm_protocol::{Download, Id, New, Problem as Waiting, Visit};
-use zdm_servers::{Address, Entry, Kind, Problem, Sftp, Shelf, SignIn, secret, shelf};
+use zdm_servers::{Address, Entry, Kind, Problem, Sftp, Shelf, SignIn, Way as Progress, secret, shelf};
 use zdm_ui_kit::Press;
 
 use crate::app::{App, Message as AppMessage, Page};
 use crate::choose::{Chosen, How};
 use crate::dialogs::{Dialog, FIRST};
+use crate::uploads::Sending;
 use crate::{prefs, words};
 
 /// The name of the list of files, to scroll in it.
@@ -139,9 +140,44 @@ impl Reach {
     }
 }
 
+/// What changes something on the server. The sample only writes it down.
+macro_rules! order {
+    ($name:ident($($what:ident),*)) => {
+        pub async fn $name(self, $($what: String),*) -> Result<(), Problem> {
+            match self {
+                Self::Real(shelf, to) => shelf.$name(to, $($what),*).await,
+                #[cfg(test)]
+                Self::Sample(server) => server.does(&[stringify!($name), $(&$what),*]),
+            }
+        }
+    };
+}
+
 impl Link {
+    order!(make_folder(path));
+    order!(make_new_folder(path));
+    order!(rename(from, path));
+    order!(delete(path));
+
+    pub async fn upload(
+        self,
+        file: PathBuf,
+        path: String,
+        replace: bool,
+        way: Arc<Progress>,
+    ) -> Result<(), Problem> {
+        match self {
+            Self::Real(shelf, to) => shelf.upload(to, &file, &path, replace, &way).await,
+            #[cfg(test)]
+            Self::Sample(server) => {
+                let _ = (file, way);
+                server.does(&[if replace { "replace" } else { "upload" }, &path])
+            }
+        }
+    }
+
     /// A folder and what is in it. None is the one a person starts in.
-    async fn look(self, folder: Option<String>) -> Result<(String, Vec<Entry>), Problem> {
+    pub async fn look(self, folder: Option<String>) -> Result<(String, Vec<Entry>), Problem> {
         match self {
             Self::Real(shelf, to) => shelf.look(to, folder).await,
             #[cfg(test)]
@@ -177,6 +213,8 @@ pub struct Live {
 
 pub struct Servers {
     pub all: Vec<Saved>,
+    /// Files on their way to each server.
+    pub sending: HashMap<u32, Sending>,
     pub live: HashMap<u32, Live>,
     pub reach: Reach,
     /// The open connections, shared with the engine.
@@ -316,6 +354,7 @@ impl Servers {
             Self {
                 all,
                 live: HashMap::new(),
+                sending: HashMap::new(),
                 reach: Reach::Real,
                 shelf: Shelf::default(),
                 file,
@@ -344,6 +383,12 @@ impl Servers {
     /// The answer belongs to the last thing that was asked.
     fn now(&mut self, id: u32, turn: u64) -> Option<&mut Live> {
         self.live.get_mut(&id).filter(|live| live.turn == turn)
+    }
+
+    fn end_uploads(&mut self, id: u32) {
+        if let Some(mut sending) = self.sending.remove(&id) {
+            sending.stop();
+        }
     }
 
     /// Ends the connection itself, also for the downloads that go through it.
@@ -438,6 +483,7 @@ impl App {
     pub fn remove_server(&mut self, id: u32) -> Task<AppMessage> {
         let Some(place) = self.servers.all.iter().position(|s| s.id == id) else { return Task::none() };
         let gone = self.servers.all.remove(place);
+        self.servers.end_uploads(id);
         self.servers.live.remove(&id);
         self.keep_servers();
         self.close_dialog();
@@ -653,6 +699,7 @@ impl App {
                 }
             }
             Message::Disconnect(id) => {
+                self.servers.end_uploads(id);
                 self.servers.close(id, Status::Closed);
                 return self.servers.get(id).map_or_else(Task::none, |server| self.servers.hang_up(server));
             }

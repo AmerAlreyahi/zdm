@@ -13,6 +13,7 @@ use crate::kinds::{Category, last_word, link};
 use crate::many::{self, Many};
 use crate::queues::{self, Change, Draft};
 use crate::servers::Saved;
+use crate::uploads::Plan;
 use crate::{format, rules, server_dialogs, words};
 
 /// The field that gets the cursor when a dialog opens.
@@ -33,6 +34,21 @@ pub enum Dialog {
     Rule(rules::Draft),
     Server(Box<server_dialogs::Draft>),
     RemoveServer(u32),
+    /// A name for a new folder on a server, or a new one for what is at `from`.
+    Name {
+        id: u32,
+        from: Option<String>,
+        name: String,
+    },
+    DeleteFiles {
+        id: u32,
+        paths: Vec<String>,
+    },
+    /// Some files of an upload are there already.
+    Replace {
+        id: u32,
+        plan: Plan,
+    },
     /// Is this the right server? With `before` it had another key.
     Trust {
         id: u32,
@@ -100,6 +116,9 @@ pub enum Message {
     Many(many::Change),
     Rule(rules::Change),
     Server(server_dialogs::Change),
+    Name(String),
+    /// Write over what is there, or leave it.
+    Replace(bool),
     Checksum(String),
     Send,
     Added(Result<Id, String>),
@@ -214,7 +233,16 @@ impl Dialog {
 
     /// It is about a server.
     fn of_a_server(&self) -> bool {
-        matches!(self, Self::Server(_) | Self::RemoveServer(_) | Self::Trust { .. } | Self::SignIn { .. })
+        matches!(
+            self,
+            Self::Server(_)
+                | Self::RemoveServer(_)
+                | Self::Trust { .. }
+                | Self::SignIn { .. }
+                | Self::Name { .. }
+                | Self::DeleteFiles { .. }
+                | Self::Replace { .. }
+        )
     }
 
     pub fn new_link(id: Id) -> Self {
@@ -409,6 +437,9 @@ pub fn view<'a>(app: &'a App, dialog: &'a Dialog) -> Element<'a, AppMessage> {
         Dialog::Rule(draft) => rules::view(app, to, draft),
         Dialog::Server(draft) => server_dialogs::edit(app, to, draft),
         Dialog::RemoveServer(id) => server_dialogs::remove(app, to, *id),
+        Dialog::Name { from, name, .. } => server_dialogs::name(app, to, from.as_deref(), name),
+        Dialog::DeleteFiles { paths, .. } => server_dialogs::delete(app, to, paths),
+        Dialog::Replace { plan, .. } => server_dialogs::replace(app, to, plan),
         Dialog::Trust { id, fingerprint, before, .. } => {
             server_dialogs::trust(app, to, *id, fingerprint, before.as_deref())
         }
