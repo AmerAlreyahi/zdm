@@ -21,7 +21,7 @@ fn note(program: &Path, firefox: bool) -> String {
     if firefox {
         note["allowed_extensions"] = json!([FIREFOX]);
     } else {
-        note["allowed_origins"] = json!([format!("chrome-extension://{CHROME}/")]);
+        note["allowed_origins"] = CHROME.iter().map(|id| format!("chrome-extension://{id}/")).collect();
     }
     note.to_string()
 }
@@ -123,10 +123,16 @@ mod tests {
     #[test]
     fn each_browser_gets_its_own_note() {
         let chrome = note(Path::new("/opt/zdm"), false);
-        assert!(chrome.contains("allowed_origins") && chrome.contains(CHROME) && chrome.contains("/opt/zdm"));
+        assert!(
+            chrome.contains("allowed_origins")
+                && CHROME.iter().all(|id| chrome.contains(id))
+                && chrome.contains("/opt/zdm")
+        );
         let firefox = note(Path::new("/opt/zdm"), true);
         assert!(
-            firefox.contains("allowed_extensions") && firefox.contains(FIREFOX) && !firefox.contains(CHROME)
+            firefox.contains("allowed_extensions")
+                && firefox.contains(FIREFOX)
+                && !firefox.contains(CHROME[0])
         );
     }
 }

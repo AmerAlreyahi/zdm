@@ -10,7 +10,8 @@ use zdm_protocol::door::{Answer, Ask};
 use crate::{door, words};
 
 /// The extension in Chrome and Edge, and in Firefox. Only these may ask.
-pub const CHROME: &str = "linolggjchnegjdfjekapfifhnappnin";
+/// The extension as Chrome and Edge know it. Each store gives it an ID of its own: they come here before it is published there.
+pub const CHROME: &[&str] = &["linolggjchnegjdfjekapfifhnappnin"];
 pub const FIREFOX: &str = "zdm@ameralreyahi.github.io";
 
 const LONGEST: u32 = 4 << 20;
@@ -27,9 +28,9 @@ struct Request {
 
 /// Whether a browser started this program for our extension.
 pub fn called(args: &[String]) -> bool {
-    let chrome = format!("chrome-extension://{CHROME}/");
+    let chrome = |a: &String| CHROME.iter().any(|id| *a == format!("chrome-extension://{id}/"));
     // Chrome gives the address of the extension first, Firefox a file and then the name of the extension.
-    args.first().is_some_and(|a| *a == chrome) || args.get(1).is_some_and(|a| a == FIREFOX)
+    args.first().is_some_and(chrome) || args.get(1).is_some_and(|a| a == FIREFOX)
 }
 
 /// Whether some browser started it, ours or not.
@@ -193,7 +194,7 @@ mod tests {
     #[test]
     fn only_our_extension_is_served() {
         let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        assert!(called(&args(&[&format!("chrome-extension://{CHROME}/"), "--parent-window=0"])));
+        assert!(called(&args(&[&format!("chrome-extension://{}/", CHROME[0]), "--parent-window=0"])));
         assert!(called(&args(&["/home/me/zdm.json", FIREFOX])));
         let other = args(&["chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/"]);
         assert!(!called(&other) && from_a_browser(&other));

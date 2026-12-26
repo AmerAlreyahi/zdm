@@ -42,6 +42,11 @@ for (const target of ['chrome', 'firefox']) {
   await esbuild.build({
     entryPoints: ['background', 'popup', 'options', 'welcome', 'caught'].map((n) => `src/${n}.ts`),
     outdir: out, bundle: true, format: 'iife', charset: 'utf8',
-    target: target === 'chrome' ? 'chrome116' : 'firefox128',
+    target: target === 'chrome' ? 'chrome116' : 'firefox140',
   });
 }
+
+// For the store: it gives its own key, and takes none.
+cpSync('dist/chrome', 'dist/chrome-store', { recursive: true });
+const { key, ...manifest } = JSON.parse(readFileSync('manifest.chrome.json', 'utf8'));
+writeFileSync('dist/chrome-store/manifest.json', JSON.stringify(manifest, null, 2));

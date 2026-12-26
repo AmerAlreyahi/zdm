@@ -1,4 +1,4 @@
-import { api, hasAccess, hello, loadSettings, saveSettings, t } from './api.ts';
+import { api, hasAccess, hello, loadSettings, saveSettings, SIGN_IN, t } from './api.ts';
 import { status } from './protocol.ts';
 import { normalizeSite } from './rules.ts';
 import { $, allowButton, el, translate } from './ui.ts';
@@ -44,14 +44,14 @@ async function main(): Promise<void> {
 
   const access = async () => {
     $('access').hidden = await hasAccess();
-    box('cookies').checked = (await loadSettings()).cookies && (await api.permissions.contains({ permissions: ['cookies'] }));
+    box('cookies').checked = (await loadSettings()).cookies && (await api.permissions.contains(SIGN_IN));
   };
   await access();
   allowButton('allow', () => void access());
   box('cookies').addEventListener('change', () => {
     const on = box('cookies').checked;
     // The request must come straight from the click.
-    void (on ? api.permissions.request({ permissions: ['cookies'] }) : Promise.resolve(false))
+    void (on ? api.permissions.request(SIGN_IN) : Promise.resolve(false))
       .then((ok) => saveSettings({ cookies: on && ok })).then(access);
   });
 
