@@ -2,4 +2,5 @@
 #![cfg(target_os = "linux")]
 pub mod house;
 pub mod people;
+pub mod sftp;
 pub mod share;

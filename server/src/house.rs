@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
 use serde::Serialize;
 
 use crate::people::{Book, Person, Right, Wrong, fits, now};
-use crate::share::{Entry, Incoming, No, Share};
+use crate::share::{Entry, Incoming, No, Share, is_on_its_way};
 
 /// Wrong words from one address, before it has to wait.
 const TRIES: u32 = 5;
@@ -225,9 +225,10 @@ impl House {
     }
 
     /// The connection has proven that it has this key.
-    pub fn sign_in_with_key(self: &Arc<Self>, key: &str, from: IpAddr) -> Option<Guest> {
+    pub fn sign_in_with_key(self: &Arc<Self>, login: &str, key: &str, from: IpAddr) -> Option<Guest> {
         let book = self.book();
-        let has = |p: &&Person| !p.is_over(now()) && p.devices.iter().any(|d| d.key == key);
+        let has =
+            |p: &&Person| p.login == login && !p.is_over(now()) && p.devices.iter().any(|d| d.key == key);
         Some(self.enter(book.people.iter().find(has)?, By::Key(key.into()), from))
     }
 
@@ -239,8 +240,10 @@ impl House {
         key: &str,
         from: IpAddr,
     ) -> Result<Guest, Closed> {
-        self.try_once(from, "invitation", || self.change(|book| book.accept(code, device, key)).ok())?;
-        self.sign_in_with_key(key, from).ok_or(Closed::Wrong)
+        let id =
+            self.try_once(from, "invitation", || self.change(|book| book.accept(code, device, key)).ok())?;
+        let login = self.book().person(id).map(|p| p.login.clone()).ok_or(Closed::Wrong)?;
+        self.sign_in_with_key(&login, key, from).ok_or(Closed::Wrong)
     }
 }
 
@@ -343,11 +346,33 @@ impl Guest {
         Ok((Reading { file, guest: self.clone(), path: path.into() }, about))
     }
 
+    pub fn about(&self, path: &str) -> Result<Entry, No> {
+        if path.trim_matches('/').is_empty() {
+            self.me().ok_or(No::NotAllowed)?;
+            return Ok(Entry { name: String::new(), is_folder: true, size: 0, changed: 0 });
+        }
+        let (share, inside) = self.may(path, Need::Read)?;
+        share.about(inside)
+    }
+
+    /// The file ZDM is sending, new or from before a break. It gives it its name afterwards.
+    pub fn part(&self, path: &str, new: bool) -> Result<Writing, No> {
+        let (share, inside) = self.may(path, Need::Add)?;
+        let file = On::Part(share.part(inside, new)?);
+        Ok(Writing { file, guest: self.clone(), path: path.into(), need: Need::Add })
+    }
+
+    pub fn set_changed(&self, path: &str, at: std::time::SystemTime) -> Result<(), No> {
+        let (share, inside) = self.may(path, Need::Add)?;
+        share.set_changed(inside, at)
+    }
+
     /// Begins a file. With `replace` one that is there goes to the bin once the new one is whole.
     pub fn write(&self, path: &str, replace: bool) -> Result<Writing, No> {
         let need = if replace { Need::Change } else { Need::Add };
         let (share, inside) = self.may(path, need)?;
-        Ok(Writing { file: share.write(inside)?, guest: self.clone(), path: path.into(), need })
+        let file = On::Whole(share.write(inside)?);
+        Ok(Writing { file, guest: self.clone(), path: path.into(), need })
     }
 
     pub fn make_folder(&self, path: &str) -> Result<(), No> {
@@ -357,18 +382,31 @@ impl Guest {
         Ok(())
     }
 
-    pub fn rename(&self, from: &str, to: &str) -> Result<(), No> {
-        let (share, old) = self.may(from, Need::Change)?;
-        let (other, new) = self.may(to, Need::Change)?;
+    /// With `replace` it takes the place of a file, which goes to the bin.
+    pub fn rename(&self, from: &str, to: &str, replace: bool) -> Result<(), No> {
+        // What was just sent gets its name: that adds something, and takes nothing away.
+        let need = if is_on_its_way(from) { Need::Add } else { Need::Change };
+        let (share, old) = self.may(from, need)?;
+        let (other, new) = self.may(to, need)?;
         if !Arc::ptr_eq(&share, &other) {
             return Err(No::OtherDisk);
         }
-        share.rename(old, new)?;
+        let there = replace && share.about(new).is_ok();
+        if there {
+            self.may(to, Need::Change)?;
+            share.replace(old, new)?;
+        } else {
+            share.rename(old, new)?;
+        }
         self.note(&format!("moved to {to}"), from);
         Ok(())
     }
 
     pub fn delete(&self, path: &str) -> Result<(), No> {
+        if is_on_its_way(path) {
+            let (share, inside) = self.may(path, Need::Add)?;
+            return share.discard(inside);
+        }
         let (share, inside) = self.may(path, Need::Change)?;
         share.delete(inside)?;
         self.note("deleted", path);
@@ -394,15 +432,38 @@ impl Read for Reading {
     }
 }
 
+impl Reading {
+    /// Less than asked for only at the end.
+    pub fn read_at(&self, most: usize, at: u64) -> Result<Vec<u8>, No> {
+        self.guest.may(&self.path, Need::Read)?;
+        let (mut all, mut got) = (vec![0; most], 0);
+        while got < most {
+            match std::os::unix::fs::FileExt::read_at(&self.file, &mut all[got..], at + got as u64)? {
+                0 => break,
+                n => got += n,
+            }
+        }
+        all.truncate(got);
+        Ok(all)
+    }
+}
+
 impl std::io::Seek for Reading {
     fn seek(&mut self, to: std::io::SeekFrom) -> std::io::Result<u64> {
         self.file.seek(to)
     }
 }
 
-/// A file on its way from somebody. Without `finish` nothing of it stays.
+enum On {
+    /// Nobody sees it before it is whole.
+    Whole(Incoming),
+    /// ZDM gives it its name by itself.
+    Part(File),
+}
+
+/// A file on its way from somebody. Without `finish` nothing of it stays, except what ZDM can go on with.
 pub struct Writing {
-    file: Incoming,
+    file: On,
     guest: Guest,
     path: String,
     need: Need,
@@ -411,18 +472,41 @@ pub struct Writing {
 impl Write for Writing {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
         self.guest.may(&self.path, self.need).map_err(|_| out())?;
-        self.file.file.write(bytes)
+        self.file().write(bytes)
     }
 
     fn flush(&mut self) -> std::io::Result<()> {
-        self.file.file.flush()
+        self.file().flush()
     }
 }
 
 impl Writing {
+    fn file(&self) -> &File {
+        match &self.file {
+            On::Whole(file) => &file.file,
+            On::Part(file) => file,
+        }
+    }
+
+    pub fn write_at(&self, bytes: &[u8], at: u64) -> Result<(), No> {
+        self.guest.may(&self.path, self.need)?;
+        Ok(std::os::unix::fs::FileExt::write_all_at(self.file(), bytes, at)?)
+    }
+
+    pub fn set_changed(&self, at: std::time::SystemTime) -> Result<(), No> {
+        Ok(self.file().set_modified(at)?)
+    }
+
+    pub fn size(&self) -> Result<u64, No> {
+        Ok(self.file().metadata()?.len())
+    }
+
     pub fn finish(self) -> Result<(), No> {
         self.guest.may(&self.path, self.need)?;
-        self.file.finish(self.need == Need::Change)?;
+        match self.file {
+            On::Whole(file) => file.finish(self.need == Need::Change)?,
+            On::Part(file) => return Ok(file.sync_all()?),
+        }
         self.guest.note("wrote", &self.path);
         Ok(())
     }
@@ -496,16 +580,16 @@ mod tests {
             put(&sara, "Media/films/one", true),
             sara.make_folder("Media/x"),
             sara.delete("Media/films/one"),
-            sara.rename("Media/films/one", "Media/films/two"),
-            sara.rename("Media/films/one", "Photos/one"),
-            sara.rename("Photos/none", "Media/none"),
+            sara.rename("Media/films/one", "Media/films/two", false),
+            sara.rename("Media/films/one", "Photos/one", false),
+            sara.rename("Photos/none", "Media/none", false),
         ] {
             assert_eq!(wrong, Err(No::NotAllowed), "only to read");
         }
         put(&sara, "Photos/new", false).unwrap();
         sara.make_folder("Photos/2026").unwrap();
-        sara.rename("Photos/new", "Photos/2026/new").unwrap();
-        assert_eq!(amer.rename("Photos/2026/new", "Media/new"), Err(No::OtherDisk));
+        sara.rename("Photos/new", "Photos/2026/new", false).unwrap();
+        assert_eq!(amer.rename("Photos/2026/new", "Media/new", false), Err(No::OtherDisk));
         for bad in ["Photos/../Media/films/one", "Photos/..", "../own/people.json"] {
             assert!(amer.read(bad).is_err(), "{bad}");
         }
@@ -536,7 +620,7 @@ mod tests {
         assert_eq!(put(&sara, "Photos/a", false), Err(No::Exists));
         assert_eq!(put(&sara, "Photos/a", true), Err(No::NotAllowed));
         assert_eq!(sara.delete("Photos/a"), Err(No::NotAllowed));
-        assert_eq!(sara.rename("Photos/a", "Photos/b"), Err(No::NotAllowed));
+        assert_eq!(sara.rename("Photos/a", "Photos/b", false), Err(No::NotAllowed));
         // Another password ends what came in with the old one, and so does the end of their time.
         house.change(|b| b.set_password(sara_id, Some("another horse"))).unwrap();
         assert!(!sara.is_here() && sara.list("").is_err());
@@ -592,11 +676,12 @@ mod tests {
         let guest = house.accept(&code, "Sara-PC", "key", there).unwrap();
         assert_eq!(guest.login(), "sara");
         assert!(
-            house.sign_in_with_key("key", there).is_some()
-                && house.sign_in_with_key("other", there).is_none()
+            house.sign_in_with_key("sara", "key", there).is_some()
+                && house.sign_in_with_key("sara", "other", there).is_none()
         );
+        assert!(house.sign_in_with_key("amer", "key", there).is_none(), "not as somebody else");
         house.change(|b| b.remove_device(sara, "key")).unwrap();
-        assert!(!guest.is_here() && house.sign_in_with_key("key", there).is_none());
+        assert!(!guest.is_here() && house.sign_in_with_key("sara", "key", there).is_none());
     }
 
     #[test]

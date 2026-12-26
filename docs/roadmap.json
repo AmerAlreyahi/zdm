@@ -422,7 +422,7 @@
     {
      "id": "Z-37",
      "title": "SFTP for FileZilla",
-     "status": "todo",
+     "status": "in-progress",
      "depends": [
       "Z-32"
      ]
@@ -641,6 +641,10 @@
  ],
  "archive": [],
  "changelog": [
+  {
+   "date": "2026-12-26",
+   "change": "ZDM Server begins: shared folders with no way out, people and rights, and SFTP for ZDM and FileZilla. Without its page and packages nobody can use it yet."
+  },
   {
    "date": "2026-12-26",
    "change": "The import from FileZilla. All parts of 0.3.0 work; what the designs of its pages still have, such as several terminals and a schedule for a sync, comes later."

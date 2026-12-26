@@ -15,6 +15,7 @@ These are conditions for release, not wishes. Reporting a problem: [SECURITY.md]
 7. Without ZerOS, the server's page asks for a second step at sign-in, and slows down wrong passwords.
 8. Passwords are kept only as Argon2id, invitations only as their trace, and one works once and for a week. After five wrong tries an address
    waits for an hour. Nobody is told whether a name exists.
+9. The server answers only SFTP: no shell, no commands, no ways to other computers. Whoever doesn't say who they are is out after 30 seconds.
 
 ## Everywhere
 

@@ -21,8 +21,9 @@ use rustix::io::Errno;
 
 /// What was deleted lies here, in the shared folder itself: moving it there takes no time and no space.
 const BIN: &str = ".zdm-bin";
-/// A file on its way.
-const PART: &str = ".zdmpart";
+/// A file on its way. All names that begin like these two are ours.
+const PART: &str = ".zdm-part-";
+const OURS: &str = ".zdm-";
 const KEPT: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
 /// Places of the system. A file put there could run by itself, or tell the passwords of others.
@@ -111,12 +112,16 @@ fn number() -> String {
 
 /// A name that can be told to people, and isn't one of ours. Some disks don't tell `.ZDM-BIN` from `.zdm-bin`.
 pub(crate) fn is_a_name(name: &str) -> bool {
-    let small = name.to_ascii_lowercase();
     !matches!(name, "" | "." | "..")
         && name.len() <= 255
         && !name.contains(|c: char| c == '/' || c.is_control())
-        && small != BIN
-        && !(small.starts_with('.') && small.ends_with(PART))
+        && !name.get(..OURS.len()).is_some_and(|n| n.eq_ignore_ascii_case(OURS))
+}
+
+/// What ZDM calls a file until it has sent all of it. It gives the file its name by itself.
+pub(crate) fn is_on_its_way(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or_default();
+    name.starts_with('.') && name.ends_with(".zdmpart")
 }
 
 /// `a/b/c`, from the shared folder on. The folder itself is empty.
@@ -278,6 +283,45 @@ impl Share {
         Ok((File::from(file), entry(name.into(), &about)))
     }
 
+    /// What something is, without opening it.
+    pub fn about(&self, path: &str) -> Result<Entry, No> {
+        let path = self.way(path)?;
+        let about = fstat(open_in(&self.root, path, OFlags::PATH)?)?;
+        if !is_file(&about) && !is_folder(&about) {
+            return Err(No::Kind);
+        }
+        Ok(entry(path.rsplit('/').next().unwrap_or_default().into(), &about))
+    }
+
+    /// The file ZDM is sending: a new one, or the one from before the connection broke. It is there under its own name.
+    pub fn part(&self, path: &str, new: bool) -> Result<File, No> {
+        let (folder, name) = self.parts(path)?;
+        if !is_on_its_way(name) {
+            return Err(No::Name);
+        }
+        let folder = self.folder(folder)?;
+        if new {
+            let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+            return Ok(File::from(openat(&folder, name, flags, Mode::from_raw_mode(0o644))?));
+        }
+        let file = open_in(&folder, name, OFlags::WRONLY | OFlags::NONBLOCK)?;
+        if is_file(&fstat(&file)?) { Ok(File::from(file)) } else { Err(No::Kind) }
+    }
+
+    /// Throws away what ZDM has begun to send. Half a file isn't worth a place in the bin.
+    pub fn discard(&self, path: &str) -> Result<(), No> {
+        let (folder, name) = self.parts(path)?;
+        if !is_on_its_way(name) {
+            return Err(No::Name);
+        }
+        Ok(unlinkat(self.folder(folder)?, name, AtFlags::empty())?)
+    }
+
+    /// Programs that sync keep the time a file was changed.
+    pub fn set_changed(&self, path: &str, at: SystemTime) -> Result<(), No> {
+        Ok(self.read(path)?.0.set_modified(at)?)
+    }
+
     pub fn make_folder(&self, path: &str) -> Result<(), No> {
         let (folder, name) = self.parts(path)?;
         Ok(mkdirat(self.folder(folder)?, name, Mode::from_raw_mode(0o755))?)
@@ -287,7 +331,7 @@ impl Share {
     pub fn write(self: &Arc<Self>, path: &str) -> Result<Incoming, No> {
         let (folder, name) = self.parts(path)?;
         let folder = self.folder(folder)?;
-        let part = format!(".{}{PART}", number());
+        let part = format!("{PART}{}", number());
         let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC;
         let file = openat(&folder, &part, flags, Mode::from_raw_mode(0o600))?;
         Ok(Incoming {
@@ -311,6 +355,49 @@ impl Share {
             return Err(No::Kind);
         }
         Ok(renameat_with(&from, old, &to, new, RenameFlags::NOREPLACE)?)
+    }
+
+    /// Puts one file in the place of another, which goes to the bin.
+    pub fn replace(&self, from: &str, to: &str) -> Result<(), No> {
+        let ((from, old), (folder, name)) = (self.parts(from)?, self.parts(to)?);
+        let (from, folder) = (self.folder(from)?, self.folder(folder)?);
+        if !is_file(&statat(&from, old, AtFlags::SYMLINK_NOFOLLOW)?) {
+            return Err(No::Kind);
+        }
+        self.take_place(&from, old, &folder, name, to).map_err(|(why, _)| why)
+    }
+
+    /// `part` gets the name `name`, and what was there goes to the bin. They change places in one step, so that there is
+    /// always a whole file. The answer to a failure also says whether `part` is now the name of the file from before.
+    fn take_place(
+        &self,
+        from: &OwnedFd,
+        part: &str,
+        folder: &OwnedFd,
+        name: &str,
+        path: &str,
+    ) -> Result<(), (No, bool)> {
+        let settle = |how| renameat_with(from, part, folder, name, how);
+        let no = |e: Errno| (No::from(e), false);
+        match settle(RenameFlags::NOREPLACE) {
+            Err(Errno::EXIST) => {}
+            done => return done.map_err(no),
+        }
+        if !is_file(&statat(folder, name, AtFlags::SYMLINK_NOFOLLOW).map_err(no)?) {
+            return Err((No::Kind, false));
+        }
+        match settle(RenameFlags::EXCHANGE) {
+            // Everything as before if the bin can't take it. If not even that works, the old one stays under the other name.
+            Ok(()) => {
+                self.put_away(from, part, path).map_err(|why| (why, settle(RenameFlags::EXCHANGE).is_err()))
+            }
+            // Not every disk can do that.
+            Err(Errno::INVAL | Errno::NOSYS | Errno::OPNOTSUPP) => {
+                self.put_away(folder, name, path).map_err(|why| (why, false))?;
+                settle(RenameFlags::NOREPLACE).map_err(no)
+            }
+            Err(e) => Err(no(e)),
+        }
     }
 
     fn bin(&self) -> Result<OwnedFd, No> {
@@ -423,31 +510,15 @@ impl Incoming {
     pub fn finish(mut self, replace: bool) -> Result<(), No> {
         fchmod(&self.file, Mode::from_raw_mode(0o644))?;
         self.file.sync_all()?;
-        let settle = |how| renameat_with(&self.folder, &self.part, &self.folder, self.name.as_str(), how);
-        match settle(RenameFlags::NOREPLACE) {
-            Err(Errno::EXIST) if replace => {}
-            done => return Ok(done?),
+        if !replace {
+            let how = RenameFlags::NOREPLACE;
+            return Ok(renameat_with(&self.folder, &self.part, &self.folder, self.name.as_str(), how)?);
         }
-        if !is_file(&statat(&self.folder, self.name.as_str(), AtFlags::SYMLINK_NOFOLLOW)?) {
-            return Err(No::Kind);
-        }
-        // They change places in one step, so that there is always a whole file. Then the old one has the name of the part.
-        match settle(RenameFlags::EXCHANGE) {
-            Ok(()) => {
-                let away = self.share.put_away(&self.folder, &self.part, &self.path);
-                if away.is_err() {
-                    // Everything as before. If not even that works, the old one stays under the other name.
-                    self.holds_old = settle(RenameFlags::EXCHANGE).is_err();
-                }
-                away
-            }
-            // Not every disk can do that.
-            Err(Errno::INVAL | Errno::NOSYS | Errno::OPNOTSUPP) => {
-                self.share.put_away(&self.folder, &self.name, &self.path)?;
-                Ok(settle(RenameFlags::NOREPLACE)?)
-            }
-            Err(e) => Err(e.into()),
-        }
+        let done = self.share.take_place(&self.folder, &self.part, &self.folder, &self.name, &self.path);
+        done.map_err(|(why, holds_old)| {
+            self.holds_old = holds_old;
+            why
+        })
     }
 }
 
@@ -521,7 +592,7 @@ mod tests {
             "a//file",
             ".zdm-bin",
             ".ZDM-Bin/x",
-            ".1.zdmpart",
+            ".zdm-part-1",
             "a\nb",
         ] {
             assert_eq!(share.read(bad).err(), Some(No::Name), "{bad}");
