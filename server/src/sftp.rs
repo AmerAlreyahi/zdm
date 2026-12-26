@@ -312,7 +312,7 @@ impl From<No> for StatusReply {
             No::Name => (StatusCode::Failure, "This name can't be used."),
             No::Full => (StatusCode::Failure, "The disk is full."),
             No::OtherDisk => (StatusCode::Failure, "It can't be moved there."),
-            No::Forbidden | No::Other(_) => (StatusCode::Failure, "The server couldn't do it."),
+            No::Forbidden | No::Unsafe | No::Other(_) => (StatusCode::Failure, "The server couldn't do it."),
         };
         code.with_message(words)
     }

@@ -406,7 +406,7 @@
     {
      "id": "Z-35",
      "title": "Linux package for a VM, with its own sign-in",
-     "status": "todo",
+     "status": "in-progress",
      "depends": [
       "Z-33"
      ]
@@ -641,6 +641,10 @@
  ],
  "archive": [],
  "changelog": [
+  {
+   "date": "2026-12-26",
+   "change": "A package of ZDM Server for Debian and Ubuntu. Its page stays on the server itself, reached through SSH; a sign-in of its own with a second step can still come."
+  },
   {
    "date": "2026-12-26",
    "change": "ZDM sends links to a ZDM Server. The browser's way there comes later, through ZDM."

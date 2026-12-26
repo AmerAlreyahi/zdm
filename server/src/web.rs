@@ -34,30 +34,34 @@ pub struct Page {
     pub fingerprint: String,
 }
 
-/// The key of the page, made the first time. Only who may read this file on the server, or its log, can open the page.
-pub fn page_key(own: &Path) -> std::io::Result<String> {
-    let file = own.join("page_key");
-    match std::fs::read_to_string(&file) {
-        Ok(key) if key.trim().len() >= 32 => return Ok(key.trim().into()),
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
-        _ => {}
+/// The key of the page. Only who may read this file on the server can open the page. None before the first start.
+pub fn read_page_key(own: &Path) -> std::io::Result<Option<String>> {
+    match std::fs::read_to_string(own.join("page_key")) {
+        Ok(key) => Ok(Some(key.trim().to_string()).filter(|k| k.len() >= 32)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
     }
-    new_page_key(own)
+}
+
+/// The same, made the first time.
+pub fn page_key(own: &Path) -> std::io::Result<String> {
+    read_page_key(own)?.map_or_else(|| new_page_key(own), Ok)
 }
 
 /// The one from before opens nothing any more, once the server was started again.
 pub fn new_page_key(own: &Path) -> std::io::Result<String> {
     use std::io::Write as _;
-    use std::os::unix::fs::OpenOptionsExt as _;
+    use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _, fchown};
     let (file, new) = (own.join("page_key"), own.join("page_key.new"));
     let key = hex(&random::<24>());
     let _ = std::fs::remove_file(&new);
-    std::fs::File::options()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&new)?
-        .write_all(key.as_bytes())?;
+    let mut open = std::fs::File::options().write(true).create_new(true).mode(0o600).open(&new)?;
+    // It may be root who asks for it, and then the server couldn't read it.
+    let folder = std::fs::metadata(own)?;
+    if open.metadata()?.uid() != folder.uid() {
+        fchown(&open, Some(folder.uid()), Some(folder.gid()))?;
+    }
+    open.write_all(key.as_bytes())?;
     std::fs::rename(new, file)?;
     Ok(key)
 }
@@ -265,6 +269,9 @@ fn words(why: Refused) -> &'static str {
         }
         Refused::Folder(No::NotFound | No::Kind) => "There is no such folder.",
         Refused::Folder(No::NotAllowed) => "ZDM Server may not open this folder.",
+        Refused::Folder(No::Unsafe) => {
+            "This Linux can’t keep a shared folder closed. It has to be 5.6 or newer, and nothing may switch off openat2."
+        }
         Refused::Folder(_) => "This folder can’t be opened.",
     }
 }

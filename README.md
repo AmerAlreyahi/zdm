@@ -57,7 +57,7 @@ A free, open source download manager for Windows, macOS and Linux, written in Ru
 | ✅ | Sync of a folder with one on a server. You see what would change first | 0.1.0 |
 | ✅ | Brings in the sites you have in FileZilla | 0.1.0 |
 | ✅ | WebDAV, for Nextcloud and storage boxes, S3, and FTP with encryption | 0.1.0 |
-| 🔜 | ZDM Server: one home for files, for ZerOS and Linux | 0.4.0 |
+| 🔨 | [ZDM Server](docs/SERVER.md): folders for several people, and downloads while your computer is off. For Linux; ZerOS follows | 0.4.0 |
 | 🔜 | Arabic, signed installers, an outside security test | 1.0 |
 
 The whole plan: [docs/roadmap.json](docs/roadmap.json). What changed: [CHANGELOG.md](CHANGELOG.md).

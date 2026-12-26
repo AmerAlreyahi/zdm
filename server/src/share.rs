@@ -52,6 +52,8 @@ pub enum No {
     OtherDisk,
     /// This folder can't be shared.
     Forbidden,
+    /// This Linux can't keep a folder closed, or something forbids it to.
+    Unsafe,
     Other(Errno),
 }
 
@@ -223,7 +225,10 @@ impl Share {
         let resolve = ResolveFlags::NO_SYMLINKS | ResolveFlags::NO_MAGICLINKS;
         let root = openat2(rustix::fs::CWD, real, flags, Mode::empty(), resolve)?;
         // Before Linux 5.6 there is no such promise, and then nothing is shared.
-        open_in(&root, "", OFlags::RDONLY | OFlags::DIRECTORY)?;
+        match open_in(&root, "", OFlags::RDONLY | OFlags::DIRECTORY) {
+            Err(No::Other(Errno::NOSYS)) => return Err(No::Unsafe),
+            opened => drop(opened?),
+        }
         Ok(Self { root })
     }
 

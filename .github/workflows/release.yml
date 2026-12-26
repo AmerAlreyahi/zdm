@@ -40,8 +40,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libxkbcommon-dev libxkbcommon-x11-0 libxcb-xkb1 libwayland-dev \
             libx11-dev libxcursor-dev libxi-dev libxrandr-dev libfontconfig1-dev desktop-file-utils
-          cargo build --release --locked -p zdm-desktop -p zdm-cli
+          cargo build --release --locked -p zdm-desktop -p zdm-cli -p zdm-server
           packaging/linux/build.sh "$VERSION"
+          packaging/server/build.sh "$VERSION"
+      - name: Install ZDM Server and use it
+        if: runner.os == 'Linux'
+        run: sudo --preserve-env=CI packaging/server/try.sh "dist/zdm-server_${VERSION}_amd64.deb"
       - name: Windows
         if: runner.os == 'Windows'
         shell: pwsh

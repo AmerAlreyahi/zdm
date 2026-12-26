@@ -49,6 +49,11 @@ ZDM Server: folders for several people, on a server of one's own.
         words.parse().map_err(|_| io::Error::other(format!("{name} is no address with a port: {words}")))
     }
 
+    fn only_root(why: io::Error) -> io::Error {
+        let denied = why.kind() == io::ErrorKind::PermissionDenied;
+        if denied { io::Error::other("only root or its own user may do this. Try it with sudo") } else { why }
+    }
+
     pub fn main() -> io::Result<()> {
         let own = PathBuf::from(std::env::var("ZDM_HOME").unwrap_or_else(|_| "/var/lib/zdm-server".into()));
         let page = at("ZDM_PAGE", "127.0.0.1:7420")?;
@@ -60,12 +65,14 @@ ZDM Server: folders for several people, on a server of one's own.
                 return Ok(());
             }
             Some("new-key") => {
-                web::new_page_key(&own)?;
+                web::new_page_key(&own).map_err(only_root)?;
                 println!("Done. Start ZDM Server again: the old key opens the page until then.");
                 return Ok(());
             }
             Some("page") => {
-                let key = web::page_key(&own)?;
+                let Some(key) = web::read_page_key(&own).map_err(only_root)? else {
+                    return Err(io::Error::other("start it once before"));
+                };
                 println!(
                     "{}",
                     if behind {

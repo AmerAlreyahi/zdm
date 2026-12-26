@@ -1,0 +1,41 @@
+[Unit]
+Description=ZDM Server: folders for several people
+Documentation=https://github.com/AmerAlreyahi/zdm/blob/main/docs/SERVER.md
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=zdm-server
+Group=zdm-server
+EnvironmentFile=-/etc/default/zdm-server
+ExecStart=/usr/bin/zdm-server
+Restart=on-failure
+RestartSec=5
+StateDirectory=zdm-server
+StateDirectoryMode=0700
+UMask=0022
+# It needs files and the network, and nothing else of the system.
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=full
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+# Not RestrictSUIDSGID: it switches off openat2, which keeps shared folders closed. ZDM Server sets ordinary rights only.
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target
