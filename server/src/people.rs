@@ -73,6 +73,10 @@ pub struct Person {
 }
 
 impl Person {
+    pub fn is_invited(&self) -> bool {
+        self.invitation.as_ref().is_some_and(|i| i.until > now())
+    }
+
     pub fn has_password(&self) -> bool {
         self.password.is_some()
     }
@@ -113,6 +117,14 @@ pub struct Book {
     /// still connected, would belong to something new.
     #[serde(default)]
     last: u32,
+    /// Whether people may come with a password, for programs like FileZilla.
+    #[serde(default)]
+    pub passwords: bool,
+    /// What the server is called, and how people reach it from where they are.
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub address: String,
 }
 
 fn is_a_login(login: &str) -> bool {
@@ -128,14 +140,14 @@ fn is_shown(name: &str) -> bool {
     !name.trim().is_empty() && name.trim() == name && name.len() <= 100 && !name.contains(char::is_control)
 }
 
-fn random<const N: usize>() -> [u8; N] {
+pub(crate) fn random<const N: usize>() -> [u8; N] {
     let mut bytes = [0; N];
     // Without it no secret is one.
     getrandom::fill(&mut bytes).expect("this computer gives no random numbers");
     bytes
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
@@ -288,6 +300,30 @@ impl Book {
             return Err(Wrong::LastOwner);
         }
         (person.keeps_all, person.until) = (keeps_all, until);
+        Ok(())
+    }
+
+    /// A password somebody can read out on the phone. Only this once: afterwards not even the server knows it.
+    pub fn make_password(&mut self, person: u32) -> Result<String, Wrong> {
+        /// Without those that look alike.
+        const LETTERS: &[u8; 32] = b"abcdefghijkmnpqrstuvwxyz23456789";
+        let words: Vec<char> = random::<16>().iter().map(|b| LETTERS[usize::from(b % 32)] as char).collect();
+        let password = words.chunks(4).map(|c| c.iter().collect::<String>()).collect::<Vec<_>>().join("-");
+        self.set_password(person, Some(&password))?;
+        Ok(password)
+    }
+
+    pub fn let_passwords(&mut self, on: bool) -> Result<(), Wrong> {
+        self.passwords = on;
+        Ok(())
+    }
+
+    pub fn set_server(&mut self, name: &str, address: &str) -> Result<(), Wrong> {
+        let host = |c: char| c.is_ascii_alphanumeric() || ".-:[]".contains(c);
+        if !is_shown(name) || address.len() > 255 || !address.chars().all(host) {
+            return Err(Wrong::Name);
+        }
+        (self.name, self.address) = (name.into(), address.into());
         Ok(())
     }
 

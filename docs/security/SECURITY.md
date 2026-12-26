@@ -16,6 +16,9 @@ These are conditions for release, not wishes. Reporting a problem: [SECURITY.md]
 8. Passwords are kept only as Argon2id, invitations only as their trace, and one works once and for a week. After five wrong tries an address
    waits for an hour. Nobody is told whether a name exists.
 9. The server answers only SFTP: no shell, no commands, no ways to other computers. Whoever doesn't say who they are is out after 30 seconds.
+10. The page can be reached only on the server itself, with a key that stands in a file only its own user can read, or behind another sign-in such as
+    that of ZerOS. It refuses to start in the open. What people are called is shown as text, never as part of the page, and nothing from elsewhere
+    runs in it. Passwords and invitations are shown once and never again.
 
 ## Everywhere
 

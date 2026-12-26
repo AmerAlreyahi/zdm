@@ -251,6 +251,12 @@ impl Share {
         open_in(&self.root, path, OFlags::RDONLY | OFlags::DIRECTORY)
     }
 
+    /// Bytes that are left for people, and all there are.
+    pub fn room(&self) -> Result<(u64, u64), No> {
+        let all = rustix::fs::fstatvfs(&self.root)?;
+        Ok((all.f_bavail * all.f_frsize, all.f_blocks * all.f_frsize))
+    }
+
     /// What is in a folder, folders first. Links, devices and what is ours are not shown.
     pub fn list(&self, path: &str) -> Result<Vec<Entry>, No> {
         let folder = self.folder(self.way(path)?)?;

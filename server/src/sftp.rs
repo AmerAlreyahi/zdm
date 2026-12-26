@@ -20,7 +20,7 @@ use russh_sftp::server::StatusReply;
 use tokio::net::TcpListener;
 use tokio::sync::Semaphore;
 
-use crate::house::{Guest, House, Reading, Writing};
+use crate::house::{Guest, Here, House, Reading, Writing};
 use crate::share::{Entry, No, is_on_its_way};
 
 /// Computers at the same time.
@@ -95,6 +95,7 @@ pub async fn serve(house: Arc<House>, door: TcpListener, key: PrivateKey, passwo
             passwords,
             inside: inside.clone(),
             guest: None,
+            here: None,
             channels: HashMap::new(),
         };
         let config = config.clone();
@@ -127,6 +128,7 @@ struct Door {
     /// It has said who it is.
     inside: Arc<AtomicBool>,
     guest: Option<Guest>,
+    here: Option<Here>,
     channels: HashMap<ChannelId, Channel<Msg>>,
 }
 
@@ -139,6 +141,7 @@ impl Door {
     fn welcome(&mut self, guest: Option<Guest>) -> Auth {
         let Some(guest) = guest else { return Auth::reject() };
         self.inside.store(true, Ordering::Relaxed);
+        self.here = Some(guest.arrive());
         self.guest = Some(guest);
         Auth::Accept
     }
@@ -582,6 +585,7 @@ mod tests {
         house.change(|b| b.add_person("amer", "Amer")).unwrap();
         let sara = house.change(|b| b.add_person("sara", "Sara")).unwrap();
         house.change(|b| b.set_password(sara, Some("correct horse"))).unwrap();
+        house.change(|b| b.let_passwords(true)).unwrap();
         let share = |name: &str, folder: &str| house.share(name, &dir.join(folder)).unwrap();
         let (media, photos) = (share("Media", "media"), share("Photos", "photos"));
         share("Secret", "secret");
@@ -625,6 +629,10 @@ mod tests {
         let to = || on.to.clone();
         assert_eq!(names(&shelf, &on, "/").await, ["Media", "Photos"]);
         assert!(names(&shelf, &on, "/Photos").await.is_empty(), "a link is not even shown");
+        assert_eq!(
+            on.house.here().iter().map(|h| (h.person, h.password)).collect::<Vec<_>>(),
+            [(on.sara, true)]
+        );
         for path in ["/Secret", "/Photos/way-out", "/Photos/../Secret", "/../../etc"] {
             assert!(shelf.clone().look(to(), Some(path.into())).await.is_err(), "{path}");
         }

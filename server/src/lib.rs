@@ -4,3 +4,4 @@ pub mod house;
 pub mod people;
 pub mod sftp;
 pub mod share;
+pub mod web;
