@@ -1339,3 +1339,58 @@ fn z24_a_sync_is_seen_before_it_happens() {
     assert!(!all.iter().any(|d| d.contains("..")), "a name that leads out: {all:?}");
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn z26_sites_of_filezilla_come_along() {
+    use crate::servers::Way;
+    use zdm_servers::Protocol;
+    let (mut s, server) = with_a_server();
+    s.click(words::IT_MATCHES);
+    let dir = std::env::temp_dir().join(format!("zdm-sites-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("sitemanager.xml");
+    std::fs::write(&file, crate::import::SITES).unwrap();
+    s.click(words::SERVERS);
+    s.click(words::IMPORT);
+    let choose = |s: &mut Stage, file: &std::path::Path| {
+        let number = s.app.dialog_number;
+        s.tell(Message::Dialog(number, Ask::Sites(Some(file.to_path_buf()))));
+    };
+    // Something else is said to be something else.
+    std::fs::write(dir.join("other.xml"), "<html></html>").unwrap();
+    choose(&mut s, &dir.join("other.xml"));
+    assert!(s.find("This isn’t a file with FileZilla’s sites").is_some());
+    choose(&mut s, &file);
+    assert!(s.find("5 sites can be added").is_some());
+    assert!(s.find("1 is here already").is_some() && s.find("4 can’t be added").is_some());
+    let mine = || server.kept.lock().unwrap().get("me@nas.example:22").map(|w| w.0.clone());
+    let before = mine();
+    assert_eq!(before.as_deref(), Some("right"));
+    s.click(&words::add_servers(5));
+    assert_eq!(mine(), before, "the password somebody wrote here stays");
+    let all: Vec<_> = s.app.servers.all[1..]
+        .iter()
+        .map(|a| (a.id, a.name.as_str(), a.kind, a.host.as_str(), a.port, a.start.as_str()))
+        .collect();
+    assert_eq!(
+        all,
+        [
+            (2, "Studio", Protocol::Sftp, "files.example.org", 2222, "/var/www"),
+            (3, "Web", Protocol::Ftps, "web.example.org", 21, ""),
+            (4, "Cloud", Protocol::Dav, "cloud.example.org", 443, "/dav"),
+            (5, "key.example.org", Protocol::Sftp, "key.example.org", 22, ""),
+            (6, "Mine with another folder", Protocol::Sftp, "nas.example", 22, "/etc"),
+        ]
+    );
+    assert!(s.app.servers.all[1..].iter().all(|a| a.key.is_none()), "each key is still to be seen");
+    assert_eq!(s.app.servers.all[4].way, Way::Key { file: "/home/me/.ssh/id".into() });
+    // The password went to the store, and nowhere else.
+    assert_eq!(server.kept.lock().unwrap().get("me@files.example.org:2222").unwrap().0, "one");
+    assert!(!format!("{:?}", s.app.servers.all).contains("one\""));
+    assert!(s.app.dialog.is_none() && !s.app.servers.is_open(2), "nobody is connected by itself");
+    // A second time there is nothing left to add.
+    s.click(words::IMPORT);
+    choose(&mut s, &file);
+    assert!(s.find("6 are here already").is_some());
+    std::fs::remove_dir_all(dir).unwrap();
+}

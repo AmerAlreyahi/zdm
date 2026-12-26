@@ -1,5 +1,5 @@
 //! The dialogs: add a link, a new link for an old download, remove.
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use iced::widget::{column, container, row};
@@ -9,6 +9,7 @@ use zdm_protocol::{Download, Id, New, Probe, Rule, Settings, State};
 use zdm_ui_kit::{Button, Field, Head, Icon, Kind, Tone, Ui, dim, gap};
 
 use crate::app::{App, Message as AppMessage};
+use crate::import::Import;
 use crate::kinds::{Category, last_word, link};
 use crate::many::{self, Many};
 use crate::queues::{self, Change, Draft};
@@ -59,6 +60,8 @@ pub enum Dialog {
         id: u32,
         plan: Plan,
     },
+    /// The sites of another program.
+    Import(Box<Import>),
     /// Something will be deleted on a server.
     Sync(u32),
     /// Is this the right server? With `before` it had another key.
@@ -129,6 +132,8 @@ pub enum Message {
     Rule(rules::Change),
     Server(server_dialogs::Change),
     Name(String),
+    /// The file with the sites of another program.
+    Sites(Option<PathBuf>),
     /// Write over what is there, or leave it.
     Replace(bool),
     Checksum(String),
@@ -255,6 +260,7 @@ impl Dialog {
                 | Self::DeleteFiles { .. }
                 | Self::Replace { .. }
                 | Self::Sync(_)
+                | Self::Import(_)
         )
     }
 
@@ -455,6 +461,7 @@ pub fn view<'a>(app: &'a App, dialog: &'a Dialog) -> Element<'a, AppMessage> {
         Dialog::StopContainer { id, name } => health::stop(app, *id, name),
         Dialog::Log { name, term } => health::log(app, name, term),
         Dialog::Replace { plan, .. } => server_dialogs::replace(app, to, plan),
+        Dialog::Import(import) => crate::import::view(app, to, import),
         Dialog::Sync(id) => crate::sync::confirm(app, to, *id),
         Dialog::Trust { id, fingerprint, before, .. } => {
             server_dialogs::trust(app, to, *id, fingerprint, before.as_deref())

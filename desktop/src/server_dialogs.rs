@@ -110,11 +110,26 @@ impl Draft {
     }
 }
 
-struct Place {
-    kind: Protocol,
-    host: String,
-    port: u16,
-    start: String,
+pub struct Place {
+    pub kind: Protocol,
+    pub host: String,
+    pub port: u16,
+    pub start: String,
+}
+
+/// What another program has written down, by the same rules as what somebody writes here.
+pub fn place_of(kind: Protocol, host: &str, port: Option<u16>, start: &str) -> Option<Place> {
+    if kind == Protocol::Sftp {
+        return Some(Place {
+            kind,
+            host: host_of(host)?,
+            port: port.unwrap_or(SSH_PORT),
+            start: start.into(),
+        });
+    }
+    let place = dav_of(kind, host)?;
+    let start = if start.is_empty() { place.start } else { start.into() };
+    Some(Place { port: port.unwrap_or(place.port), start, ..place })
 }
 
 /// `https://nas.example/dav`, or the same without its first word. `http` only if somebody writes it.
@@ -234,6 +249,15 @@ impl App {
                 let id = *id;
                 self.close_dialog();
                 return self.begin_sync(id, delete);
+            }
+            (Some(Dialog::Import(_)), Message::Browse) => return self.choose_sites(number),
+            (Some(Dialog::Import(import)), Message::Sites(Some(file))) => {
+                **import = crate::import::Import::read(file, &self.servers.all);
+            }
+            (Some(Dialog::Import(import)), Message::Send) => {
+                let all = import.take();
+                self.close_dialog();
+                return self.add_servers(all);
             }
             (Some(Dialog::RemoveServer(id)), Message::Send) => {
                 let id = *id;

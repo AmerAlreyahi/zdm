@@ -10,6 +10,7 @@ publish.workspace = true
 zdm-protocol.workspace = true
 zdm-core.workspace = true
 percent-encoding.workspace = true
+base64 = "0.22"
 same-file.workspace = true
 url.workspace = true
 keyring.workspace = true

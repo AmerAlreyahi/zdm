@@ -39,6 +39,10 @@ For **FTPS**, FTP with encryption, write an address such as `ftps://ftp.example.
 on the way could read your password. Most web hosts have both; ask yours for "FTP over TLS" or SFTP.
 Over FTPS ZDM deletes only files and empty folders: many of these servers don't say clearly what is a link to somewhere else.
 
+**From FileZilla:** press **From FileZilla** on the page with the servers. ZDM finds its list by itself, or you choose a file it has exported.
+Before anything is added you see what comes along and what doesn't. Passwords move to the password store of your computer; those that FileZilla
+has locked with a master password are asked for when you connect. ZDM uses FTP only with encryption, also for sites where FileZilla goes without.
+
 Many a NAS has made its certificate itself. Then ZDM shows the fingerprint and asks once whether it is yours. For a server on the internet the
 answer should be no: there it means that somebody may stand between you and it.
 

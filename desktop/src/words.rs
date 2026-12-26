@@ -709,6 +709,56 @@ pub fn stop_title(name: &str) -> String {
     format!("Stop {name}?")
 }
 
+pub const IMPORT: &str = "From FileZilla";
+pub const IMPORT_TITLE: &str = "Bring in FileZilla’s sites";
+pub const IMPORT_SUB: &str =
+    "Passwords go to the password store of this computer. Nothing is changed in FileZilla.";
+pub const CHOOSE_SITES: &str = "Choose sitemanager.xml, or what FileZilla has exported";
+pub const FILEZILLA_FILES: &str = "FileZilla";
+pub const NOT_FILEZILLA: &str = "This isn’t a file with FileZilla’s sites";
+pub const NO_FILE: &str = "No file chosen";
+pub const CHOOSE_FILE: &str = "Choose a file";
+pub const ANOTHER_FILE: &str = "Another file";
+pub const READY: &str = "Ready";
+pub const SKIPPED: &str = "Skipped";
+pub const NO_SITES: &str = "There are no sites in it.";
+pub const SITES_READY_SUB: &str = "FTP only with encryption, also where FileZilla goes without";
+pub const SITES_LOCKED_SUB: &str = "FileZilla locked it with a master password";
+pub const SITES_ASK_SUB: &str = "FileZilla doesn’t have it either";
+pub const SITES_KNOWN_SUB: &str = "The same address and user";
+pub const SITES_SKIPPED_SUB: &str = "No encryption, no user, or a kind of server ZDM doesn’t know";
+
+fn sites(count: usize, one: &str, many: &str) -> String {
+    if count == 1 { format!("1 {one}") } else { format!("{count} {many}") }
+}
+
+pub fn sites_ready(count: usize) -> String {
+    sites(count, "site can be added", "sites can be added")
+}
+
+pub fn sites_ask(count: usize) -> String {
+    sites(count, "of these will ask for its password", "of these will ask for their password")
+}
+
+pub fn sites_known(count: usize) -> String {
+    sites(count, "is here already", "are here already")
+}
+
+pub fn sites_skipped(count: usize) -> String {
+    sites(count, "can’t be added", "can’t be added")
+}
+
+pub fn add_servers(count: usize) -> String {
+    match count {
+        0 => "Add".into(),
+        count => format!("Add {}", sites(count, "server", "servers")),
+    }
+}
+
+pub fn servers_added(count: usize) -> String {
+    format!("{} added.", sites(count, "server", "servers"))
+}
+
 pub const SYNC: &str = "Sync";
 pub const SYNC_SUB: &str = "Choose two folders and look first. Nothing is touched until you press Sync.";
 pub const LOOK: &str = "Look";

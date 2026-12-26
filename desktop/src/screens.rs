@@ -161,6 +161,9 @@ fn pictures() {
         let mut on = app(Sample::new(), at(870.0), light);
         tell(&mut on, Message::Go(Page::Servers));
         draw(&on, &name("ServersNone"));
+        on.open_dialog(Dialog::Import(Box::new(crate::import::sample())));
+        draw(&on, &name("ServersImport"));
+        tell(&mut on, Message::CloseDialog);
         let saved = |id, name: &str, host: &str, user: &str| Saved {
             id,
             name: name.into(),
