@@ -637,6 +637,10 @@
  "changelog": [
   {
    "date": "2026-12-26",
+   "change": "S3 works like the others: buckets, downloads and uploads in parts. A NAS may have its own certificate. FTP follows."
+  },
+  {
+   "date": "2026-12-26",
    "change": "WebDAV works like servers over SSH: folders, downloads, uploads. FTP and S3 follow."
   },
   {

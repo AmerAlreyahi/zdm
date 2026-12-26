@@ -7,10 +7,13 @@ mod change;
 mod dav;
 pub mod health;
 mod keys;
+mod s3;
 pub mod secret;
 mod sftp;
 pub mod shelf;
 mod shell;
+
+mod xml;
 
 pub use change::Way;
 use serde::{Deserialize, Serialize};
@@ -29,6 +32,8 @@ pub enum Protocol {
     Dav,
     /// WebDAV that everybody on the way can read, for a network at home.
     OpenDav,
+    /// S3, always over https. The user is the access key.
+    S3,
 }
 
 impl Protocol {
@@ -38,6 +43,7 @@ impl Protocol {
             Self::Sftp => "sftp",
             Self::Dav => "davs",
             Self::OpenDav => "dav",
+            Self::S3 => "s3",
         }
     }
 }

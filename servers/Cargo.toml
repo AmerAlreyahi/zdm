@@ -19,6 +19,8 @@ quick-xml.workspace = true
 rustls.workspace = true
 rustls-platform-verifier.workspace = true
 sha2.workspace = true
+hmac.workspace = true
+chrono.workspace = true
 futures-util.workspace = true
 httpdate.workspace = true
 russh.workspace = true
@@ -29,6 +31,9 @@ tokio.workspace = true
 [dev-dependencies]
 # A real WebDAV server for the tests.
 dav-server = { version = "0.12", default-features = false, features = ["localfs"] }
+# And a real S3 server, that checks each signature.
+s3s = "0.17"
+s3s-fs = "0.17"
 hyper = { version = "1", features = ["server", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs"] }

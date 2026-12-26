@@ -253,11 +253,16 @@ fn pictures() {
         draw(&on, &name("ServerFailed"));
         tell(&mut on, Message::Servers(servers::Message::Ask(None)));
         draw(&on, &name("ServerAdd"));
-        for change in [Change::Dav(true), Change::Host("http://nas.home.example/dav".into())] {
+        for change in [Change::Kind(Protocol::Dav), Change::Host("http://nas.home.example/dav".into())] {
             let number = on.dialog_number;
             tell(&mut on, Message::Dialog(number, Ask::Server(change)));
         }
         draw(&on, &name("ServerAddDav"));
+        for change in [Change::Kind(Protocol::S3), Change::Host("https://s3.example.org/photos".into())] {
+            let number = on.dialog_number;
+            tell(&mut on, Message::Dialog(number, Ask::Server(change)));
+        }
+        draw(&on, &name("ServerAddS3"));
         tell(&mut on, Message::Servers(servers::Message::Ask(Some(1))));
         draw(&on, &name("ServerEdit"));
         let print = |c: &str| format!("SHA256:{}", c.repeat(21));

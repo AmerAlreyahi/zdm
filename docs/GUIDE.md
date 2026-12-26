@@ -32,6 +32,9 @@ ZDM opens servers you can reach over SSH, such as a NAS, a web server or a Linux
 that when you add one, and write the whole address they show in their settings, such as `https://nas.example.org/dav`. Files, downloads and uploads
 work the same there; a terminal, status and Docker need SSH.
 
+For **S3** write the address with the bucket, such as `https://s3.example.org/photos`, and the two keys. Without a bucket ZDM shows all of them, if
+your keys may see them. S3 can't rename folders, and buckets are made and deleted where you rent them.
+
 Many a NAS has made its certificate itself. Then ZDM shows the fingerprint and asks once whether it is yours. For a server on the internet the
 answer should be no: there it means that somebody may stand between you and it.
 

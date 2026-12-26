@@ -9,6 +9,7 @@ use url::{Position, Url};
 use zdm_core::remote::{Body, Bytes, Found, Refused, Remote, Soon};
 
 use crate::dav::Dav;
+use crate::s3::S3;
 use crate::{Address, Entry, Problem, Protocol, Sftp, SignIn};
 
 /// As much as is read before it is handed on.
@@ -29,6 +30,7 @@ struct Place {
 pub enum On {
     Ssh(Arc<Sftp>),
     Dav(Arc<Dav>),
+    S3(Arc<S3>),
 }
 
 impl std::fmt::Debug for On {
@@ -42,6 +44,7 @@ impl std::fmt::Debug for On {
 pub async fn connect(to: &Address, known: Option<&str>, with: &SignIn) -> Result<On, Problem> {
     match to.kind {
         Protocol::Sftp => Sftp::connect(to, known, with).await.map(|on| On::Ssh(Arc::new(on))),
+        Protocol::S3 => S3::connect(to, known, with).await.map(|on| On::S3(Arc::new(on))),
         Protocol::Dav | Protocol::OpenDav => {
             Dav::connect(to, known, with).await.map(|on| On::Dav(Arc::new(on)))
         }
@@ -54,6 +57,7 @@ impl On {
             Self::Ssh(on) => on.is_open(),
             // Each request stands for itself.
             Self::Dav(on) => !on.is_over(),
+            Self::S3(_) => true,
         }
     }
 
@@ -68,10 +72,12 @@ impl On {
             (Some(folder), _) => folder,
             (None, Self::Ssh(on)) => on.home().await?,
             (None, Self::Dav(on)) => on.home(),
+            (None, Self::S3(on)) => on.home(),
         };
         let all = match self {
             Self::Ssh(on) => on.list(&folder).await?,
             Self::Dav(on) => on.list(&folder).await?,
+            Self::S3(on) => on.list(&folder).await?,
         };
         Ok((folder, all))
     }
@@ -88,6 +94,10 @@ impl On {
                 let (reading, size, version) = on.read(path, from).await?;
                 Ok(Found { size, version, body: Box::new(reading) })
             }
+            Self::S3(on) => {
+                let (answer, size, version) = on.read(path, from).await?;
+                Ok(Found { size, version, body: Box::new(Pieces(answer)) })
+            }
         }
     }
 }
@@ -99,6 +109,11 @@ pub struct Shelf(Arc<Mutex<HashMap<String, Arc<Place>>>>);
 pub(crate) fn host(to: &Address) -> String {
     let host = to.host.trim_start_matches('[').trim_end_matches(']');
     if host.contains(':') { format!("[{host}]:{}", to.port) } else { format!("{host}:{}", to.port) }
+}
+
+/// Words, with everything written out that means something else in an address.
+pub(crate) fn written(words: &str) -> String {
+    utf8_percent_encode(words, PLAIN).to_string()
 }
 
 /// A path, with everything written out that means something else in an address.
@@ -184,7 +199,7 @@ impl Shelf {
     pub(crate) async fn ssh(&self, to: &Address) -> Result<Arc<Sftp>, Problem> {
         match self.on(to).await? {
             On::Ssh(on) => Ok(on),
-            On::Dav(_) => Err(Problem::Other("This kind of server can’t do that.".into())),
+            On::Dav(_) | On::S3(_) => Err(Problem::Other("This kind of server can’t do that.".into())),
         }
     }
 
@@ -228,6 +243,20 @@ struct Reading {
     file: russh_sftp::client::fs::File,
     /// The connection ends with the last one who holds it.
     _on: Arc<Sftp>,
+}
+
+/// The answer of S3. None for an empty file.
+struct Pieces(Option<reqwest::Response>);
+
+impl Body for Pieces {
+    fn next(&mut self) -> Soon<'_, Result<Option<Bytes>, Refused>> {
+        Box::pin(async move {
+            match &mut self.0 {
+                Some(answer) => answer.chunk().await.map_err(|_| Refused::Unreachable),
+                None => Ok(None),
+            }
+        })
+    }
 }
 
 impl Body for crate::dav::Reading {
