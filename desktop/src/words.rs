@@ -129,6 +129,15 @@ pub fn downloads(count: usize) -> String {
 }
 // Settings
 pub const APPEARANCE: &str = "Appearance";
+pub const BROWSER: &str = "Browser";
+pub const BROWSER_SUB: &str = "The extension hands downloads and links to ZDM.";
+pub const YOUR_BROWSERS: &str = "Your browsers";
+pub const BROWSER_CALLED: &str = "Its extension has reached ZDM.";
+pub const BROWSER_SILENT: &str = "Its extension has not called yet.";
+pub const EXTENSION: &str = "The extension";
+pub const ADD_EXTENSION: &str = "Add it to a browser";
+pub const ADD_EXTENSION_SUB: &str = "The guide shows each step.";
+pub const SHOW_ME: &str = "Show me how";
 pub const DOWNLOADS_SUB: &str = "What a new download starts with.";
 pub const SPEED_TITLE: &str = "Speed";
 pub const SAVING: &str = "Saving";

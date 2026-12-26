@@ -328,6 +328,10 @@ fn pictures() {
         other.size = at(1500.0);
         tell(&mut other, Message::Set(look::Change::Part(look::Part::Appearance)));
         draw(&other, &name("Appearance"));
+        other.size = at(900.0);
+        other.prefs.browsers.insert("Firefox".into());
+        tell(&mut other, Message::Set(look::Change::Part(look::Part::Browser)));
+        draw(&other, &name("Browser"));
         tell(&mut other, Message::Set(look::Change::Part(look::Part::Updates)));
         other.updates.state = State::Found(Release { version: "0.2.0".into(), files: Default::default() });
         other.updates.installed = Kind::WindowsSetup;
