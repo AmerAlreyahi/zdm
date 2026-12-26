@@ -60,9 +60,17 @@ fn open(file: &Path) -> Result<Vec<Site>, String> {
     filezilla::read(&xml).map_err(|_| words::NOT_FILEZILLA.into())
 }
 
-/// A file on another computer, or a device.
-fn is_far(file: &str) -> bool {
-    file.trim_start().replace('\\', "/").starts_with("//")
+/// An ordinary file on this computer: `C:\keys\id`, `/home/me/id` or `~/.ssh/id`. Whatever else Windows knows may lead to
+/// another computer or a device.
+fn is_near(file: &str) -> bool {
+    let plain = |rest: &str| !rest.is_empty() && !rest.starts_with(['/', '\\']) && !rest.contains(['?', ':']);
+    let drive = file
+        .split_once(':')
+        .filter(|(drive, _)| drive.len() == 1 && drive.as_bytes()[0].is_ascii_alphabetic());
+    match drive {
+        Some((_, rest)) => rest.strip_prefix(['/', '\\']).is_some_and(plain),
+        None => file.strip_prefix("~/").or_else(|| file.strip_prefix('/')).is_some_and(plain),
+    }
 }
 
 fn saved(site: &Site) -> Option<Saved> {
@@ -71,7 +79,7 @@ fn saved(site: &Site) -> Option<Saved> {
     let place = place_of(kind, &site.host, site.port, &site.start).filter(|p| p.kind == kind)?;
     let way = match &site.key_file {
         // Windows signs in to another computer by itself when a file there is opened. The list may come from anybody.
-        Some(file) if kind == Protocol::Sftp && is_far(file) => return None,
+        Some(file) if kind == Protocol::Sftp && !is_near(file) => return None,
         Some(file) if kind == Protocol::Sftp => Way::Key { file: file.clone() },
         _ => Way::Password,
     };
@@ -239,4 +247,36 @@ pub fn sample() -> Import {
     let import = Import::read(file, &[]);
     std::fs::remove_dir_all(dir).unwrap();
     Import { file: "/home/user/.config/filezilla/sitemanager.xml".into(), ..import }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn z26_only_keys_on_this_computer() {
+        for good in ["/home/me/.ssh/id", "~/.ssh/id", r"C:\Users\me\id.ppk", "d:/keys/id"] {
+            assert!(is_near(good), "{good}");
+        }
+        for bad in [
+            r"\\host\share\id",
+            "//host/share/id",
+            r"/\host\share\id",
+            r"~/\\host\share\id",
+            "~//host/share/id",
+            r"\??\UNC\host\share\id",
+            "/??/UNC/host/share/id",
+            r"\\?\UNC\host\share\id",
+            r"\\.\pipe\x",
+            r"C:\\host\share",
+            "C:id",
+            "id",
+            "~",
+            "",
+            r"\id",
+            "é:/x",
+        ] {
+            assert!(!is_near(bad), "{bad}");
+        }
+    }
 }
