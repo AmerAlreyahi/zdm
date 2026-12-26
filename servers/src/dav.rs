@@ -92,6 +92,9 @@ impl From<reqwest::Error> for Problem {
         let mut why = e.to_string();
         let mut inner = std::error::Error::source(&e);
         while let Some(cause) = inner {
+            if let Some(e) = cause.downcast_ref::<std::io::Error>().filter(|e| e.raw_os_error().is_some()) {
+                return Self::far(e);
+            }
             why = cause.to_string();
             inner = cause.source();
         }
@@ -209,7 +212,7 @@ impl Dav {
         let watch = if in_the_open {
             // Looked up once, and only the address that answers is used from then on: a name may lead somewhere else in
             // another network.
-            let far = |e: std::io::Error| Problem::Unreachable(e.to_string());
+            let far = |e: std::io::Error| Problem::far(&e);
             let knock = TcpStream::connect((host.as_str(), to.port));
             let knock = tokio::time::timeout(Duration::from_secs(20), knock).await;
             let knock = knock.map_err(|_| Problem::Unreachable("No answer.".into()))?.map_err(far)?;

@@ -43,6 +43,8 @@ fn reserved(name: &str) -> bool {
 /// `name` with `suffix` before its extension, cut to fit and keeping the extension.
 fn with_suffix(name: &str, suffix: &str) -> String {
     let dot = name.rfind('.').filter(|&i| i > 0 && name.len() - i <= 32);
+    // `x.tar.gz` has an extension in two parts.
+    let dot = dot.map(|i| name[..i].strip_suffix(".tar").filter(|s| !s.is_empty()).map_or(i, str::len));
     let (stem, ext) = name.split_at(dot.unwrap_or(name.len()));
     let mut end = stem.len().min(MAX - ext.len() - suffix.len());
     while !stem.is_char_boundary(end) {
@@ -110,6 +112,14 @@ mod tests {
             let name = safe(&long);
             assert!(name.len() <= MAX, "{}", name.len());
             assert!(with_suffix(&name, " (999)").len() <= MAX);
+        }
+        for (name, second) in [
+            ("a.zip", "a (2).zip"),
+            ("linux-1.90.tar.xz", "linux-1.90 (2).tar.xz"),
+            (".tar.gz", ".tar (2).gz"),
+            ("a", "a (2)"),
+        ] {
+            assert_eq!(with_suffix(name, " (2)"), second);
         }
         assert!(safe(&("é".repeat(300) + ".iso")).ends_with(".iso"));
     }
