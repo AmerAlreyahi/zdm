@@ -1,0 +1,37 @@
+# The Docker image of ZDM Server, out of a release the owner has published. Nothing is built again: it is the program of the .deb files.
+name: image
+on:
+  release:
+    types: [published]
+permissions:
+  contents: read
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: The .deb files of this release, as its list of checksums has them
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D debs -p 'zdm-server_*.deb' -p SHA256SUMS
+          (cd debs && sha256sum --check --ignore-missing --strict SHA256SUMS)
+          [ "$(ls debs/*.deb | wc -l)" = 2 ]
+          packaging/zeros/image.sh context debs/*.deb
+      - name: Push it for both kinds of processors
+        env:
+          TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          printf %s "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx create --use
+          docker buildx build context --platform linux/amd64,linux/arm64 --push \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" --label "org.opencontainers.image.licenses=MIT" \
+            -t "ghcr.io/ameralreyahi/zdm-server:${TAG#v}" -t ghcr.io/ameralreyahi/zdm-server:latest
+          docker logout ghcr.io

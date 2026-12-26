@@ -433,6 +433,12 @@ mod tests {
         (code, answer.split_once("\r\n\r\n").unwrap().1.to_string())
     }
 
+    #[test]
+    fn z34_the_recipe_for_zeros_is_of_this_version() {
+        let recipe = include_str!("../../packaging/zeros/docker-compose.yml");
+        assert!(recipe.contains(concat!("/zdm-server:", env!("CARGO_PKG_VERSION"), "\n")));
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn z33_only_with_the_key() {
         let (_on, house, port) = place("key").await;

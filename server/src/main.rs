@@ -143,7 +143,11 @@ ZDM Server: folders for several people, on a server of one's own.
         let page_door = TcpListener::bind(page).await?;
         let door = TcpListener::bind(door).await?;
         println!("ZDM Server {} runs. Its key is {}", env!("CARGO_PKG_VERSION"), sftp::fingerprint(&key));
-        println!("Its page: zdm-server page");
+        // Never the key itself: logs are copied and sent around.
+        println!(
+            "Its page asks for a key: `zdm-server page` shows it, and it stands in {}",
+            own.join("page_key").display()
+        );
         tokio::spawn(with_passwords(house.clone(), downloads.clone(), with_password, key.clone()));
         let coming = downloads.clone();
         tokio::spawn(async move {

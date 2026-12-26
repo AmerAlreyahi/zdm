@@ -398,7 +398,7 @@
     {
      "id": "Z-34",
      "title": "ZerOS app with Docker",
-     "status": "todo",
+     "status": "in-progress",
      "depends": [
       "Z-33"
      ]
