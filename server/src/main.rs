@@ -26,6 +26,7 @@ mod linux {
 
     use tokio::net::TcpListener;
     use tokio::signal::unix::{SignalKind, signal};
+    use zdm_server::downloads::Downloads;
     use zdm_server::house::House;
     use zdm_server::{sftp, web};
 
@@ -112,8 +113,10 @@ ZDM Server: folders for several people, on a server of one's own.
     async fn run(house: Arc<House>, own: PathBuf, page: SocketAddr) -> io::Result<()> {
         let key = sftp::key(&own)?;
         let (door, with_password) = (at("ZDM_DOOR", "0.0.0.0:7422")?, at("ZDM_SFTP", "0.0.0.0:7423")?);
+        let downloads = Downloads::open(house.clone())?;
         let shown = web::Page {
             house: house.clone(),
+            downloads: downloads.clone(),
             key: web::page_key(&own)?,
             port: door.port(),
             sftp_port: with_password.port(),
@@ -124,6 +127,14 @@ ZDM Server: folders for several people, on a server of one's own.
         println!("ZDM Server {} runs. Its key is {}", env!("CARGO_PKG_VERSION"), sftp::fingerprint(&key));
         println!("Its page: zdm-server page");
         tokio::spawn(with_passwords(house.clone(), with_password, key.clone()));
+        let coming = downloads.clone();
+        tokio::spawn(async move {
+            loop {
+                let coming = coming.clone();
+                let _ = tokio::task::spawn_blocking(move || coming.tidy()).await;
+                tokio::time::sleep(Duration::from_secs(1)).await;
+            }
+        });
         let bins = house.clone();
         tokio::spawn(async move {
             loop {
@@ -134,11 +145,14 @@ ZDM Server: folders for several people, on a server of one's own.
         });
         let mut end = signal(SignalKind::terminate())?;
         // What is dropped at the end also takes away what is only half there.
-        tokio::select! {
+        let done = tokio::select! {
             done = axum::serve(page_door, web::router(shown)).into_future() => done,
             done = sftp::serve(house, door, key, false) => done,
             _ = end.recv() => Ok(()),
             _ = tokio::signal::ctrl_c() => Ok(()),
-        }
+        };
+        // They go on at the next start.
+        let _ = tokio::time::timeout(Duration::from_secs(8), downloads.close()).await;
+        done
     }
 }

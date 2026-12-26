@@ -18,7 +18,12 @@ const ICONS = {
   list: "M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01",
   gear: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6M19 12l2-1-1-3-2 .3-1.300-1.300.3-2-3-1-1 2h-2l-1-2-3 1 .3 2L6 8.300 4 8l-1 3 2 1v2l-2 1 1 3 2-.3L7.300 19l-.3 2 3 1 1-2h2l1 2 3-1-.3-2 1.300-1.300 2 .3 1-3-2-1z",
   plus: "M12 5v14M5 12h14",
+  down: "M12 4v11M7 11l5 5 5-5M5 20h14",
+  pause: "M8 5v14M16 5v14",
+  play: "M7 5l12 7-12 7z",
+  file: "M6 3h8l5 5v13H6zM14 3v5h5",
   right: "M9 6l6 6-6 6",
+  open: "M6 9l6 6 6-6",
   check: "M5 12.500l4.500 4.500L19 7.500",
   warn: "M12 4l9.500 16h-19zM12 10v4M12 17h.01",
   close: "M6 6l12 12M18 6L6 18",
@@ -56,7 +61,7 @@ const h = (tag, set = {}, ...inside) => {
 
 let state = null;
 let log = [];
-let place = { page: "people" };
+let place = { page: "downloads" };
 
 const ask = async (path, body) => {
   const set = { headers: { "x-zdm-key": key() } };
@@ -232,6 +237,60 @@ const head = (title, sub, ...end) => h(".hd", {}, h("div", {}, h("h1.h1", {}, ti
 const table = (heads, rows) => h("section.p", {}, h(".tw", {}, h("table.tb.tall", {}, h("thead", {}, h("tr", {}, heads.map((x) => h("th", { scope: "col" }, x)))), h("tbody", {}, rows))));
 const nameOf = (person, sub) => h("button.nm", { type: "button", onclick: () => show({ page: "person", id: person.id }) }, h("span.av", {}, [...person.name][0]), h("span", {}, h("b", {}, person.name), h("small", {}, sub)));
 
+const STATES = { running: null, waiting: ["f2", "timer", "Waiting"], tonight: ["f2", "timer", "Tonight"], paused: ["f2", "pause", "Paused"], stuck: ["warn", "warn", "Stopped"], done: ["good", "check", "Ready"] };
+const downloads = () => {
+  const all = state.downloads;
+  const is = (...names) => all.filter((d) => names.includes(d.state));
+  const running = is("running", "waiting", "tonight", "paused", "stuck");
+  const tabs = [[null, "All", all], ["running", "Running", is("running")], ["waiting", "Waiting", is("waiting", "tonight", "paused", "stuck")], ["done", "Finished", is("done")]];
+  const shown = (tabs.find(([name]) => name === (place.show ?? null)) ?? tabs[0])[2];
+  const add = button("Add a link", addLinks, { kind: "pri", icon: "plus", off: !state.folders.length });
+  if (!all.length) {
+    return [head("Downloads", "Saved on this server."), h("section.p.empty", {}, icon("down", 28), h("h2.h2", {}, "No downloads yet"), h("p.f2", {}, state.folders.length ? "Files land on this server, so your own computer can be off." : "Share a folder first. Files go there."), state.folders.length ? add : button("Folders", () => show({ page: "folders" })))];
+  }
+  const row = (d) => {
+    const part = d.size ? Math.min(100, Math.floor((d.done / d.size) * 100)) : 0;
+    const bar = h("progress", { max: 100, value: part, "aria-label": `${part}% done` });
+    const looks = STATES[d.state];
+    const says = looks ? status(...looks) : h("span", {}, h("span.b", {}, size(d.speed)), h("span.f3.xs", {}, " a second"));
+    const press = (name, words, act) => h("button.btn.ic.q.sm", { type: "button", "aria-label": `${words} ${d.name}`, title: words, onclick: act }, icon(name));
+    const going = d.state !== "done" && (d.state === "paused" || d.state === "stuck" ? press("play", "Go on with", () => order({ what: "pause", number: d.number, on: false })) : press("pause", "Pause", () => order({ what: "pause", number: d.number, on: true })));
+    const forget = () => (d.state === "done" ? order({ what: "forget", number: d.number }) : sure(`Stop ${d.name}?`, "What is here of it is deleted.", "Stop and delete", () => order({ what: "forget", number: d.number })));
+    return h("tr", {}, h("th", { scope: "row" }, h("span.nm", {}, icon("file", 18), h("span.words", {}, h("b", {}, d.name || d.link), h("small", {}, d.trouble ?? (d.size ? size(d.size) : "Size not known"))))), h("td", {}, h(".row", {}, bar, h("span.sm.f2.part", {}, `${part}%`))), h("td.f2.words", {}, d.goes), h("td", {}, says), h("td.r", {}, h("span.row.ends", {}, going, press("close", "Take off the list:", forget))));
+  };
+  const paused = running.length > 0 && running.every((d) => d.state === "paused");
+  return [
+    head("Downloads", state.speed ? `${size(state.speed)} a second, straight to the disk of this server.` : "Saved on this server.", running.length > 0 && button(paused ? "Go on with all" : "Pause all", () => order({ what: "pause-all", on: !paused }), { icon: paused ? "play" : "pause" }), add),
+    choice("Show", tabs.map(([name, words, list]) => [name, `${words}, ${list.length}`]), place.show ?? null, (name) => { place.show = name; draw(); }),
+    table(["Name", "Progress", "Goes to", "Speed", ""], shown.map(row)),
+  ];
+};
+
+const addLinks = () => {
+  const links = h("textarea.fld.links", { rows: 3, placeholder: "https://", spellcheck: "false", "aria-label": "Links" });
+  const folder = h("select", { "aria-label": "Goes to" }, state.folders.map((f) => h("option", { value: f.id, selected: f.id === place.folder }, f.name)));
+  const inside = h("input", { type: "text", placeholder: "Films/2026", spellcheck: "false", value: place.inside });
+  let tonight = false;
+  const when = h("div");
+  const drawWhen = () => when.replaceChildren(choice("Start", [[false, "Now"], [true, "Tonight"]], tonight, (x) => { tonight = x; drawWhen(); }));
+  drawWhen();
+  const add = async (e) => {
+    const press = e.currentTarget;
+    press.disabled = true;
+    const done = await order({ what: "download", links: links.value, folder: Number(folder.value), inside: inside.value.trim(), tonight });
+    press.disabled = false;
+    if (!done) return;
+    Object.assign(place, { folder: Number(folder.value), inside: inside.value.trim() });
+    box.close();
+  };
+  const box = dialog("Add a link", "Several go too, one on each line.",
+    h("label.col.gap6", {}, h("span.sm.f2", {}, "Link"), links),
+    h(".half", {}, field("Goes to", [folder, icon("open")]), field("Folder in there", inside, "Optional. It has to be there already.")),
+    h(".col.gap6", {}, h("span.sm.f2", {}, "Start"), when, h("span.xs.f3", {}, "Tonight is from 2 to 7.")),
+    h(".ft", {}, button("Cancel", () => box.close()), button("Download", add, { kind: "pri" })));
+  links.focus();
+};
+
 const people = () => {
   const with_ = (p) => [p.devices.length > 0 && "ZDM", p.password && state.passwords && "FileZilla", p.invited && "Invited"].filter(Boolean).join(", ") || "Nothing yet";
   const rows = state.people.map((p) => h("tr", {}, h("th", { scope: "row" }, nameOf(p, p.owner ? "Owner" : p.login)), h("td.f2", {}, with_(p)), h("td.f2.words", {}, sees(p)), h("td", {}, p.over ? status("warn", "timer", "Their time is over") : connected(p).length ? status("good", "check", "Here now") : h("span.f3", {}, "Not here"))));
@@ -296,6 +355,9 @@ const settings = () => {
   return [
     head("Settings", "Few on purpose."),
     titled("This server", h(".half", {}, field("Name", name, "What the page is called."), field("Address", address, "How people reach it, for invitations. Best a name that works from outside too.")), h(".ft", {}, button("Save", save, { kind: "pri" }))),
+    titled("Downloads", h("div", {},
+      line("timer", "Speed limit", "So films keep playing. In MB a second, empty is none.", h("span.fld.short", {}, h("input", { type: "number", min: 0, step: "any", "aria-label": "Speed limit", value: state.limit ? state.limit / 1e6 : "", onchange: (e) => order({ what: "limits", down: Math.round(Math.max(0, Number(e.target.value)) * 1e6), atOnce: state.atOnce }) }))),
+      line("down", "At the same time", "The others wait.", h("span.fld.short", {}, h("input", { type: "number", min: 1, max: 20, "aria-label": "At the same time", value: state.atOnce, onchange: (e) => order({ what: "limits", down: state.limit, atOnce: Math.min(20, Math.max(1, Math.round(Number(e.target.value)) || 1)) }) }))))),
     titled("Connections", h("div", {},
       line("lock", "ZDM", `Port ${state.port}, encrypted. With the key of each computer.`, status("good", "check", "On")),
       line("key", "FileZilla and SFTP", `Port ${state.sftpPort}, encrypted. With name and password. No plain FTP.`, toggle("FileZilla and SFTP", state.passwords, (on) => order({ what: "passwords", on }))),
@@ -306,7 +368,7 @@ const settings = () => {
   ];
 };
 
-const PAGES = { people: [people, "People", "user"], folders: [folders, "Folders", "folder"], log: [logPage, "Log", "list"], settings: [settings, "Settings", "gear"], person: [person] };
+const PAGES = { downloads: [downloads, "Downloads", "down"], people: [people, "People", "user"], folders: [folders, "Folders", "folder"], log: [logPage, "Log", "list"], settings: [settings, "Settings", "gear"], person: [person] };
 
 let shown = null;
 /** Only the page is changed. A dialog that is taken out and put back is no longer one. */
@@ -323,8 +385,8 @@ const draw = () => {
   const count = state.here.length;
   const side = h("nav.side", { "aria-label": "Main" },
     h(".row.brand", {}, h("img", { src: "logo.svg", alt: "" }), h("div", {}, h("p.b.words", {}, state.name || "ZDM Server"), h("p.xs.f3", {}, "ZDM Server"))),
-    nav("people"), nav("folders"), nav("log"), h("span.sp"), nav("settings"),
-    h(".card-gpu", {}, h("span.f3.xs", { "aria-live": "polite" }, count === 1 ? "1 connection" : `${count} connections`)));
+    nav("downloads"), nav("folders"), nav("people"), nav("log"), h("span.sp"), nav("settings"),
+    h(".card-gpu", {}, state.speed > 0 && h("span.row", {}, icon("down", 13), h("b", {}, size(state.speed)), h("span.f3.xs", {}, "a second")), h("span.f3.xs", {}, count === 1 ? "1 connection" : `${count} connections`)));
   put(h(".body", {}, side, h("main.main", {}, PAGES[place.page][0]())));
 };
 
@@ -364,5 +426,5 @@ dress();
 setInterval(() => {
   const busy = document.hidden || document.querySelector("dialog") || document.activeElement?.matches("input, select, textarea");
   if (state?.people.length && !busy) load().then(draw, (why) => why instanceof NoKey && stop());
-}, 5000);
+}, 2000);
 show();

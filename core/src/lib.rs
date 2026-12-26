@@ -2,6 +2,7 @@
 //!
 //! [`Engine::open`] inside a tokio runtime, then [`Engine::add`] and watch [`Engine::list`].
 mod engine;
+mod guard;
 mod limit;
 mod link;
 mod mark;
@@ -13,6 +14,8 @@ mod run;
 mod store;
 
 pub use engine::{Engine, Tuning};
+#[doc(hidden)]
+pub use guard::Guard;
 /// Marks a file that ZDM brought here without the engine.
 pub use mark::from_the_internet;
 /// One plain file name out of whatever a server sent.

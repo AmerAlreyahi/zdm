@@ -21,6 +21,8 @@ use rustix::io::Errno;
 
 /// What was deleted lies here, in the shared folder itself: moving it there takes no time and no space.
 const BIN: &str = ".zdm-bin";
+/// What this server downloads lies here until it is whole.
+const INCOMING: &str = ".zdm-incoming";
 /// A file on its way. All names that begin like these two are ours.
 const PART: &str = ".zdm-part-";
 const OURS: &str = ".zdm-";
@@ -232,10 +234,9 @@ impl Share {
         let first = path.split('/').next().unwrap_or_default();
         let look =
             |name: &str| statat(&self.root, name, AtFlags::SYMLINK_NOFOLLOW).map(|a| (a.st_dev, a.st_ino));
-        match (look(BIN), look(first)) {
-            (Ok(bin), Ok(this)) if bin == this => Err(No::Name),
-            _ => Ok(path),
-        }
+        let this = look(first);
+        let ours = this.is_ok() && [BIN, INCOMING].iter().any(|name| look(name) == this);
+        if ours { Err(No::Name) } else { Ok(path) }
     }
 
     /// The folder something is in, and its name there.
@@ -417,12 +418,75 @@ impl Share {
         }
     }
 
-    fn bin(&self) -> Result<OwnedFd, No> {
-        match mkdirat(&self.root, BIN, Mode::from_raw_mode(0o700)) {
+    /// One of the hidden folders, made if it is missing.
+    fn ours(&self, name: &str) -> Result<OwnedFd, No> {
+        match mkdirat(&self.root, name, Mode::from_raw_mode(0o700)) {
             Ok(()) | Err(Errno::EXIST) => {}
             Err(e) => return Err(e.into()),
         }
-        self.folder(BIN)
+        self.folder(name)
+    }
+
+    fn bin(&self) -> Result<OwnedFd, No> {
+        self.ours(BIN)
+    }
+
+    /// Makes a hidden place for one download that will go to `inside`. The answer is its name, and its way from the shared
+    /// folder on.
+    pub fn new_place(&self, inside: &str) -> Result<(String, String), No> {
+        if !self.about(inside)?.is_folder {
+            return Err(No::Kind);
+        }
+        let (name, all) = (number(), self.ours(INCOMING)?);
+        mkdirat(&all, &name, Mode::from_raw_mode(0o700))?;
+        let way = format!("{INCOMING}/{name}");
+        Ok((name, way))
+    }
+
+    /// Puts the file `name` from a hidden place where it belongs, under a name nothing else has there.
+    pub fn deliver(&self, place: &str, name: &str, inside: &str) -> Result<String, No> {
+        /// `film (2).mkv` and so on.
+        const TRIES: u32 = 1000;
+        if !is_a_name(name) || !is_a_name(place) {
+            return Err(No::Name);
+        }
+        let from = open_in(self.ours(INCOMING)?, place, OFlags::RDONLY | OFlags::DIRECTORY)?;
+        let file = open_in(&from, name, OFlags::RDONLY | OFlags::NONBLOCK)?;
+        if !is_file(&fstat(&file)?) {
+            return Err(No::Kind);
+        }
+        let to = self.folder(self.way(inside)?)?;
+        fchmod(&file, Mode::from_raw_mode(0o644))?;
+        let (stem, end) = name.rfind('.').filter(|at| *at > 0).map_or((name, ""), |at| name.split_at(at));
+        for n in 1..TRIES {
+            let new = if n == 1 { name.to_string() } else { format!("{stem} ({n}){end}") };
+            match renameat_with(&from, name, &to, &new, RenameFlags::NOREPLACE) {
+                Err(Errno::EXIST) => {}
+                done => return Ok(done.map(|()| new)?),
+            }
+        }
+        Err(No::Exists)
+    }
+
+    /// Takes a hidden place away, with what is still in it. Whether it is gone: something may just be written there.
+    pub fn leave_place(&self, place: &str) -> bool {
+        let gone = || match self.folder(INCOMING) {
+            Ok(all) if is_a_name(place) => destroy(&all, OsStr::new(place), 4),
+            Ok(_) => Ok(()),
+            Err(no) => Err(no),
+        };
+        matches!(gone(), Ok(()) | Err(No::NotFound))
+    }
+
+    /// The hidden places there are.
+    pub fn places(&self) -> Result<Vec<String>, No> {
+        let all = match self.folder(INCOMING) {
+            Err(No::NotFound) => return Ok(Vec::new()),
+            all => all?,
+        };
+        let names =
+            Dir::read_from(&all)?.filter_map(|one| one.ok()?.file_name().to_str().ok().map(Into::into));
+        Ok(names.filter(|name: &String| is_a_name(name)).collect())
     }
 
     /// Into the bin, from where it can come back for 30 days.

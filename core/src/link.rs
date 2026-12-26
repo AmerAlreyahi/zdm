@@ -1,4 +1,5 @@
 //! Talking to a site: the client, what a link says about its file, and what can go wrong.
+use crate::guard::{Guard, Http, Inside};
 use crate::remote::{Refused, Remote};
 use crate::{Problem, Visit, names};
 use reqwest::header::{self, HeaderMap, HeaderName, HeaderValue};
@@ -9,18 +10,25 @@ use std::time::{Duration, SystemTime};
 /// A longer wait than this is treated as this long.
 const MAX_WAIT: Duration = Duration::from_secs(300);
 
-pub(crate) fn client(read_timeout: Duration) -> reqwest::Result<reqwest::Client> {
-    reqwest::Client::builder()
-        // One HTTP/2 connection would carry every part, and splitting would gain nothing.
-        .http1_only()
-        .user_agent(concat!("ZDM/", env!("CARGO_PKG_VERSION")))
-        .connect_timeout(Duration::from_secs(20))
-        .read_timeout(read_timeout)
-        // `fetch` follows them itself: at each step it has to decide anew what a site may be told.
-        .redirect(Policy::none())
-        // A link can hold a token; don't hand it to the next site.
-        .referer(false)
-        .build()
+pub(crate) fn client(read_timeout: Duration, guard: Guard) -> reqwest::Result<Http> {
+    Http::new(guard, || {
+        reqwest::Client::builder()
+            // One HTTP/2 connection would carry every part, and splitting would gain nothing.
+            .http1_only()
+            .user_agent(concat!("ZDM/", env!("CARGO_PKG_VERSION")))
+            .connect_timeout(Duration::from_secs(20))
+            .read_timeout(read_timeout)
+            // `fetch` follows them itself: at each step it has to decide anew what a site may be told.
+            .redirect(Policy::none())
+            // A link can hold a token; don't hand it to the next site.
+            .referer(false)
+    })
+}
+
+/// Whether nobody was asked, because the name leads to an address inside of the network.
+fn leads_inside(e: &reqwest::Error) -> bool {
+    let first = std::error::Error::source(e);
+    std::iter::successors(first, |e| e.source()).any(|e| e.is::<Inside>())
 }
 
 /// More steps than this lead nowhere.
@@ -28,6 +36,8 @@ const HOPS: usize = 10;
 
 const UNPROTECTED: &str =
     "This link moves from a protected address (https) to an unprotected one (http), so ZDM didn't follow it.";
+
+const INSIDE: &str = "This link leads into the network of the server, so ZDM didn't follow it.";
 
 /// The link if it is one ZDM downloads.
 pub(crate) fn web(url: &str) -> Option<Url> {
@@ -45,7 +55,7 @@ pub(crate) fn on_a_server(url: &str) -> Option<Url> {
 /// person gave, and no more once the way has left it: `at_home` says whether it was still there so far, and the answer
 /// says so again.
 pub(crate) async fn fetch(
-    client: &reqwest::Client,
+    http: &Http,
     start: Url,
     link: &Url,
     visit: &Visit,
@@ -70,7 +80,9 @@ pub(crate) async fn fetch(
                 headers.insert(name, value);
             }
         }
-        let response = client.get(url.clone()).headers(headers).send().await.map_err(|_| Fail::Network)?;
+        let client = http.for_step(&url, link).map_err(|_| Fail::Inside)?;
+        let response = client.get(url.clone()).headers(headers).send().await;
+        let response = response.map_err(|e| if leads_inside(&e) { Fail::Inside } else { Fail::Network })?;
         if !matches!(response.status().as_u16(), 301 | 302 | 303 | 307 | 308) {
             return Ok((response, at_home));
         }
@@ -110,6 +122,8 @@ pub(crate) enum Fail {
     Changed,
     /// A redirect from https to http.
     Unprotected,
+    /// A site led a server to a place inside of its own network.
+    Inside,
     /// Nobody is signed in to the server.
     SignIn,
     /// What a server said, in words for a person.
@@ -133,7 +147,7 @@ impl Fail {
 
     /// Trying again can't help.
     pub fn hopeless(&self) -> bool {
-        self.expired() || matches!(self, Self::Unprotected | Self::SignIn | Self::Said(_))
+        self.expired() || matches!(self, Self::Unprotected | Self::Inside | Self::SignIn | Self::Said(_))
     }
 
     pub fn expired(&self) -> bool {
@@ -153,6 +167,7 @@ impl Fail {
             _ if self.expired() => Problem::LinkExpired,
             Self::Changed => Problem::Changed,
             Self::Unprotected => Problem::Other { message: UNPROTECTED.into() },
+            Self::Inside => Problem::Other { message: INSIDE.into() },
             Self::SignIn => Problem::SignIn,
             Self::Said(words) => Problem::Other { message: words.clone() },
             Self::Network => Problem::Unreachable,
@@ -169,6 +184,7 @@ impl Fail {
             _ if self.expired() => "This link no longer works. Get a new one from the site.",
             Self::Network => "The site didn't answer. Check the link and your connection.",
             Self::Unprotected => UNPROTECTED,
+            Self::Inside => INSIDE,
             Self::SignIn => "Connect to this server first.",
             Self::Said(words) => words,
             Self::Status(s, _) if s.as_u16() == 429 || s.as_u16() == 503 => {
@@ -241,9 +257,9 @@ pub(crate) struct Info {
 }
 
 /// Asks for the first byte, which shows the size and whether the site sends pieces.
-pub(crate) async fn probe(client: &reqwest::Client, url: Url, visit: &Visit) -> Result<Info, Fail> {
+pub(crate) async fn probe(http: &Http, url: Url, visit: &Visit) -> Result<Info, Fail> {
     let first_byte = HeaderMap::from_iter([(header::RANGE, HeaderValue::from_static("bytes=0-0"))]);
-    let (response, at_home) = fetch(client, url.clone(), &url, visit, &first_byte, true).await?;
+    let (response, at_home) = fetch(http, url.clone(), &url, visit, &first_byte, true).await?;
     let headers = response.headers();
     let (size, ranges) = match response.status().as_u16() {
         206 => {
@@ -350,6 +366,23 @@ mod tests {
         assert!(!lost_protection(&url("https://a.example"), &url("https://b.example")));
         assert!(Fail::Unprotected.hopeless(), "asking again can't help");
         assert_eq!(Fail::Unprotected.problem(), Problem::Other { message: UNPROTECTED.into() });
+    }
+
+    #[tokio::test]
+    async fn z38_a_name_that_leads_inside_is_not_asked() {
+        let door = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let link = Url::parse(&format!("http://localhost:{}/x", door.local_addr().unwrap().port())).unwrap();
+        let ask = async |guard| {
+            let http = client(Duration::from_secs(1), guard).unwrap();
+            probe(&http, link.clone(), &Visit::default()).await.err()
+        };
+        let no = ask(Guard::On).await.unwrap();
+        assert!(matches!(no, Fail::Inside) && no.hopeless() && no.message() == INSIDE);
+        let nobody = tokio::time::timeout(Duration::from_millis(50), door.accept()).await;
+        assert!(nobody.is_err(), "somebody knocked");
+        // On the computer of a person it is theirs to decide.
+        let (asked, came) = tokio::join!(ask(Guard::Off), door.accept());
+        assert!(came.is_ok() && !matches!(asked, Some(Fail::Inside)));
     }
 
     #[test]

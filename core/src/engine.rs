@@ -1,4 +1,5 @@
 //! The list of downloads: what the window asks for, and the clock that starts them.
+use crate::guard::Guard;
 use crate::limit::Limiter;
 use crate::names::{self, PART_SUFFIX};
 use crate::parts::UNKNOWN;
@@ -39,6 +40,8 @@ pub struct Tuning {
     pub clock: Arc<dyn Fn() -> Moment + Send + Sync>,
     /// Fetches files from servers. Without it only links of the web are taken.
     pub remote: Option<Arc<dyn Remote>>,
+    /// On a server sites must not lead into its network.
+    pub guard: Guard,
 }
 
 impl Default for Tuning {
@@ -51,6 +54,7 @@ impl Default for Tuning {
             before_create: Arc::new(|_| {}),
             clock: Arc::new(queue::here_and_now),
             remote: None,
+            guard: Guard::Off,
         }
     }
 }
@@ -202,7 +206,7 @@ pub(crate) struct Shared {
     pub ended: Notify,
     /// The window may call from a thread of its own.
     pub runtime: Handle,
-    pub http: reqwest::Client,
+    pub http: crate::guard::Http,
     pub limit: Limiter,
     pub tuning: Tuning,
     dir: PathBuf,
@@ -281,7 +285,7 @@ impl Engine {
         }
         let settings: Settings = store::load(dir, SETTINGS).map_err(folder)?;
         let records: Vec<Record> = store::load(dir, DOWNLOADS).map_err(folder)?;
-        let http = link::client(tuning.read_timeout)
+        let http = link::client(tuning.read_timeout, tuning.guard)
             .map_err(|_| Error::new("ZDM couldn't set up secure connections on this computer."))?;
         let next_id = records.iter().map(|r| r.d.id.0).max().unwrap_or(0) + 1;
         let mut jobs: Vec<Job> = records.into_iter().map(Job::new).collect();

@@ -643,6 +643,10 @@
  "changelog": [
   {
    "date": "2026-12-26",
+   "change": "ZDM Server downloads by itself, while the computers of its people are off, and ZDM takes its invitations. Left of 0.4.0: ZDM and the browser send links to it, its own sign-in, the packages for ZerOS and Linux, Jellyfin and Transmission."
+  },
+  {
+   "date": "2026-12-26",
    "change": "ZDM Server is a program with a page: folders, people, log and settings. Downloads on the server, ZDM's side of an invitation, and the packages follow."
   },
   {
