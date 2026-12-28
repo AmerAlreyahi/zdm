@@ -1,0 +1,36 @@
+# ZDM Server with Docker alone. The page (7420) is only on the server itself: open it there or through SSH, see docs/SERVER.md.
+# Ports 7422 and 7423 are encrypted and check by themselves who comes.
+# Before the first start: mkdir -p data && sudo chown 1000:1000 data. The user 1000 also has to be able to write in the shared folders.
+name: zdm-server
+services:
+  zdm-server:
+    image: ghcr.io/ameralreyahi/zdm-server:0.1.0
+    container_name: zdm-server
+    restart: unless-stopped
+    user: "1000:1000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    ports:
+      # Only on the server itself. It isn't encrypted, so it must not be on the network.
+      - target: 7420
+        host_ip: 127.0.0.1
+        published: "7420"
+        protocol: tcp
+      - target: 7422
+        published: "7422"
+        protocol: tcp
+      - target: 7423
+        published: "7423"
+        protocol: tcp
+    volumes:
+      - type: bind
+        source: ./data
+        target: /data
+      # Only what stands here can be shared on the page. Add a line for each folder you want to share.
+      - type: bind
+        source: /srv/downloads
+        target: /shares/Downloads
+      - type: bind
+        source: /srv/media
+        target: /shares/Media
