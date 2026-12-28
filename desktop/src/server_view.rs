@@ -3,7 +3,7 @@ use iced::widget::{Column, Row, column, container, row};
 use iced::{Alignment, Element, Length};
 use zdm_protocol::Id;
 use zdm_servers::{Entry, Kind as What, Protocol};
-use zdm_ui_kit::{Button, Icon, Kind, Level, MenuEntry, Tone, dim, gap};
+use zdm_ui_kit::{Button, Icon, Kind, Level, MenuEntry, Tone, dim, gap, turned};
 
 use crate::app::{App, Message as AppMessage, Page};
 use crate::servers::{FILES, Live, Message, Part, Saved, Status, above, join, way_to};
@@ -240,7 +240,8 @@ fn way<'a>(app: &'a App, id: u32, live: &'a Live) -> Element<'a, AppMessage> {
     }
     let again = Some(say(Message::Look(id, Some(live.folder.clone()))));
     let again = ui.icon_button(Button::Plain, Icon::Refresh, words::LOOK_AGAIN(), dim::CONTROL, again);
-    let crumbs = container(crumbs).width(Length::Fill).clip(true);
+    // A path goes from left to right in every language.
+    let crumbs = container(turned(crumbs)).width(Length::Fill).clip(true);
     let press = |message| Some(AppMessage::Uploads(message));
     let new = ui.button(Button::Plain, Some(Icon::Plus), words::NEW_FOLDER(), press(Upload::AskFolder(id)));
     let send = ui.button(Button::Plain, Some(Icon::Upload), words::UPLOAD(), press(Upload::Pick(id)));

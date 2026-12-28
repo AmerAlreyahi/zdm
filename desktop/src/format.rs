@@ -129,7 +129,7 @@ pub fn clock(at: i64) -> String {
 /// "25 December 2026, 15:17"
 pub fn date_and_time(at: i64) -> String {
     local(at).map_or(String::new(), |t| {
-        format!("{} {} {}, {}", t.day(), words::month(t.month0()), t.year(), clock(at))
+        words::both(&format!("{} {} {}", t.day(), words::month(t.month0()), t.year()), &clock(at))
     })
 }
 
@@ -137,7 +137,7 @@ pub fn date_and_time(at: i64) -> String {
 pub fn day(at: i64, now: i64) -> String {
     let (Some(t), Some(today)) = (local(at), local(now)) else { return String::new() };
     match (today.date_naive() - t.date_naive()).num_days() {
-        0 => format!("{}, {}", words::TODAY(), clock(at)),
+        0 => words::both(words::TODAY(), &clock(at)),
         1 => words::YESTERDAY().into(),
         _ if t.year() == today.year() => format!("{} {}", t.day(), words::month(t.month0())),
         _ => format!("{} {} {}", t.day(), words::month(t.month0()), t.year()),

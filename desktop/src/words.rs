@@ -58,6 +58,16 @@ words! {
     YESTERDAY,
 }
 
+/// "Today, 14:02". The comma isn't the same everywhere.
+pub fn both(first: &str, second: &str) -> String {
+    say!("both", first = first, second = second)
+}
+
+/// "Black and gold"
+pub fn theme(key: &str) -> String {
+    lang::filled(&format!("theme-{key}"), &Default::default())
+}
+
 /// 0 is January.
 pub fn month(n: u32) -> String {
     say!(&format!("month-{}", n + 1))
@@ -553,7 +563,7 @@ pub fn problem(problem: &Problem) -> String {
         Problem::WrongChecksum => say!("checksum-why"),
         Problem::Unreachable => say!("unreachable-why"),
         Problem::SignIn => say!("sign-in-why"),
-        Problem::Other { message } => message.clone(),
+        Problem::Other { message } => engine(message),
     }
 }
 
@@ -974,21 +984,34 @@ pub fn more_files(count: usize) -> String {
     say!("more-files", count)
 }
 
+/// What the engine says. Some of it has something of its own in it.
+pub fn engine(said: &str) -> String {
+    if let Some(name) = said.strip_prefix("It broke off. The file from before may now be called ") {
+        say!("broke-off", name)
+    } else if let Some(why) = said.strip_prefix("The server said: ") {
+        say!("server-other", why = lang::known(why))
+    } else if let Some(why) = said.strip_prefix("The update couldn't be saved: ") {
+        say!("update-not-saved", why)
+    } else {
+        lang::known(said)
+    }
+}
+
 pub fn server_problem(problem: &ServerProblem) -> String {
     match problem {
         ServerProblem::NewKey { .. } => say!("server-new-key"),
         ServerProblem::KeyChanged { .. } => say!("server-key-changed"),
         ServerProblem::Refused => say!("server-refused"),
         ServerProblem::KeyLocked { .. } => say!("server-key-locked"),
-        ServerProblem::KeyUnreadable(why) => say!("server-key-unreadable", why),
+        ServerProblem::KeyUnreadable(why) => say!("server-key-unreadable", why = engine(why)),
         ServerProblem::NoAgent => say!("server-no-agent"),
         ServerProblem::SecondStep => say!("server-second-step"),
-        ServerProblem::Unreachable(why) => say!("server-unreachable", why),
+        ServerProblem::Unreachable(why) => say!("server-unreachable", why = engine(why)),
         ServerProblem::NotFound => say!("server-not-found"),
         ServerProblem::NotAllowed => say!("server-not-allowed"),
         ServerProblem::Exists => say!("server-exists"),
-        ServerProblem::Here(why) => say!("server-here", why),
+        ServerProblem::Here(why) => say!("server-here", why = engine(why)),
         ServerProblem::Stopped => say!("server-stopped"),
-        ServerProblem::Other(why) => say!("server-other", why),
+        ServerProblem::Other(why) => say!("server-other", why = engine(why)),
     }
 }

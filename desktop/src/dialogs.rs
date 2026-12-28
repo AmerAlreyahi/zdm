@@ -156,7 +156,7 @@ pub fn inside(home: &str, category: Option<Category>) -> String {
     if home.is_empty() {
         return String::new();
     }
-    Path::new(home).join(category.name()).display().to_string()
+    Path::new(home).join(category.folder()).display().to_string()
 }
 
 fn is_sha256(words: &str) -> bool {
@@ -551,7 +551,7 @@ fn add_view<'a>(app: &'a App, to: Say, add: &'a Add) -> Element<'a, AppMessage> 
             let large = probe.size.map_or_else(|| words::UNKNOWN_SIZE().to_string(), format::size);
             let how = if probe.resumable { words::RESUMABLE() } else { words::NOT_RESUMABLE() };
             let good = ui.status(Icon::Check, words::FOUND(), Tone::Good);
-            Some(file_line(ui, &probe.name, format!("{large}, {how}"), good))
+            Some(file_line(ui, &probe.name, words::both(&large, how), good))
         }
     };
     // Together in one place, so that the fields below don't move to another one while somebody writes in them.

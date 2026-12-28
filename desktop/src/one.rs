@@ -2,7 +2,7 @@
 use iced::widget::{Column, column, container, row};
 use iced::{Alignment, Element, Length, Padding};
 use zdm_protocol::{Download, State};
-use zdm_ui_kit::{Button, Icon, Kind, Level, Line, Piece, Tone, Ui, dim, gap};
+use zdm_ui_kit::{Button, Icon, Kind, Level, Line, Piece, Tone, Ui, dim, gap, turned};
 
 use crate::app::{App, Message, Page};
 use crate::kinds::{host, kind};
@@ -117,7 +117,8 @@ fn speed<'a>(app: &App, d: &Download) -> Element<'a, Message> {
         ui.text(words::SPEED(), Kind::Title, ui.t.fg),
         figure.spacing(gap::XL).align_y(Alignment::End),
         ui.chart(line, dim::CHART),
-        ui.between(end(words::TWO_MINUTES_AGO()), end(words::NOW())),
+        // As the curve, which goes from left to right.
+        turned(ui.between(end(words::TWO_MINUTES_AGO()), end(words::NOW()))),
     ];
     ui.card(body.spacing(gap::L)).height(Length::Fill).into()
 }
@@ -149,7 +150,7 @@ fn arrival<'a>(app: &App, d: &Download) -> Element<'a, Message> {
 
 pub fn view<'a>(app: &'a App, d: &'a Download) -> Element<'a, Message> {
     let ui = app.ui;
-    let below = format!("{}, {}", kind(picture_name(d)), words::from(&size_words(d), &host(&d.url)));
+    let below = words::both(kind(picture_name(d)), &words::from(&size_words(d), &host(&d.url)));
     let names =
         column![ui.cut(d.name.as_str(), Kind::PageTitle, ui.t.fg), ui.cut(below, Kind::Plain, ui.t.fg_2)];
     let show = Message::ShowFolder(d.id);

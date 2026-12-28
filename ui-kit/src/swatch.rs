@@ -74,6 +74,7 @@ impl Ui {
     pub fn swatch<'a, M: Clone + 'a>(
         self,
         theme: &'static Theme,
+        about: String,
         name: &'a str,
         page: &'a str,
         on: bool,
@@ -87,7 +88,7 @@ impl Ui {
         });
         let words = row![
             self.text(theme.name, Kind::Name, t.fg),
-            container(self.text(theme.words, Kind::Micro, t.fg_3)).width(Length::Fill),
+            container(self.text(about, Kind::Micro, t.fg_3)).width(Length::Fill),
             mark,
         ];
         let words = container(words.spacing(9).align_y(Alignment::Center)).padding([0, 4]);

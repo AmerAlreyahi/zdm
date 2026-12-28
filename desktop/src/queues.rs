@@ -96,7 +96,7 @@ pub fn group<'a>(app: &App, queue: &Queue) -> Element<'a, AppMessage> {
     let waits = app.list.iter().any(|d| d.queue == Some(id) && d.state == State::Scheduled);
     let hours = words::hours(&format::hour_and_minute(queue.from), &format::hour_and_minute(queue.until));
     let hours = match days(queue.days) {
-        Some(days) => format!("{hours}, {days}"),
+        Some(days) => words::both(&hours, &days),
         None => hours,
     };
     let title =

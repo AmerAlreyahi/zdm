@@ -153,10 +153,10 @@ fn says(rule: &Rule, queues: &[Queue]) -> String {
         queue.map(|q| words::always_in(&q.name)),
     ];
     let parts: Vec<String> = parts.into_iter().flatten().collect();
-    let mut all = if parts.is_empty() { words::RULE_EMPTY().into() } else { parts.join(", ") };
-    // Whichever comes first begins the sentence.
-    all[..1].make_ascii_uppercase();
-    all
+    let all = if parts.is_empty() { words::RULE_EMPTY().into() } else { parts.join(words::COMMA()) };
+    // Whichever comes first begins the sentence. A letter can be longer than one byte.
+    let mut letters = all.chars();
+    letters.next().into_iter().flat_map(char::to_uppercase).chain(letters).collect()
 }
 
 /// The rules in the settings.

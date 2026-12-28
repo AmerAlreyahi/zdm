@@ -14,8 +14,18 @@ pub struct Language {
     source: &'static str,
 }
 
-pub const ALL: &[Language] =
-    &[Language { code: "en", name: "English", source: include_str!("../lang/en.ftl") }];
+macro_rules! languages {
+    ($($code:literal $name:literal,)*) => {
+        pub const ALL: &[Language] =
+            &[$(Language { code: $code, name: $name, source: include_str!(concat!("../lang/", $code, ".ftl")) }),*];
+    };
+}
+
+// English first, the others by their own name.
+languages! {
+    "en" "English",
+    "ar" "العربية",
+}
 
 struct Loaded {
     bundle: FluentBundle<FluentResource>,
@@ -72,7 +82,9 @@ fn fits(wanted: impl IntoIterator<Item = String>) -> usize {
 /// By its code. Without one, or with one ZDM doesn't have, that of the computer.
 pub fn choose(code: Option<&str>) {
     let place = code.and_then(|code| ALL.iter().position(|l| l.code == code));
-    CHOSEN.store(place.unwrap_or_else(|| fits(sys_locale::get_locales())), Ordering::Relaxed);
+    let place = place.unwrap_or_else(|| fits(sys_locale::get_locales()));
+    CHOSEN.store(place, Ordering::Relaxed);
+    zdm_ui_kit::set_rtl(is_rtl(ALL[place].code));
 }
 
 fn is_rtl(code: &str) -> bool {
@@ -83,6 +95,14 @@ fn is_rtl(code: &str) -> bool {
 pub fn text(name: &'static str) -> &'static str {
     let from = |n| loaded(n).plain.get(name).copied();
     from(CHOSEN.load(Ordering::Relaxed)).or_else(|| from(0)).unwrap_or(name)
+}
+
+/// Something the engine said, in the language of the window. What it isn't known to say, such as the words of a server,
+/// stays as it is.
+pub fn known(said: &str) -> String {
+    let same = |a: &str| a.replace('\'', "’") == said.replace('\'', "’");
+    let name = loaded(0).plain.iter().find(|(name, text)| name.starts_with("ENGINE_") && same(text));
+    name.map_or(said, |(name, _)| text(name)).into()
 }
 
 /// A text with something to fill in, by its name in the file.
@@ -155,7 +175,51 @@ mod tests {
         // Some are chosen first and said afterwards.
         used.extend(source.split('"').skip(1).step_by(2).map(String::from));
         used.extend((1..=12).map(|n| format!("month-{n}")).chain((1..=7).map(|n| format!("weekday-{n}"))));
+        used.extend(zdm_ui_kit::THEMES.iter().map(|t| format!("theme-{}", t.key)));
+        used.extend(engine().into_iter().filter_map(|said| {
+            let same = |text: &&str| text.replace('\'', "’") == said.replace('\'', "’");
+            let name = loaded(0).plain.iter().find(|(name, text)| name.starts_with("ENGINE_") && same(text));
+            name.map(|(name, _)| name.to_lowercase().replace('_', "-"))
+        }));
         used
+    }
+
+    /// Whatever looks like a sentence in the source of the engine, the servers and the updates.
+    fn engine() -> BTreeSet<String> {
+        let mut all = BTreeSet::new();
+        for part in ["core", "servers", "update"] {
+            let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(part).join("src");
+            for file in std::fs::read_dir(folder).unwrap().map(|f| f.unwrap().path()) {
+                if file.extension().is_none_or(|e| e != "rs") || file.ends_with("tests.rs") {
+                    continue;
+                }
+                let source = std::fs::read_to_string(&file).unwrap().replace("\r\n", "\n");
+                let source = source.split("#[cfg(test)]\nmod").next().unwrap();
+                let code = source.lines().filter(|l| !l.trim_start().starts_with("//"));
+                let code = code.collect::<Vec<_>>().join("\n").replace("\\\"", "");
+                for said in code.split('"').skip(1).step_by(2) {
+                    // Some go on in the next line.
+                    let said = said.split("\\\n").map(str::trim_start).collect::<String>();
+                    let sentence = said.starts_with(|c: char| c.is_ascii_uppercase()) && said.contains(' ');
+                    let other = said.contains(['=', '$', '{', '\n'])
+                        || ["LIST -a", "Zero Download Manager"].contains(&&*said);
+                    if sentence && !other {
+                        all.insert(said);
+                    }
+                }
+            }
+        }
+        all
+    }
+
+    #[test]
+    fn z51_the_engine_says_nothing_only_in_english() {
+        let all = engine();
+        assert!(all.len() > 70, "only {}", all.len());
+        let texts: Vec<String> = loaded(0).plain.values().map(|t| t.replace('\'', "’")).collect();
+        let missing: Vec<_> = all.iter().filter(|s| !texts.contains(&s.replace('\'', "’"))).collect();
+        assert!(missing.is_empty(), "not in en.ftl: {missing:?}");
+        assert_eq!(known("Whatever a server says"), "Whatever a server says");
     }
 
     #[test]
@@ -173,6 +237,7 @@ mod tests {
         let fits = |wanted: &[&str]| ALL[fits(wanted.iter().map(|w| w.to_string()))].code;
         assert_eq!(fits(&["en-GB"]), "en");
         assert_eq!(fits(&["tlh", "en_US"]), "en");
+        assert_eq!(fits(&["ar-SA", "en"]), "ar");
         assert_eq!(fits(&["tlh"]), "en", "nothing fits");
         assert_eq!(fits(&[]), "en");
     }

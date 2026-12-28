@@ -366,7 +366,7 @@ fn system_line(now: &Reading) -> String {
         .into_iter()
         .filter(|w| !w.is_empty())
         .collect::<Vec<_>>()
-        .join(", ")
+        .join(words::COMMA())
 }
 
 pub fn docker<'a>(app: &'a App, id: u32) -> Element<'a, AppMessage> {

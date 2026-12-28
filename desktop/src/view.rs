@@ -2,7 +2,7 @@
 use iced::Element;
 use iced::widget::stack;
 use zdm_protocol::{Download, State};
-use zdm_ui_kit::{Icon, Inert, Line, MenuEntry, Nav, Shell};
+use zdm_ui_kit::{Icon, Inert, Line, MenuEntry, Nav, Shell, turned};
 
 use crate::app::{App, Message, Page};
 use crate::kinds::Category;
@@ -29,8 +29,8 @@ pub fn view(app: &App) -> Element<'_, Message> {
         .push(
             app.drop_place().filter(|_| app.files_over).map(|(_, folder)| server_view::let_go(app, &folder)),
         )
-        .push(app.dialog.as_ref().map(|dialog| dialogs::view(app, dialog)))
-        .push(app.notice.clone().map(|why| app.ui.toast(why, words::CLOSE(), Message::CloseNotice)))
+        .push(app.dialog.as_ref().map(|dialog| turned(dialogs::view(app, dialog))))
+        .push(app.notice.clone().map(|why| turned(app.ui.toast(why, words::CLOSE(), Message::CloseNotice))))
         .into()
 }
 

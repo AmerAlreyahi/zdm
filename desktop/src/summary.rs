@@ -84,7 +84,7 @@ fn numbers<'a>(ui: Ui, all: &[&Download], columns: usize) -> Element<'a, Message
 
 fn title<'a>(app: &App, d: &Download, style: Kind) -> Element<'a, Message> {
     let ui = app.ui;
-    let below = format!("{}, {}", kind(picture_name(d)), size_words(d));
+    let below = words::both(kind(picture_name(d)), &size_words(d));
     let names = column![ui.cut(d.name.as_str(), style, ui.t.fg), ui.text(below, Kind::Micro, ui.t.fg_3)];
     row![picture(app, d, dim::FILE_L), names].spacing(gap::L).align_y(Alignment::Center).into()
 }

@@ -171,7 +171,7 @@ pub fn settings(app: &App) -> Element<'_, app::Message> {
         State::Newest => (Tone::Good, words::NEWEST().into()),
         State::Found(release) => (Tone::Good, words::update_ready(&release.version)),
         State::Fetching(_) => (Tone::Plain, words::FETCHING_UPDATE().into()),
-        State::Trouble(e) => (Tone::Warn, e.to_string()),
+        State::Trouble(e) => (Tone::Warn, words::engine(&e.to_string())),
     };
     let busy = matches!(app.updates.state, State::Looking | State::Fetching(_));
     let press = match app.updates.state {

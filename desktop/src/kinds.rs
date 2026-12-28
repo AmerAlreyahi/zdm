@@ -25,6 +25,17 @@ impl Category {
         }
     }
 
+    /// The folder on the disk. It has the same name in every language: files would be in two places after a change.
+    pub fn folder(self) -> &'static str {
+        match self {
+            Self::Programs => "Programs",
+            Self::Archives => "Archives",
+            Self::Video => "Video",
+            Self::Music => "Music",
+            Self::Documents => "Documents",
+        }
+    }
+
     pub fn of(name: &str) -> Self {
         match end(name).as_str() {
             "exe" | "msi" | "appimage" | "dmg" | "pkg" | "deb" | "rpm" | "apk" | "iso" | "img" => {

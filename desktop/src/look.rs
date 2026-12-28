@@ -19,7 +19,14 @@ fn themes(app: &App, light: bool) -> Element<'_, Message> {
     let here = if light { &app.prefs.day } else { &app.prefs.night };
     let all: Vec<&'static Theme> = THEMES.iter().filter(|t| t.light == light).collect();
     let swatch = |t: &&'static Theme| {
-        ui.swatch(t, words::APP(), words::DOWNLOADS(), t.key == here, Message::Theme(t.key))
+        ui.swatch(
+            t,
+            words::theme(t.key),
+            words::APP(),
+            words::DOWNLOADS(),
+            t.key == here,
+            Message::Theme(t.key),
+        )
     };
     let rows =
         all.chunks(IN_A_ROW).map(|some| Row::with_children(some.iter().map(swatch)).spacing(gap::M).into());

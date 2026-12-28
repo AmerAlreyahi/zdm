@@ -393,7 +393,7 @@ fn table<'a>(app: &'a App, id: u32, sync: &'a Sync, found: &'a Found) -> Element
     let rows = ui.scroll(Column::new().push(rows).push(more)).height(Length::Fill);
     let tab = |words: &str, act: Option<Act>| {
         let count = act.map_or(found.changes.len(), |act| found.count(act));
-        (format!("{words}, {count}"), sync.show == act, say(Message::Show(id, act)))
+        (words::counted(words, count), sync.show == act, say(Message::Show(id, act)))
     };
     let send = if found.down { words::GET() } else { words::SEND() };
     let mut tabs = vec![tab(words::ALL(), None), tab(send, Some(Act::Send))];

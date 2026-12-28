@@ -7,6 +7,7 @@ use iced::{Alignment, Border, Color, Element, Length, Padding, widget};
 use crate::SANS;
 use crate::focus::{Focus, Writing};
 use crate::icons::{Icon, icon};
+use crate::mirror::is_rtl;
 use crate::tokens::{RADIUS, dim, gap};
 use crate::ui::{Kind, Ui};
 
@@ -70,6 +71,9 @@ impl Ui {
             .line_height(LineHeight::Absolute(20.0.into()))
             .padding(Padding::from([7, 12]).left(left))
             .style(self.input_style(t.sunk, t.edge, RADIUS));
+        if is_rtl() {
+            input = input.align_x(iced::alignment::Horizontal::Right);
+        }
         if let Some(id) = field.id {
             input = input.id(widget::Id::new(id));
         }
@@ -170,6 +174,8 @@ impl Ui {
     {
         let t = self.t;
         let at = chosen.as_ref().and_then(|c| options.iter().position(|o| o == c));
+        let label = chosen.as_ref().map(ToString::to_string).unwrap_or_default();
+        let ink = if is_rtl() { Color::TRANSPARENT } else { t.fg };
         let list = pick_list(options.clone(), chosen, on_pick.clone())
             .width(Length::Fill)
             .padding(Padding::from([7, 12]).right(32))
@@ -178,7 +184,7 @@ impl Ui {
             .text_line_height(LineHeight::Absolute(20.0.into()))
             .handle(pick_list::Handle::None)
             .style(move |_, status| pick_list::Style {
-                text_color: t.fg,
+                text_color: ink,
                 placeholder_color: t.fg_3,
                 handle_color: t.fg_2,
                 background: t.sunk.into(),
@@ -196,7 +202,13 @@ impl Ui {
                 selected_background: t.soft.into(),
                 shadow: iced::Shadow::default(),
             });
-        let arrow = row![Space::new().width(Length::Fill), icon(Icon::Down, dim::ICON_S, t.fg)];
+        // The list can only write its choice from the left. From right to left it stands beside it, and that one isn't seen.
+        let says = is_rtl().then(|| self.text(label, Kind::Plain, t.fg));
+        let arrow = row![].push(says).push(Space::new().width(Length::Fill)).push(icon(
+            Icon::Down,
+            dim::ICON_S,
+            t.fg,
+        ));
         let face = stack![list, container(arrow).padding([0, 12]).center_y(dim::CONTROL)];
         let on_key = move |key: &Key| {
             let next = match (key, at) {

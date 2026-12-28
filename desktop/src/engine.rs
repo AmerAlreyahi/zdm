@@ -30,7 +30,7 @@ macro_rules! each {
 }
 
 fn said<T, E: std::fmt::Display>(answer: Result<T, E>) -> Result<T, String> {
-    answer.map_err(|e| e.to_string())
+    answer.map_err(|e| words::engine(&e.to_string()))
 }
 
 fn off<T>() -> Result<T, String> {

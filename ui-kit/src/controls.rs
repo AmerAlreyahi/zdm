@@ -6,6 +6,7 @@ use iced::{Border, Color, Element, Length, Padding};
 use crate::draw::Track;
 use crate::focus::Focus;
 use crate::icons::{Icon, icon};
+use crate::mirror::is_rtl;
 use crate::tokens::{RADIUS, gap};
 use crate::ui::{Kind, Tone, Ui};
 
@@ -72,6 +73,22 @@ impl Ui {
         let bar = if tone == Tone::Plain { t.accent } else { self.tone(tone) };
         // A bar that stands still is paler, like everything that is off.
         let fade = if tone == Tone::Quiet { 0.45 } else { 1.0 };
+        if is_rtl() {
+            let (ground, bar) = (t.edge.scale_alpha(fade), bar.scale_alpha(fade));
+            let round = move |color: Color| {
+                move |_: &iced::Theme| container::Style {
+                    background: Some(color.into()),
+                    border: Border::default().rounded(height / 2.0),
+                    ..container::Style::default()
+                }
+            };
+            let part = part.clamp(0.0, 1.0);
+            let full =
+                portion(part).map(|w| container(Space::new()).width(w).height(height).style(round(bar)));
+            let left = portion(1.0 - part).map(|w| Space::new().width(w));
+            let ground = container(Space::new()).width(Length::Fill).height(height).style(round(ground));
+            return stack![ground, row![].push(full).push(left)].into();
+        }
         progress_bar(0.0..=1.0, part)
             .girth(height)
             .style(move |_| progress_bar::Style {
