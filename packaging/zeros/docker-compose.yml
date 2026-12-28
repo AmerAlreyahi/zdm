@@ -1,19 +1,22 @@
-# ZDM Server on ZerOS. The page (7420) lies behind the sign-in of ZerOS and asks for its key once in each browser. The key stands in
-# /DATA/AppData/zdm-server/page_key. Ports 7422 and 7423 are encrypted and check by themselves who comes.
+# ZDM Server for ZerOS: Store, Custom apps, Create custom app. ZerOS puts its sign-in before the page, which also asks for its
+# key once in each browser: `sudo docker exec zdm-server zdm-server page` in the Terminal of ZerOS shows it.
+# Ports 7422 and 7423 are encrypted and check by themselves who comes.
+# With Docker alone take ../docker/docker-compose.yml: here the page would be open to the network.
 name: zdm-server
 services:
   zdm-server:
     image: ghcr.io/ameralreyahi/zdm-server:0.1.0
     container_name: zdm-server
     restart: unless-stopped
-    user: "1000:1000"
+    # ZerOS makes shared folders for root, and nobody else can write in them. Without any capability this root is only
+    # their owner: it sees nothing but the folders below, and can't change whose a file is.
+    user: "0:0"
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     ports:
-      # Only on the server itself. ZerOS opens it from there, behind its sign-in.
+      # ZerOS moves it to the server itself and opens it behind its sign-in. With an address of its own it couldn't.
       - target: 7420
-        host_ip: 127.0.0.1
         published: "7420"
         protocol: tcp
       - target: 7422

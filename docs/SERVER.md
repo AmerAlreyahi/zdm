@@ -17,16 +17,32 @@ sudo apt install ./zdm-server_0.1.0_amd64.deb
 
 It runs from now on, also after a restart, as a user of its own that may do nothing else on this server.
 
-### On ZerOS, or with Docker
+### On ZerOS
 
-[This recipe](../packaging/zeros/docker-compose.yml) works on a PC and on a Raspberry Pi, from the first release on. Before you start it, add a
-line under `volumes` for each folder you want to share: ZDM Server sees nothing else. On the page they are called `/shares/…`.
+From the first release on, on a PC and on a Raspberry Pi:
 
-The page lies behind the sign-in of ZerOS. It also asks for its key, once in each browser. The key stands in the file `page_key` in the folder
-`AppData/zdm-server`, which you can open in the file manager, or run `docker exec zdm-server zdm-server page`.
+1. Open the **Store**, then **Custom apps** and **Create custom app**.
+2. Call it `ZDM Server` and paste [this recipe](../packaging/zeros/docker-compose.yml). Add a line under `volumes` for each other folder you want to
+   share: ZDM Server sees nothing else.
+3. Press **Review**, then **Install app**. ZerOS mentions the shared folders.
+4. Press **Open**. The page lies behind the sign-in of ZerOS and also asks for its key, once in each browser. In the **Terminal** of ZerOS this shows it:
 
-In ZerOS, paste the recipe as your own Compose file. **With plain Docker** it works too: the page is only on the server itself, and you open it
-through SSH as below.
+```bash
+sudo docker exec zdm-server zdm-server page
+```
+
+On the page, share `/shares/Downloads` and the others. Invitations carry the address you opened the page with.
+
+### With Docker alone
+
+Take [the other recipe](../packaging/docker/docker-compose.yml): with it the page is only on the server itself, since it isn't encrypted. Change the
+folders in it to yours, and let the user 1000 write in them:
+
+```bash
+mkdir -p data && sudo chown 1000:1000 data && docker compose up -d
+```
+
+`docker exec zdm-server zdm-server page` shows the key. Open the page through SSH, as below.
 
 ## Open its page
 

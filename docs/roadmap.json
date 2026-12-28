@@ -456,7 +456,7 @@
    "items": [
     {
      "id": "Z-51",
-     "title": "Arabic everywhere, read by a native speaker",
+     "title": "Many languages, Arabic among them, each read by a native speaker",
      "status": "todo"
     },
     {
@@ -641,6 +641,10 @@
  ],
  "archive": [],
  "changelog": [
+  {
+   "date": "2026-12-28",
+   "change": "ZDM Server installed through the page of a real ZerOS 1.7: with the old recipe the page couldn't be opened and shared folders not written. Both fixed; Docker alone has a recipe of its own. Owner: many languages, not only Arabic, after 0.1.0."
+  },
   {
    "date": "2026-12-26",
    "change": "Owner: Arabic comes after 0.1.0. A test picture shows that the window draws it correctly; the mirrored layout and the texts are still to do."

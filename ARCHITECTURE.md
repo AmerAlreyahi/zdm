@@ -101,8 +101,8 @@ folders to share. Sync also copies mistakes and deletions, so it isn't a backup.
 
 | Topic | Plan |
 |---|---|
-| Page | Port behind the ZerOS sign-in. ZerOS puts its sign-in before each app's web port, so no second login |
-| Folders | `/DATA/Downloads`, `/DATA/Media` and others the owner picks. Own data in `${APP_DATA_DIR}`. User 1000:1000, so Jellyfin can read the files |
+| Page | Port behind the ZerOS sign-in. ZerOS puts its sign-in before each app's web port, but only if the recipe gives that port no address of its own |
+| Folders | `/DATA/Downloads`, `/DATA/Media` and others the owner picks. Own data in `${APP_DATA_DIR}`. ZerOS makes shared folders for root, so there it runs as root without any capability; with Docker alone as user 1000. Jellyfin can read the files either way |
 | ZDM connections | Port 7422, SSH keys. ZerOS doesn't protect non-web ports, so ZDM must do this itself |
 | FileZilla | Port 7423, SFTP with name and password. Off until someone needs it. No plain FTP |
 | From outside | Tailscale. No port opened on the router |
