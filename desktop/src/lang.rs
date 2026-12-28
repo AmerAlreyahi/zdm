@@ -26,7 +26,15 @@ languages! {
     "en" "English",
     "ar" "العربية",
     "de" "Deutsch",
+    "es" "Español",
     "fr" "Français",
+    "id" "Bahasa Indonesia",
+    "pt-BR" "Português (Brasil)",
+    "tr" "Türkçe",
+    "ru" "Русский",
+    "hi" "हिन्दी",
+    "ja" "日本語",
+    "zh-CN" "简体中文",
 }
 
 struct Loaded {

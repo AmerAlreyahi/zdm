@@ -63,6 +63,11 @@ pub fn both(first: &str, second: &str) -> String {
     say!("both", first = first, second = second)
 }
 
+/// One after another. Chinese and Japanese put no space between them.
+fn sentences(says: Vec<String>) -> String {
+    says.join(" ").replace("。 ", "。")
+}
+
 /// "Black and gold"
 pub fn theme(key: &str) -> String {
     lang::filled(&format!("theme-{key}"), &Default::default())
@@ -535,7 +540,7 @@ pub fn remove_sub(unfinished: usize, here: Option<&str>, finished: usize) -> Str
         1 => says.push(say!("leaves-one")),
         _ => says.push(say!("leaves-several")),
     }
-    says.join(" ")
+    sentences(says)
 }
 
 words! {
@@ -954,7 +959,7 @@ pub fn not_sent(name: &str, count: usize, why: &str) -> String {
 pub fn left_out(count: usize, more: bool) -> String {
     let count = (count > 0).then(|| say!("left-out", count));
     let more = more.then(|| say!("more-than-once"));
-    count.into_iter().chain(more).collect::<Vec<_>>().join(" ")
+    sentences(count.into_iter().chain(more).collect::<Vec<_>>())
 }
 
 pub fn kind_of(kind: Protocol) -> &'static str {
@@ -987,7 +992,7 @@ pub fn files_added(failed: usize, all: usize, closed: usize, more: bool) -> Stri
     if more {
         says.push(say!("added-more"));
     }
-    says.join(" ")
+    sentences(says)
 }
 
 pub fn more_files(count: usize) -> String {
