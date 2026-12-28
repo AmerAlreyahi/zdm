@@ -341,7 +341,7 @@ reading = جارٍ القراءة…
 no-status = لا توجد حالة هنا
 no-status-sub = لا يستطيع ZDM قراءتها إلا على خوادم Linux.
 processor = المعالج
-processor-average = المعالج، المتوسط
+processor-average = متوسط المعالج
 memory = الذاكرة
 network = الشبكة
 running-for = يعمل منذ
@@ -935,6 +935,8 @@ also-delete =
         [many] احذف أيضًا { $files } ملفًا مكتملًا، { $size }
        *[other] احذف أيضًا { $files } ملف مكتمل، { $size }
     }
+date-this-year = { $day } { $month }
+date = { $day } { $month } { $year }
 month-1 = يناير
 month-2 = فبراير
 month-3 = مارس

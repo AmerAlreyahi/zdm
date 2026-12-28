@@ -25,6 +25,8 @@ macro_rules! languages {
 languages! {
     "en" "English",
     "ar" "العربية",
+    "de" "Deutsch",
+    "fr" "Français",
 }
 
 struct Loaded {

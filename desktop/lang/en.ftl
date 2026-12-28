@@ -732,6 +732,8 @@ also-delete =
         [one] Also delete the finished file, { $size }
        *[other] Also delete the { $files } finished files, { $size }
     }
+date-this-year = { $day } { $month }
+date = { $day } { $month } { $year }
 month-1 = January
 month-2 = February
 month-3 = March

@@ -69,8 +69,18 @@ pub fn theme(key: &str) -> String {
 }
 
 /// 0 is January.
-pub fn month(n: u32) -> String {
+fn month(n: u32) -> String {
     say!(&format!("month-{}", n + 1))
+}
+
+/// "25 December". Each language has its own order.
+pub fn date_this_year(day: u32, month0: u32) -> String {
+    say!("date-this-year", day = day, month = month(month0))
+}
+
+/// "25 December 2026". The year is text: some languages would write it with a comma in it.
+pub fn date(day: u32, month0: u32, year: i32) -> String {
+    say!("date", day = day, month = month(month0), year = year.to_string())
 }
 
 // The window
