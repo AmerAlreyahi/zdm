@@ -191,7 +191,7 @@ fn pictures() {
         open.chosen.only(Id(5));
         on.servers.live.insert(1, open);
         on.servers.live.insert(2, live(Status::Opening));
-        on.servers.live.insert(4, live(Status::Failed(crate::words::NEEDS_PASSWORD.into())));
+        on.servers.live.insert(4, live(Status::Failed(crate::words::NEEDS_PASSWORD().into())));
         draw(&on, &name("Servers"));
         tell(&mut on, Message::Go(Page::Server(1)));
         draw(&on, &name("ServerFiles"));

@@ -38,16 +38,16 @@ pub fn legend<'a>(ui: Ui, end: Option<String>) -> Element<'a, Message> {
             .align_y(Alignment::Center)
     };
     let marks = row![
-        mark(Piece::Here, words::HERE),
-        mark(Piece::Arriving, words::ARRIVING),
-        mark(Piece::ToCome, words::TO_COME),
+        mark(Piece::Here, words::HERE()),
+        mark(Piece::Arriving, words::ARRIVING()),
+        mark(Piece::ToCome, words::TO_COME()),
     ];
     let end = end.map(|end| container(ui.text(end, Kind::Micro, ui.t.fg_3)).align_right(Length::Fill));
     Row::new().push(marks.spacing(gap::XL)).push(end).into()
 }
 
 pub fn pieces_tab<'a>(ui: Ui, d: &Download, columns: u16, count: u64) -> Element<'a, Message> {
-    let Some(size) = d.size else { return ui.note(words::NO_PIECES, Kind::Micro, ui.t.fg_3) };
+    let Some(size) = d.size else { return ui.note(words::NO_PIECES(), Kind::Micro, ui.t.fg_3) };
     let one = words::square_is(&format::size(size / count));
     let map = ui.pieces(columns, pieces(d, count));
     // On the side there is no room for everything in one line.

@@ -24,7 +24,7 @@ fn fact<'a>(ui: Ui, label: &'a str, value: Element<'a, Message>, copy: Option<&s
         line = line.push(ui.icon_button(
             Button::Quiet,
             Icon::Copy,
-            words::COPY,
+            words::COPY(),
             dim::SMALL_CONTROL,
             Some(press),
         ));
@@ -47,24 +47,24 @@ pub fn facts<'a>(ui: Ui, d: &Download) -> [Vec<Element<'a, Message>>; 2] {
         None => plain(short.to_string()),
     };
     let resume = if d.resumable {
-        ui.status(Icon::Check, words::YES, Tone::Good)
+        ui.status(Icon::Check, words::YES(), Tone::Good)
     } else {
-        ui.status(Icon::Warn, words::NO, Tone::Warn)
+        ui.status(Icon::Warn, words::NO(), Tone::Warn)
     };
     let sum = match (&d.sha256, d.state) {
-        (None, _) => words::CHECK_NONE,
-        (Some(_), State::Done) => words::CHECK_GOOD,
-        (Some(_), _) => words::CHECK_LATER,
+        (None, _) => words::CHECK_NONE(),
+        (Some(_), State::Done) => words::CHECK_GOOD(),
+        (Some(_), _) => words::CHECK_LATER(),
     };
-    let mut when = vec![fact(ui, words::ADDED, plain(format::date_and_time(d.added)), None)];
+    let mut when = vec![fact(ui, words::ADDED(), plain(format::date_and_time(d.added)), None)];
     if let Some(at) = d.finished {
-        when.push(fact(ui, words::FINISHED, plain(format::date_and_time(at)), None));
+        when.push(fact(ui, words::FINISHED(), plain(format::date_and_time(at)), None));
     }
-    when.push(fact(ui, words::CAN_RESUME, resume, None));
-    when.push(fact(ui, words::CHECKSUM, plain(sum.into()), None));
+    when.push(fact(ui, words::CAN_RESUME(), resume, None));
+    when.push(fact(ui, words::CHECKSUM(), plain(sum.into()), None));
     let place = vec![
-        fact(ui, words::FOLDER, plain(folder.to_string()), Some(folder)),
-        fact(ui, words::FILE_LINK, link, Some(&d.url)),
+        fact(ui, words::FOLDER(), plain(folder.to_string()), Some(folder)),
+        fact(ui, words::FILE_LINK(), link, Some(&d.url)),
     ];
     [place, when]
 }
@@ -72,12 +72,12 @@ pub fn facts<'a>(ui: Ui, d: &Download) -> [Vec<Element<'a, Message>>; 2] {
 fn numbers<'a>(ui: Ui, all: &[&Download], columns: usize) -> Element<'a, Message> {
     let value = |(value, unit): (String, &'static str)| ui.value(value, unit);
     let none = || ("–".to_string(), "");
-    let left = all.iter().filter_map(|d| seconds_left(d)).max().map_or_else(none, format::left);
+    let left = all.iter().filter_map(|d| seconds_left(d)).max().map_or_else(none, format::left_short);
     let speed = format::speed(format::total(all.iter().map(|d| d.speed)));
-    let mut cells = vec![(words::SPEED, value(speed)), (words::TIME_LEFT, value(left))];
+    let mut cells = vec![(words::SPEED(), value(speed)), (words::TIME_LEFT(), value(left))];
     if let [one] = all {
-        cells.push((words::AVERAGE, value(format::speed(one.average))));
-        cells.push((words::CONNECTIONS, value((working(one).to_string(), ""))));
+        cells.push((words::AVERAGE(), value(format::speed(one.average))));
+        cells.push((words::CONNECTIONS(), value((working(one).to_string(), ""))));
     }
     ui.numbers(columns, cells)
 }
@@ -109,11 +109,11 @@ fn progress<'a>(app: &App, all: &[&Download], space: f32) -> Element<'a, Message
     let below = match (all, last) {
         (_, Some(seconds)) => format::ready(seconds, app.now()),
         ([one], None) => match one.state {
-            State::Done => one.finished.map_or(words::HERE.into(), |at| format::day(at, app.now())),
-            State::Paused => words::PAUSED.into(),
+            State::Done => one.finished.map_or(words::HERE().into(), |at| format::day(at, app.now())),
+            State::Paused => words::PAUSED().into(),
             State::NeedsYou => words::problem_short(one.problem.as_ref()).into(),
             State::Scheduled => one.start_at.map_or(String::new(), format::date_and_time),
-            State::Running | State::Waiting => words::WAITING.into(),
+            State::Running | State::Waiting => words::WAITING().into(),
         },
         _ => String::new(),
     };
@@ -126,9 +126,9 @@ fn progress<'a>(app: &App, all: &[&Download], space: f32) -> Element<'a, Message
 fn tabs<'a>(app: &App) -> Element<'a, Message> {
     let tab = |words, tab| (words, app.tab == tab, Message::Tab(tab));
     app.ui.tabs(vec![
-        tab(words::GENERAL, Tab::General),
-        tab(words::PIECES, Tab::Pieces),
-        tab(words::CONNECTIONS, Tab::Connections),
+        tab(words::GENERAL(), Tab::General),
+        tab(words::PIECES(), Tab::Pieces),
+        tab(words::CONNECTIONS(), Tab::Connections),
     ])
 }
 
@@ -137,9 +137,9 @@ fn docks<'a>(ui: Ui, space: f32) -> Element<'a, Message> {
         ui.icon_button(Button::Quiet, icon, label, dim::SMALL_CONTROL, Some(Message::Dock(dock)))
     };
     row![
-        button(Icon::DockSide, words::DOCK_SIDE, Dock::Side),
-        button(Icon::DockBottom, words::DOCK_BOTTOM, Dock::Bottom),
-        button(Icon::Close, words::DOCK_OFF, Dock::Off),
+        button(Icon::DockSide, words::DOCK_SIDE(), Dock::Side),
+        button(Icon::DockBottom, words::DOCK_BOTTOM(), Dock::Bottom),
+        button(Icon::Close, words::DOCK_OFF(), Dock::Off),
     ]
     .spacing(space)
     .into()
@@ -152,18 +152,18 @@ fn warning<'a>(ui: Ui, d: &Download) -> Option<Element<'a, Message>> {
 /// The main button for one download.
 pub fn order<'a>(d: &Download) -> (Icon, &'a str, Message) {
     match d.state {
-        State::Running | State::Waiting => (Icon::Pause, words::PAUSE, Message::Pause(vec![d.id])),
-        State::Paused | State::Scheduled => (Icon::Play, words::RESUME, Message::Resume(vec![d.id])),
-        State::NeedsYou if link_expired(d) => (Icon::Link, words::NEW_LINK, Message::AskNewLink(d.id)),
-        State::NeedsYou => (Icon::Refresh, words::TRY_AGAIN, Message::Resume(vec![d.id])),
-        State::Done => (Icon::Folder, words::SHOW_FOLDER, Message::ShowFolder(d.id)),
+        State::Running | State::Waiting => (Icon::Pause, words::PAUSE(), Message::Pause(vec![d.id])),
+        State::Paused | State::Scheduled => (Icon::Play, words::RESUME(), Message::Resume(vec![d.id])),
+        State::NeedsYou if link_expired(d) => (Icon::Link, words::NEW_LINK(), Message::AskNewLink(d.id)),
+        State::NeedsYou => (Icon::Refresh, words::TRY_AGAIN(), Message::Resume(vec![d.id])),
+        State::Done => (Icon::Folder, words::SHOW_FOLDER(), Message::ShowFolder(d.id)),
     }
 }
 
 pub fn side<'a>(app: &App, chosen: &[&'a Download]) -> Element<'a, Message> {
     let ui = app.ui;
     let [one] = chosen else { return several(app, chosen, true) };
-    let says = container(ui.text(words::SUMMARY, Kind::Small, ui.t.fg_3)).width(Length::Fill);
+    let says = container(ui.text(words::SUMMARY(), Kind::Small, ui.t.fg_3)).width(Length::Fill);
     let head = row![says, docks(ui, gap::NONE)].align_y(Alignment::Center);
     let tab: Element<'a, Message> = match app.tab {
         Tab::General => Column::new()
@@ -179,13 +179,17 @@ pub fn side<'a>(app: &App, chosen: &[&'a Download]) -> Element<'a, Message> {
     buttons = buttons.push(ui.button_grow(Button::Main, icon, says.into(), Some(press)));
     if one.state != State::Done {
         let show = Message::ShowFolder(one.id);
-        buttons =
-            buttons.push(ui.button_grow(Button::Plain, Icon::Folder, words::SHOW_FOLDER.into(), Some(show)));
+        buttons = buttons.push(ui.button_grow(
+            Button::Plain,
+            Icon::Folder,
+            words::SHOW_FOLDER().into(),
+            Some(show),
+        ));
     }
     buttons = buttons.push(ui.icon_button(
         Button::Plain,
         Icon::More,
-        words::MORE,
+        words::MORE(),
         dim::SMALL_CONTROL,
         Some(Message::MenuHere),
     ));
@@ -257,14 +261,14 @@ fn several<'a>(app: &App, all: &[&'a Download], side: bool) -> Element<'a, Messa
     let rest: Vec<_> = all.iter().filter(|d| can_go_on(d)).map(|d| d.id).collect();
     let mut buttons = Row::new().spacing(gap::M);
     if !runs.is_empty() {
-        let says = words::several(words::PAUSE, runs.len());
+        let says = words::several(words::PAUSE(), runs.len());
         buttons = buttons.push(ui.button_grow(Button::Main, Icon::Pause, says, Some(Message::Pause(runs))));
     } else if !rest.is_empty() {
-        let says = words::several(words::RESUME, rest.len());
+        let says = words::several(words::RESUME(), rest.len());
         buttons = buttons.push(ui.button_grow(Button::Main, Icon::Play, says, Some(Message::Resume(rest))));
     }
     let away = Message::AskRemove(all.iter().map(|d| d.id).collect());
-    let says = words::several(words::REMOVE, all.len());
+    let says = words::several(words::REMOVE(), all.len());
     buttons = buttons.push(ui.button_grow(Button::Danger, Icon::Trash, says, Some(away)));
     if side {
         let above = column![head, progress(app, all, gap::L), numbers(ui, all, 2)].spacing(gap::XL);

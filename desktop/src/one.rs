@@ -70,10 +70,10 @@ fn parts<'a>(ui: Ui, d: &Download) -> Element<'a, Message> {
 }
 
 fn whole<'a>(ui: Ui, d: &Download) -> Element<'a, Message> {
-    let title = words::WHOLE_FILE.to_string();
+    let title = words::WHOLE_FILE().to_string();
     if d.size.is_none() {
-        let why = ui.note(words::NO_PIECES, Kind::Micro, ui.t.fg_3);
-        return column![caption(ui, title, words::UNKNOWN_SIZE.into()), why].into();
+        let why = ui.note(words::NO_PIECES(), Kind::Micro, ui.t.fg_3);
+        return column![caption(ui, title, words::UNKNOWN_SIZE().into()), why].into();
     }
     let map = pieces(d, PIECES);
     let here = map.iter().filter(|p| **p == Piece::Here).count();
@@ -93,10 +93,10 @@ fn three_in_one<'a>(ui: Ui, d: &Download) -> Element<'a, Message> {
     let below = match seconds_left(d) {
         Some(seconds) => words::time_left(seconds),
         None => match d.state {
-            State::Done => words::HERE.into(),
-            State::Paused => words::PAUSED.into(),
+            State::Done => words::HERE().into(),
+            State::Paused => words::PAUSED().into(),
             State::NeedsYou => words::problem_short(d.problem.as_ref()).into(),
-            State::Running | State::Waiting | State::Scheduled => words::WAITING.into(),
+            State::Running | State::Waiting | State::Scheduled => words::WAITING().into(),
         },
     };
     let ring = container(ui.ring(percent_of(d), [here, below])).center_y(Length::Fill);
@@ -114,10 +114,10 @@ fn speed<'a>(app: &App, d: &Download) -> Element<'a, Message> {
     let end = |words| ui.text(words, Kind::Micro, ui.t.fg_3);
     let figure = row![ui.kpi(&value, unit), container(average).padding(Padding::ZERO.bottom(gap::XS))];
     let body = column![
-        ui.text(words::SPEED, Kind::Title, ui.t.fg),
+        ui.text(words::SPEED(), Kind::Title, ui.t.fg),
         figure.spacing(gap::XL).align_y(Alignment::End),
         ui.chart(line, dim::CHART),
-        ui.between(end(words::TWO_MINUTES_AGO), end(words::NOW)),
+        ui.between(end(words::TWO_MINUTES_AGO()), end(words::NOW())),
     ];
     ui.card(body.spacing(gap::L)).height(Length::Fill).into()
 }
@@ -126,9 +126,9 @@ fn arrival<'a>(app: &App, d: &Download) -> Element<'a, Message> {
     let ui = app.ui;
     let given = d.sha256.is_some();
     let check = if given {
-        ui.status(Icon::Check, words::ON, Tone::Good)
+        ui.status(Icon::Check, words::ON(), Tone::Good)
     } else {
-        ui.text(words::OFF, Kind::Small, ui.t.fg_3)
+        ui.text(words::OFF(), Kind::Small, ui.t.fg_3)
     };
     let item = |name, below: Option<&'a str>, end| {
         let lines = Column::new()
@@ -136,14 +136,14 @@ fn arrival<'a>(app: &App, d: &Download) -> Element<'a, Message> {
             .push(below.map(|words| ui.text(words, Kind::Micro, ui.t.fg_3)));
         Element::from(container(ui.between(lines, end)).center_y(dim::ITEM))
     };
-    let why = if given { words::CHECK_ON } else { words::CHECK_OFF };
-    let mut items = vec![item(words::CHECK_FILE, Some(why), check)];
+    let why = if given { words::CHECK_ON() } else { words::CHECK_OFF() };
+    let mut items = vec![item(words::CHECK_FILE(), Some(why), check)];
     if d.state != State::Done {
         let on = app.prefs.open_folder.contains(&d.id.0);
-        items.push(item(words::OPEN_FOLDER, None, ui.switch(on, Message::OpenWhenDone(d.id, !on))));
+        items.push(item(words::OPEN_FOLDER(), None, ui.switch(on, Message::OpenWhenDone(d.id, !on))));
     }
     let body =
-        column![ui.text(words::WHEN_IT_ARRIVES, Kind::Title, ui.t.fg), column![ui.rule(), ui.lines(items)]];
+        column![ui.text(words::WHEN_IT_ARRIVES(), Kind::Title, ui.t.fg), column![ui.rule(), ui.lines(items)]];
     ui.card(body.spacing(gap::L)).height(Length::Fill).into()
 }
 
@@ -155,9 +155,10 @@ pub fn view<'a>(app: &'a App, d: &'a Download) -> Element<'a, Message> {
     let show = Message::ShowFolder(d.id);
     let copy = Message::Copy(d.url.clone());
     let (icon, says, press) = order(d);
-    let mut buttons = row![ui.button(Button::Quiet, Some(Icon::Copy), words::COPY_LINK, Some(copy))];
+    let mut buttons = row![ui.button(Button::Quiet, Some(Icon::Copy), words::COPY_LINK(), Some(copy))];
     if d.state != State::Done {
-        buttons = buttons.push(ui.button(Button::Plain, Some(Icon::Folder), words::SHOW_FOLDER, Some(show)));
+        buttons =
+            buttons.push(ui.button(Button::Plain, Some(Icon::Folder), words::SHOW_FOLDER(), Some(show)));
     }
     buttons = buttons.push(ui.button(Button::Main, Some(icon), says, Some(press)));
     let head = row![
@@ -166,7 +167,7 @@ pub fn view<'a>(app: &'a App, d: &'a Download) -> Element<'a, Message> {
         buttons.spacing(gap::PAGE)
     ];
     let details = column![
-        ui.text(words::DETAILS, Kind::Title, ui.t.fg),
+        ui.text(words::DETAILS(), Kind::Title, ui.t.fg),
         Column::with_children(facts(ui, d).into_iter().flatten())
     ];
     let cards = Level::new(gap::PAGE)
@@ -174,7 +175,7 @@ pub fn view<'a>(app: &'a App, d: &'a Download) -> Element<'a, Message> {
         .card(Length::FillPortion(11), ui.card(details.spacing(gap::L)).height(Length::Fill))
         .card(Length::FillPortion(9), arrival(app, d));
     let page = Column::new()
-        .push(ui.crumbs(words::DOWNLOADS, Message::Go(Page::List(None)), d.name.clone()))
+        .push(ui.crumbs(words::DOWNLOADS(), Message::Go(Page::List(None)), d.name.clone()))
         .push(head.spacing(gap::PAGE).align_y(Alignment::Center))
         .push(d.problem.as_ref().map(|p| ui.notice(words::problem(p), Tone::Warn)))
         .push(three_in_one(ui, d))

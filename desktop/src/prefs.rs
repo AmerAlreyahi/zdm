@@ -41,6 +41,8 @@ pub struct Prefs {
     pub sort: bool,
     /// When it last asked, in seconds since 1970.
     pub looked: i64,
+    /// The code of the language somebody chose. None is that of the computer.
+    pub language: Option<String>,
     /// Those whose extension has called at least once.
     pub browsers: BTreeSet<String>,
 }
@@ -59,6 +61,7 @@ impl Default for Prefs {
             look_for_updates: true,
             sort: true,
             looked: 0,
+            language: None,
             browsers: BTreeSet::new(),
         }
     }

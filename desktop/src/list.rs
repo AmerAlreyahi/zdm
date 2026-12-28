@@ -55,21 +55,21 @@ pub fn picture<'a>(app: &App, d: &Download, px: f32) -> Element<'a, Message> {
 }
 
 pub fn size_words(d: &Download) -> String {
-    d.size.map_or_else(|| words::UNKNOWN_SIZE.into(), format::size)
+    d.size.map_or_else(|| words::UNKNOWN_SIZE().into(), format::size)
 }
 
 /// How a download that doesn't run is doing.
 fn standing<'a>(app: &App, d: &Download) -> Element<'a, Message> {
     let (icon, says, tone) = match d.state {
-        State::Running | State::Waiting => (Icon::Timer, words::WAITING.to_string(), Tone::Plain),
+        State::Running | State::Waiting => (Icon::Timer, words::WAITING().to_string(), Tone::Plain),
         State::Scheduled => {
-            (Icon::Timer, d.start_at.map_or(words::WAITING.into(), format::clock), Tone::Plain)
+            (Icon::Timer, d.start_at.map_or(words::WAITING().into(), format::clock), Tone::Plain)
         }
-        State::Paused => (Icon::Pause, words::PAUSED.into(), Tone::Plain),
+        State::Paused => (Icon::Pause, words::PAUSED().into(), Tone::Plain),
         State::NeedsYou => (Icon::Warn, words::problem_short(d.problem.as_ref()).into(), Tone::Warn),
-        State::Done if app.missing.contains(&d.id) => (Icon::Close, words::NOT_THERE.into(), Tone::Quiet),
-        State::Done if d.sha256.is_some() => (Icon::Check, words::CHECKED.into(), Tone::Good),
-        State::Done => (Icon::Check, words::HERE.into(), Tone::Good),
+        State::Done if app.missing.contains(&d.id) => (Icon::Close, words::NOT_THERE().into(), Tone::Quiet),
+        State::Done if d.sha256.is_some() => (Icon::Check, words::CHECKED().into(), Tone::Good),
+        State::Done => (Icon::Check, words::HERE().into(), Tone::Good),
     };
     app.ui.status(icon, says, tone)
 }
@@ -78,11 +78,11 @@ fn standing<'a>(app: &App, d: &Download) -> Element<'a, Message> {
 fn row_button<'a>(app: &App, d: &Download) -> Element<'a, Message> {
     let ids = vec![d.id];
     let (icon, label, press) = match d.state {
-        State::Running | State::Waiting => (Icon::Pause, words::PAUSE, Message::Pause(ids)),
-        State::Paused | State::Scheduled => (Icon::Play, words::RESUME, Message::Resume(ids)),
-        State::NeedsYou if link_expired(d) => (Icon::Link, words::PASTE_LINK, Message::AskNewLink(d.id)),
-        State::NeedsYou => (Icon::Refresh, words::TRY_AGAIN, Message::Resume(ids)),
-        State::Done => (Icon::Folder, words::SHOW_FOLDER, Message::ShowFolder(d.id)),
+        State::Running | State::Waiting => (Icon::Pause, words::PAUSE(), Message::Pause(ids)),
+        State::Paused | State::Scheduled => (Icon::Play, words::RESUME(), Message::Resume(ids)),
+        State::NeedsYou if link_expired(d) => (Icon::Link, words::PASTE_LINK(), Message::AskNewLink(d.id)),
+        State::NeedsYou => (Icon::Refresh, words::TRY_AGAIN(), Message::Resume(ids)),
+        State::Done => (Icon::Folder, words::SHOW_FOLDER(), Message::ShowFolder(d.id)),
     };
     app.ui.icon_button(Button::Quiet, icon, label, dim::SMALL_CONTROL, Some(press))
 }
@@ -162,21 +162,28 @@ fn table(app: &App, files: bool) -> Element<'_, Message> {
     let shown = app.shown();
     if shown.is_empty() {
         if app.all_here() {
-            let show =
-                ui.button(Button::Plain, None, words::SHOW_FINISHED, Some(Message::Filter(Filter::Finished)));
-            return ui.empty(Icon::Check, words::ALL_HERE, words::ALL_HERE_SUB, vec![show]);
+            let show = ui.button(
+                Button::Plain,
+                None,
+                words::SHOW_FINISHED(),
+                Some(Message::Filter(Filter::Finished)),
+            );
+            return ui.empty(Icon::Check, words::ALL_HERE(), words::ALL_HERE_SUB(), vec![show]);
         }
-        return ui.empty(Icon::Search, words::NONE_FOUND, words::NONE_FOUND_SUB, Vec::new());
+        return ui.empty(Icon::Search, words::NONE_FOUND(), words::NONE_FOUND_SUB(), Vec::new());
     }
     let label = |words: &'static str| ui.text(words, Kind::Column, ui.t.fg_3);
     let all = shown.iter().all(|d| app.chosen.has(d.id));
-    let name = row![ui.checkbox(all, Message::CheckAll), label(words::NAME)].spacing(gap::L);
+    let name = row![ui.checkbox(all, Message::CheckAll), label(words::NAME())].spacing(gap::L);
     let name = name.align_y(Alignment::Center).into();
     let head = if files {
-        let day = if app.page == Page::List(None) { words::FINISHED } else { words::ADDED };
-        cells(FILES, [name, label(words::SIZE), label(words::STATE), label(day), label("")])
+        let day = if app.page == Page::List(None) { words::FINISHED() } else { words::ADDED() };
+        cells(FILES, [name, label(words::SIZE()), label(words::STATE()), label(day), label("")])
     } else {
-        cells(RUNNING, [name, label(words::PROGRESS), label(words::SPEED), label(words::LEFT), label("")])
+        cells(
+            RUNNING,
+            [name, label(words::PROGRESS()), label(words::SPEED()), label(words::LEFT()), label("")],
+        )
     };
     // ponytail: every row is built each time, fine for thousands; build only the visible ones if lists get longer.
     let queues = if app.shows_queues() { app.settings.queues.as_slice() } else { &[] };
@@ -198,7 +205,8 @@ fn table(app: &App, files: bool) -> Element<'_, Message> {
         rows.extend(queues[opened..].iter().map(|q| (Key::Queue(q.id), queues::group(app, q))));
     }
     if app.shows_queues() && app.filter == Filter::All {
-        let add = ui.button(Button::Quiet, Some(Icon::Plus), words::ADD_QUEUE, Some(Message::AskQueue(None)));
+        let add =
+            ui.button(Button::Quiet, Some(Icon::Plus), words::ADD_QUEUE(), Some(Message::AskQueue(None)));
         rows.push((Key::AddQueue, add));
     }
     let rows = ui.scroll(ui.rows(rows)).id(LIST).height(Length::Fill);
@@ -225,10 +233,10 @@ fn main_order<'a>(app: &App) -> Option<Element<'a, Message>> {
     let rest: Vec<_> = from.iter().filter(|d| d.state == State::Paused).map(|d| d.id).collect();
     let (icon, says, press) = match (run.len(), rest.len(), several) {
         (0, 0, _) => return None,
-        (0, _, false) => (Icon::Play, words::RESUME_ALL.to_string(), Message::ResumeAll),
-        (_, _, false) => (Icon::Pause, words::PAUSE_ALL.to_string(), Message::PauseAll),
-        (0, n, true) => (Icon::Play, words::several(words::RESUME, n), Message::Resume(rest)),
-        (n, _, true) => (Icon::Pause, words::several(words::PAUSE, n), Message::Pause(run)),
+        (0, _, false) => (Icon::Play, words::RESUME_ALL().to_string(), Message::ResumeAll),
+        (_, _, false) => (Icon::Pause, words::PAUSE_ALL().to_string(), Message::PauseAll),
+        (0, n, true) => (Icon::Play, words::several(words::RESUME(), n), Message::Resume(rest)),
+        (n, _, true) => (Icon::Pause, words::several(words::PAUSE(), n), Message::Pause(run)),
     };
     Some(app.ui.button(Button::Plain, Some(icon), says, Some(press)))
 }
@@ -245,21 +253,21 @@ fn filters(app: &App) -> Element<'_, Message> {
     let ui = app.ui;
     let parts = Filter::ALL.map(|f| {
         let name = match f {
-            Filter::All => words::ALL,
-            Filter::Running => words::RUNNING,
-            Filter::Waiting => words::WAITING,
-            Filter::NeedsYou => words::NEEDS_YOU,
-            Filter::Finished => words::FINISHED,
+            Filter::All => words::ALL(),
+            Filter::Running => words::RUNNING(),
+            Filter::Waiting => words::WAITING(),
+            Filter::NeedsYou => words::NEEDS_YOU(),
+            Filter::Finished => words::FINISHED(),
         };
         let count = app.count(f);
         (words::counted(name, count), app.filter == f, Message::Filter(f))
     });
-    let mut find = Field::new(&app.find, words::FIND, Message::Find);
+    let mut find = Field::new(&app.find, words::FIND(), Message::Find);
     find.icon = Some(Icon::Search);
     // The field stays first: the button must not take its place, or the cursor would be lost.
     let show = (app.prefs.dock == Dock::Off).then(|| {
         let press = Some(Message::Dock(Dock::Side));
-        ui.icon_button(Button::Plain, Icon::DockSide, words::SHOW_SUMMARY, dim::CONTROL, press)
+        ui.icon_button(Button::Plain, Icon::DockSide, words::SHOW_SUMMARY(), dim::CONTROL, press)
     });
     let end = Row::new().push(container(ui.field(find)).width(dim::FIND)).push(show).spacing(gap::M);
     ui.between(ui.choice(parts.into()), end)
@@ -268,15 +276,15 @@ fn filters(app: &App) -> Element<'_, Message> {
 pub fn view(app: &App, category: Option<Category>) -> Element<'_, Message> {
     let ui = app.ui;
     if let Some(why) = &app.broken {
-        let words = format!("{} {why}", words::NO_ENGINE_SUB);
-        return ui.still_page(ui.empty(Icon::Info, words::NO_ENGINE, words, Vec::new()));
+        let words = format!("{} {why}", words::NO_ENGINE_SUB());
+        return ui.still_page(ui.empty(Icon::Info, words::NO_ENGINE(), words, Vec::new()));
     }
-    let add = ui.button(Button::Main, Some(Icon::Plus), words::ADD_LINK, Some(Message::AskAdd));
+    let add = ui.button(Button::Main, Some(Icon::Plus), words::ADD_LINK(), Some(Message::AskAdd));
     if app.list.is_empty() {
-        return ui.still_page(ui.empty(Icon::Download, words::EMPTY_TITLE, words::EMPTY, vec![add]));
+        return ui.still_page(ui.empty(Icon::Download, words::EMPTY_TITLE(), words::EMPTY(), vec![add]));
     }
     let mut buttons: Vec<_> = main_order(app).into_iter().collect();
-    buttons.push(ui.button(Button::Plain, Some(Icon::List), words::ADD_MANY_SHORT, Some(Message::AskMany)));
+    buttons.push(ui.button(Button::Plain, Some(Icon::List), words::ADD_MANY_SHORT(), Some(Message::AskMany)));
     buttons.push(add);
     let mut page = Column::new().spacing(gap::PAGE);
     if let Some(category) = category {
@@ -284,7 +292,7 @@ pub fn view(app: &App, category: Option<Category>) -> Element<'_, Message> {
         let size = format::total(files.iter().filter_map(|d| d.size));
         page = page.push(head(app, category.name(), words::files(files.len(), &format::size(size)), buttons));
     } else {
-        page = page.push(head(app, words::DOWNLOADS, overview(app), buttons)).push(filters(app));
+        page = page.push(head(app, words::DOWNLOADS(), overview(app), buttons)).push(filters(app));
     }
     let files = category.is_some() || app.filter == Filter::Finished;
     let table = container(table(app, files)).width(Length::Fill).height(Length::Fill);

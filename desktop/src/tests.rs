@@ -343,7 +343,7 @@ fn only_finished_files_can_be_deleted_too() {
 
     s.tell(Message::AskRemove(vec![Id(1)]));
     finish(&mut s, 1);
-    assert!(s.find(words::REMOVE_ARRIVED).is_some());
+    assert!(s.find(words::REMOVE_ARRIVED()).is_some());
 }
 
 #[test]
@@ -413,7 +413,7 @@ fn a_download_before_its_first_byte() {
     s.sample.edit(Id(7), |d| (d.parts, d.size) = (Vec::new(), None));
     s.tell(Message::Go(Page::One(Id(7))));
     s.tell(Message::Tick);
-    assert!(s.find("0 parts").is_none() && s.find(words::NOT_BEGUN).is_some());
+    assert!(s.find("0 parts").is_none() && s.find(words::NOT_BEGUN()).is_some());
 }
 
 #[test]
@@ -433,9 +433,9 @@ fn trouble_is_said_in_calm_words() {
     s.sample.edit(Id(1), |d| d.path = "nowhere/at/all.iso".into());
     s.tell(Message::Tick);
     s.tell(Message::ShowFolder(Id(1)));
-    assert_eq!(s.app.notice.as_deref(), Some(words::NO_FOLDER));
+    assert_eq!(s.app.notice.as_deref(), Some(words::NO_FOLDER()));
     s.tell(Message::OpenPage("file:///etc/passwd".into()));
-    assert_eq!(s.app.notice.as_deref(), Some(words::NO_PAGE));
+    assert_eq!(s.app.notice.as_deref(), Some(words::NO_PAGE()));
 }
 
 #[test]
@@ -483,7 +483,7 @@ fn it_starts_without_an_engine() {
     assert!(app.prefs.open_folder.contains(&3), "a list that can't be read isn't an empty one");
     let mut s = stage();
     s.app = app;
-    assert!(s.find(words::NO_ENGINE).is_some());
+    assert!(s.find(words::NO_ENGINE()).is_some());
 }
 
 #[test]
@@ -491,9 +491,9 @@ fn when_everything_has_finished_it_says_so() {
     let mut s = stage();
     let open: Vec<u64> = s.app.list.iter().filter(|d| d.state != State::Done).map(|d| d.id.0).collect();
     open.into_iter().for_each(|id| finish(&mut s, id));
-    assert!(s.find(words::ALL_HERE).is_some());
-    s.click(words::SHOW_FINISHED);
-    assert!(s.find(words::ALL_HERE).is_none() && !s.app.shown().is_empty());
+    assert!(s.find(words::ALL_HERE()).is_some());
+    s.click(words::SHOW_FINISHED());
+    assert!(s.find(words::ALL_HERE()).is_none() && !s.app.shown().is_empty());
 }
 
 #[test]
@@ -521,7 +521,7 @@ fn a_new_version_is_offered_and_taken_only_when_asked() {
     s.app.updates.source = zdm_update::Source::new("http://127.0.0.1:1/", zdm_update::PUBLIC_KEY, true);
     s.tell(Message::Update(Update::Looked(Ok(Some(release.clone())))));
     assert!(s.find("ZDM 9.0.0 is ready").is_some());
-    s.click(words::LATER);
+    s.click(words::LATER());
     assert!(s.find("ZDM 9.0.0 is ready").is_none());
 
     // Still there in the settings. A release without a file for this system changes nothing.
@@ -578,8 +578,8 @@ fn the_browser_hands_a_download_over() {
     assert!(matches!(ask(&mut s, Ask::Hello { browser: "Firefox".into() }), Answer::App { .. }));
     assert!(s.app.prefs.browsers.contains("Firefox"));
     s.tell(Message::Go(Page::Settings));
-    s.click(words::BROWSER);
-    assert!(s.find(words::CONNECTED).is_some() && s.find(words::NOT_CONNECTED).is_some());
+    s.click(words::BROWSER());
+    assert!(s.find(words::CONNECTED()).is_some() && s.find(words::NOT_CONNECTED()).is_some());
     let _ = s.begin(Message::Quit);
     assert!(matches!(ask(&mut s, add("https://a.example/2")), Answer::No { .. }), "the browser keeps it");
 }
@@ -593,7 +593,7 @@ fn a_queue_is_a_group_of_the_list() {
     s.tell(Message::PutIn(vec![Id(5)], Some(1)));
     let last: Vec<u64> = s.app.shown().iter().rev().take(2).map(|d| d.id.0).collect();
     assert_eq!(last, [7, 5]);
-    s.click(words::START_NOW);
+    s.click(words::START_NOW());
     assert_eq!(s.app.get(Id(7)).unwrap().state, State::Running);
 
     // Changing one: nothing is saved while an hour or all days are missing.
@@ -603,21 +603,21 @@ fn a_queue_is_a_group_of_the_list() {
     use crate::queues::Change;
     let change = |s: &mut Stage, change| s.tell(Message::Dialog(number, Ask::Queue(change)));
     change(&mut s, Change::From("25:00".into()));
-    assert!(!ready(&s) && s.find(words::HOUR_BAD).is_some());
+    assert!(!ready(&s) && s.find(words::HOUR_BAD()).is_some());
     change(&mut s, Change::From("1:30".into()));
     (0..7).for_each(|day| change(&mut s, Change::Day(day)));
-    assert!(!ready(&s) && s.find(words::NO_DAY).is_some());
+    assert!(!ready(&s) && s.find(words::NO_DAY()).is_some());
     s.click("Sat");
-    s.click(words::SAVE);
+    s.click(words::SAVE());
     assert!(s.app.dialog.is_none() && s.find("from 01:30 to 07:00, Sat").is_some());
 
     // A new one, and one that goes. Its downloads stay.
     s.tell(Message::AskQueue(None));
     s.write("Lunch");
-    s.click(words::SAVE);
+    s.click(words::SAVE());
     assert_eq!(s.app.settings.queues.iter().map(|q| q.id).collect::<Vec<_>>(), [1, 2]);
     s.tell(Message::AskQueue(Some(1)));
-    s.click(words::DELETE_QUEUE);
+    s.click(words::DELETE_QUEUE());
     assert_eq!(s.app.settings.queues.len(), 1);
     assert!(s.app.get(Id(7)).is_some());
 }
@@ -663,7 +663,7 @@ fn the_settings_reach_the_engine() {
     set(&mut s, Change::AtOnce(5));
     set(&mut s, Change::Limit("2.5".into()));
     set(&mut s, Change::Limit("2.5x".into()));
-    assert!(s.find(words::LIMIT_BAD).is_some(), "the last good one stays");
+    assert!(s.find(words::LIMIT_BAD()).is_some(), "the last good one stays");
     set(&mut s, Change::Browsed(Some("D:/Files".into())));
     set(&mut s, Change::Browsed(None));
     let is = s.sample.settings();
@@ -685,9 +685,9 @@ fn a_file_that_was_deleted_is_not_called_here() {
     let mut s = stage();
     s.tell(Message::Filter(Filter::Finished));
     let first = s.app.shown()[0].id;
-    assert!(s.find(words::NOT_THERE).is_none());
+    assert!(s.find(words::NOT_THERE()).is_none());
     s.tell(Message::Missing(vec![first]));
-    assert!(s.find(words::NOT_THERE).is_some());
+    assert!(s.find(words::NOT_THERE()).is_some());
     let file = std::env::temp_dir().join(format!("zdm-there-{}", std::process::id()));
     std::fs::write(&file, "x").unwrap();
     let there = |id: u64, path: &std::path::Path| (Id(id), path.display().to_string());
@@ -765,7 +765,7 @@ fn a_rule_counts_for_all_ways_to_add() {
     assert_eq!(paths, [(true, Some(1)), (false, None)]);
 
     s.tell(Message::AskRule(Some(0)));
-    s.click(words::DELETE_RULE);
+    s.click(words::DELETE_RULE());
     assert!(s.sample.settings().rules.is_empty() && s.app.dialog.is_none());
 }
 
@@ -778,8 +778,8 @@ fn with_a_server() -> (Stage, std::sync::Arc<crate::sample::Server>) {
     });
     let mut s = stage();
     s.app.servers.reach = crate::servers::Reach::Sample(server.clone());
-    s.click(words::SERVERS);
-    s.click(words::ADD_SERVER);
+    s.click(words::SERVERS());
+    s.click(words::ADD_SERVER());
     s.click("files.example.org");
     s.write("nas.example");
     let say = |change| Message::Dialog(s.app.dialog_number, Ask::Server(change));
@@ -789,7 +789,7 @@ fn with_a_server() -> (Stage, std::sync::Arc<crate::sample::Server>) {
     );
     s.tell(user);
     s.tell(password);
-    s.click(words::CONNECT);
+    s.click(words::CONNECT());
     (s, server)
 }
 
@@ -798,7 +798,7 @@ fn z22_a_new_server_is_checked_then_opened() {
     let (mut s, server) = with_a_server();
     assert!(s.find("SHA256:first").is_some(), "the fingerprint");
     assert!(server.heard.lock().unwrap().is_empty(), "nothing said before the check");
-    s.click(words::IT_MATCHES);
+    s.click(words::IT_MATCHES());
     assert!(s.app.dialog.is_none() && s.app.servers.is_open(1));
     assert_eq!(*server.heard.lock().unwrap(), ["right"]);
     assert_eq!(server.kept.lock().unwrap().keys().collect::<Vec<_>>(), ["me@nas.example:22"]);
@@ -808,7 +808,7 @@ fn z22_a_new_server_is_checked_then_opened() {
     s.down();
     s.up();
     assert_eq!(s.app.servers.live[&1].folder, "/var/www/studio-site/assets");
-    assert!(s.find(words::EMPTY_FOLDER).is_some());
+    assert!(s.find(words::EMPTY_FOLDER()).is_some());
     s.click("studio-site");
     s.click("logs");
     s.down();
@@ -816,68 +816,68 @@ fn z22_a_new_server_is_checked_then_opened() {
     let live = &s.app.servers.live[&1];
     assert!(live.folder.ends_with("studio-site") && live.trouble.is_some() && !live.entries.is_empty());
     // The sign-in is known now: nobody is asked again.
-    s.click(words::DISCONNECT);
+    s.click(words::DISCONNECT());
     assert!(!s.app.servers.is_open(1));
-    s.click(words::CONNECT);
+    s.click(words::CONNECT());
     assert!(s.app.servers.is_open(1) && s.app.dialog.is_none());
 }
 
 #[test]
 fn z22_a_changed_key_and_a_changed_password() {
     let (mut s, server) = with_a_server();
-    s.click(words::IT_MATCHES);
-    s.click(words::DISCONNECT);
+    s.click(words::IT_MATCHES());
+    s.click(words::DISCONNECT());
     server.heard.lock().unwrap().clear();
     *server.key.lock().unwrap() = "second".into();
-    s.click(words::CONNECT);
+    s.click(words::CONNECT());
     assert!(s.find("SHA256:first").is_some() && s.find("SHA256:second").is_some());
-    s.click(words::DONT_CONNECT);
+    s.click(words::DONT_CONNECT());
     assert!(!s.app.servers.is_open(1) && server.heard.lock().unwrap().is_empty());
     assert_eq!(s.app.servers.all[0].key.as_deref(), Some("first"), "not believed");
 
     // The old key again, and a password that is no longer right.
     *server.key.lock().unwrap() = "first".into();
     s.app.servers.all[0].user = "you".into();
-    s.click(words::TRY_AGAIN);
+    s.click(words::TRY_AGAIN());
     assert!(s.find(&words::sign_in_to("nas.example")).is_some(), "asked for the one of another user");
     s.write("wrong");
     s.key(Named::Enter);
-    assert!(s.find(words::NOT_ACCEPTED).is_some());
+    assert!(s.find(words::NOT_ACCEPTED()).is_some());
     s.write("right");
     s.key(Named::Enter);
     assert!(s.app.servers.is_open(1));
 
     // Another address is another server: neither the key nor the password goes there.
     server.heard.lock().unwrap().clear();
-    s.click(words::EDIT);
+    s.click(words::EDIT());
     let host = crate::server_dialogs::Change::Host("other.example".into());
     s.tell(Message::Dialog(s.app.dialog_number, Ask::Server(host)));
-    s.click(words::CONNECT);
+    s.click(words::CONNECT());
     assert!(s.app.servers.all[0].key.is_none() && server.heard.lock().unwrap().is_empty());
 }
 
 #[test]
 fn z22_removing_a_server_forgets_its_password() {
     let (mut s, server) = with_a_server();
-    s.click(words::IT_MATCHES);
-    s.click(words::EDIT);
-    s.click(words::REMOVE_SERVER);
-    s.click(words::REMOVE_SERVER);
+    s.click(words::IT_MATCHES());
+    s.click(words::EDIT());
+    s.click(words::REMOVE_SERVER());
+    s.click(words::REMOVE_SERVER());
     assert!(s.app.servers.all.is_empty() && server.kept.lock().unwrap().is_empty());
-    assert!(s.find(words::NO_SERVERS).is_some());
+    assert!(s.find(words::NO_SERVERS()).is_some());
 }
 
 #[test]
 fn z22_what_is_forgotten_is_gone_from_the_store() {
     use crate::server_dialogs::Change;
     let (mut s, server) = with_a_server();
-    s.click(words::IT_MATCHES);
+    s.click(words::IT_MATCHES());
     let kept = || server.kept.lock().unwrap().keys().cloned().collect::<Vec<_>>();
     assert_eq!(kept(), ["me@nas.example:22"]);
     let edit = |s: &mut Stage, change| {
-        s.click(words::EDIT);
+        s.click(words::EDIT());
         s.tell(Message::Dialog(s.app.dialog_number, Ask::Server(change)));
-        s.click(words::CONNECT);
+        s.click(words::CONNECT());
     };
     // "Remember it" off: it still works now, but nothing stays. The next look shows it as it was left.
     edit(&mut s, Change::Remember(false));
@@ -917,8 +917,8 @@ fn z22_a_late_answer_never_reaches_another_server() {
     // The answer of the first is still on the way when it is removed and another one takes its number.
     let late = add(&mut s, "old.example");
     s.tell(Message::Servers(About::Ask(Some(1))));
-    s.click(words::REMOVE_SERVER);
-    s.click(words::REMOVE_SERVER);
+    s.click(words::REMOVE_SERVER());
+    s.click(words::REMOVE_SERVER());
     let _waits = add(&mut s, "new.example");
     assert_eq!(s.app.servers.all[0].id, 1, "the same number");
     s.run(late);
@@ -928,7 +928,7 @@ fn z22_a_late_answer_never_reaches_another_server() {
 #[test]
 fn z23_files_and_folders_of_a_server_are_downloaded() {
     let (mut s, _) = with_a_server();
-    s.click(words::IT_MATCHES);
+    s.click(words::IT_MATCHES());
     let before = s.app.list.len();
     s.click("index.html");
     s.hold(Modifiers::COMMAND);
@@ -947,7 +947,7 @@ fn z23_files_and_folders_of_a_server_are_downloaded() {
 
     // Right-click has the same, and an empty folder is said to be empty.
     s.right_click("assets");
-    s.click(words::DOWNLOAD);
+    s.click(words::DOWNLOAD());
     assert_eq!(s.app.notice.as_deref(), Some("There are no files in there."));
 }
 
@@ -955,7 +955,7 @@ fn z23_files_and_folders_of_a_server_are_downloaded() {
 fn z23_a_page_can_not_reach_for_files_on_a_server() {
     use zdm_protocol::door::{Answer, Ask, Link};
     let (mut s, _) = with_a_server();
-    s.click(words::IT_MATCHES);
+    s.click(words::IT_MATCHES());
     let before = s.app.list.len();
     let url = || "sftp://me@nas.example:22/etc/shadow".to_string();
     let one = Ask::Add {
@@ -989,7 +989,7 @@ fn z23_what_waited_for_a_server_goes_on_when_it_opens() {
     }
     s.tell(Message::Tick);
     assert_eq!(s.get(1).state, State::NeedsYou);
-    s.click(words::IT_MATCHES);
+    s.click(words::IT_MATCHES());
     assert_ne!(s.get(1).state, State::NeedsYou);
     assert_eq!(s.get(2).state, State::NeedsYou, "on another server");
 }
@@ -998,7 +998,7 @@ fn z23_what_waited_for_a_server_goes_on_when_it_opens() {
 fn z23_files_dropped_on_a_server_are_sent() {
     use crate::uploads::Message as Upload;
     let (mut s, server) = with_a_server();
-    s.click(words::IT_MATCHES);
+    s.click(words::IT_MATCHES());
     let dir = std::env::temp_dir().join(format!("zdm-drop-{}", std::process::id()));
     std::fs::create_dir_all(dir.join("content")).unwrap();
     for name in ["new.txt", "index.html", "content/about.md", "content/more.md"] {
@@ -1008,20 +1008,20 @@ fn z23_files_dropped_on_a_server_are_sent() {
     let on = "/var/www/studio-site";
     // Held over the window it says where they would go.
     s.event(iced::Event::Window(iced::window::Event::FileHovered(dir.join("new.txt"))));
-    assert!(s.find(words::LET_GO).is_some());
+    assert!(s.find(words::LET_GO()).is_some());
     s.event(iced::Event::Window(iced::window::Event::FileDropped(dir.join("new.txt"))));
     assert_eq!(did(), [format!("upload {on}/new.txt")]);
-    assert!(s.find(words::LET_GO).is_none() && s.app.servers.sending.is_empty());
+    assert!(s.find(words::LET_GO()).is_none() && s.app.servers.sending.is_empty());
 
     // What is there already, also deep in a folder, is only replaced after somebody has said so.
     let both = || vec![dir.join("index.html"), dir.join("content")];
     s.tell(Message::Uploads(Upload::Picked(1, both())));
     assert!(s.find("2 files are already there").is_some() && s.find("about.md").is_some());
     assert!(did().is_empty());
-    s.click(words::LEAVE_THEM);
+    s.click(words::LEAVE_THEM());
     assert_eq!(did(), [format!("make_folder {on}/content"), format!("upload {on}/content/more.md")]);
     s.tell(Message::Uploads(Upload::Picked(1, both())));
-    s.click(words::REPLACE);
+    s.click(words::REPLACE());
     let all = did();
     assert_eq!(all.iter().filter(|d| d.starts_with("replace")).count(), 2, "{all:?}");
 
@@ -1039,35 +1039,35 @@ fn z23_files_dropped_on_a_server_are_sent() {
 #[test]
 fn z23_folders_names_and_deleting_on_a_server() {
     let (mut s, server) = with_a_server();
-    s.click(words::IT_MATCHES);
+    s.click(words::IT_MATCHES());
     let did = || std::mem::take(&mut *server.did.lock().unwrap());
     let on = "/var/www/studio-site";
-    s.click(words::NEW_FOLDER);
+    s.click(words::NEW_FOLDER());
     s.write("a/b");
     s.key(Named::Enter);
     assert!(s.app.dialog.is_some() && did().is_empty(), "a name with a / in it");
     s.key(Named::Escape);
-    s.click(words::NEW_FOLDER);
+    s.click(words::NEW_FOLDER());
     s.write("news");
     s.key(Named::Enter);
     assert_eq!(did(), [format!("make_new_folder {on}/news")]);
     s.right_click("index.html");
-    s.click(words::RENAME);
+    s.click(words::RENAME());
     let number = s.app.dialog_number;
     s.tell(Message::Dialog(number, Ask::Name("start.html".into())));
     s.key(Named::Enter);
     assert_eq!(did(), [format!("rename {on}/index.html {on}/start.html")]);
     s.right_click("styles.css");
-    s.click(words::DELETE_THERE);
+    s.click(words::DELETE_THERE());
     assert!(did().is_empty(), "not without asking");
-    s.click(words::DELETE_THERE);
+    s.click(words::DELETE_THERE());
     assert_eq!(did(), [format!("delete {on}/styles.css")]);
 }
 
 #[test]
 fn z58_the_files_of_a_server_by_keyboard() {
     let (mut s, server) = with_a_server();
-    s.click(words::IT_MATCHES);
+    s.click(words::IT_MATCHES());
     let id = s.app.servers.all[0].id;
     let did = || std::mem::take(&mut *server.did.lock().unwrap());
     let chosen = |s: &Stage| s.app.chosen_entries(id).iter().map(|e| e.name.clone()).collect::<Vec<_>>();
@@ -1141,8 +1141,8 @@ fn z58_a_slider_by_keyboard() {
 fn z25_the_terminal_of_a_server() {
     use crate::console::{Event as Heard, Message as Console};
     let (mut s, server) = with_a_server();
-    s.click(words::IT_MATCHES);
-    s.click(words::TERMINAL);
+    s.click(words::IT_MATCHES());
+    s.click(words::TERMINAL());
     let typed = || std::mem::take(&mut *server.typed.lock().unwrap());
     assert!(s.app.servers.consoles[&1].term.words().starts_with("user@studio"));
     // It has the keyboard at once, with every key: Escape and Tab don't leave the page.
@@ -1169,7 +1169,7 @@ fn z25_the_terminal_of_a_server() {
     assert_eq!(typed(), b"\x1b[200~rm\r\x1b[201~");
     // Words are chosen with the mouse and copied, and then it still has the keyboard.
     s.event(iced::Event::Window(iced::window::Event::RedrawRequested(std::time::Instant::now())));
-    let corner = s.find(words::TERMINAL_KEYS).unwrap();
+    let corner = s.find(words::terminal_keys()).unwrap();
     // In the empty edge: that is a part of it as well.
     let first = Point::new(corner.x + 3.0, 265.0);
     s.point_at(first);
@@ -1184,32 +1184,32 @@ fn z25_the_terminal_of_a_server() {
     s.write("x");
     assert_eq!(typed(), b"x");
     // What is written in the search isn't for the server.
-    s.click(words::SEARCH);
+    s.click(words::SEARCH());
     s.write("x");
     assert!(typed().is_empty() && s.app.search == "x");
     s.app.page = Page::Server(1);
 
     // The files and back: it is still the same one. After its end a new one takes nothing from the old.
-    s.click(words::FILES);
+    s.click(words::FILES());
     assert!(s.find("index.html").is_some());
-    s.click(words::TERMINAL);
+    s.click(words::TERMINAL());
     assert!(s.app.servers.consoles[&1].term.words().starts_with("user@studio"));
     s.tell(Message::Console(Console::Heard(1, 1, Heard::Over(None))));
-    s.click(words::NEW_TERMINAL);
+    s.click(words::NEW_TERMINAL());
     heard(&mut s, 1, b"late");
     assert!(!s.app.servers.consoles[&1].term.words().contains("late"));
     // Another address is another server: nothing of the old one stays on its page.
-    s.click(words::EDIT);
+    s.click(words::EDIT());
     let host = crate::server_dialogs::Change::Host("other.example".into());
     s.tell(Message::Dialog(s.app.dialog_number, Ask::Server(host)));
-    s.click(words::CONNECT);
+    s.click(words::CONNECT());
     assert!(s.app.servers.consoles.is_empty());
     s.write("right");
     s.key(Named::Enter);
-    s.click(words::IT_MATCHES);
-    s.click(words::TERMINAL);
+    s.click(words::IT_MATCHES());
+    s.click(words::TERMINAL());
     assert_eq!(s.app.servers.consoles.len(), 1);
-    s.click(words::DISCONNECT);
+    s.click(words::DISCONNECT());
     assert!(s.app.servers.consoles.is_empty());
 }
 
@@ -1217,7 +1217,7 @@ fn z25_the_terminal_of_a_server() {
 fn z25_the_status_is_read_only_while_somebody_looks() {
     use crate::health::Message as Health;
     let (mut s, server) = with_a_server();
-    s.click(words::IT_MATCHES);
+    s.click(words::IT_MATCHES());
     let asked = || *server.asked.lock().unwrap();
     // The round goes on by itself; this test looks away in the middle of it.
     let round = s.begin(Message::Console(crate::console::Message::Show(1, crate::servers::Part::Status)));
@@ -1227,47 +1227,47 @@ fn z25_the_status_is_read_only_while_somebody_looks() {
     s.tell(Message::Health(Health::Read(1, 1, Ok(reading))));
     assert_eq!(asked(), 1, "only by the test itself");
     s.app.page = Page::Server(1);
-    assert!(s.find(words::DISKS).is_some() && s.find("postgres").is_some());
+    assert!(s.find(words::DISKS()).is_some() && s.find("postgres").is_some());
     // An answer of a round that is over changes nothing.
     s.tell(Message::Health(Health::Read(1, 1, Ok(None))));
-    assert!(s.find(words::DISKS).is_some());
+    assert!(s.find(words::DISKS()).is_some());
     // Numbers no honest server has are still only numbers on the page.
     let huge = zdm_servers::health::Disk { place: "/".into(), used: u64::MAX, size: 1 };
     let mut odd = server.health().unwrap();
     (odd.up, odd.memory, odd.memory_used, odd.disks) = (1e12, 1, u64::MAX, vec![huge]);
     s.app.servers.health.get_mut(&1).unwrap().note(odd);
-    assert!(s.find(words::DISKS).is_some());
-    s.click(words::DOCKER);
+    assert!(s.find(words::DISKS()).is_some());
+    s.click(words::DOCKER());
     assert!(s.find(&words::containers(5, 3)).is_some() && s.find("worker").is_some());
-    s.click(words::DISCONNECT);
+    s.click(words::DISCONNECT());
     assert!(s.app.servers.health.is_empty());
 }
 
 #[test]
 fn z25_containers_and_space() {
     let (mut s, server) = with_a_server();
-    s.click(words::IT_MATCHES);
+    s.click(words::IT_MATCHES());
     let did = || std::mem::take(&mut *server.did.lock().unwrap());
-    s.click(words::DOCKER);
-    s.click(words::START_IT);
+    s.click(words::DOCKER());
+    s.click(words::START_IT());
     assert_eq!(did(), ["Start worker"]);
-    s.click(words::STOP);
+    s.click(words::STOP());
     assert!(did().is_empty() && s.find(&words::stop_title("cache")).is_some(), "not without asking");
-    s.point(words::CANCEL);
-    let cancel = s.find(words::CANCEL).unwrap();
+    s.point(words::CANCEL());
+    let cancel = s.find(words::CANCEL()).unwrap();
     s.point_at(cancel.center() + iced::Vector::new(80.0, 0.0));
     s.down();
     s.up();
     assert_eq!(did(), ["Stop cache"]);
     assert!(s.app.dialog.is_none());
-    s.click(words::LOG);
+    s.click(words::LOG());
     let Some(crate::dialogs::Dialog::Log { term, .. }) = &s.app.dialog else { panic!("no log") };
     assert_eq!(term.words(), "cache started\nready");
     // Its picture takes the keys, but Escape closes it.
     s.key(Named::Escape);
     assert!(s.app.dialog.is_none());
 
-    s.click(words::SPACE_USED);
+    s.click(words::SPACE_USED());
     assert!(s.find("backups-old").is_some() && s.find("/var/www/studio-site").is_some());
     s.click("content");
     s.down();
@@ -1282,7 +1282,7 @@ fn z25_containers_and_space() {
 #[test]
 fn z23_zdm_connects_by_itself_when_downloads_wait() {
     let (mut s, server) = with_a_server();
-    s.click(words::IT_MATCHES);
+    s.click(words::IT_MATCHES());
     let wait = |s: &mut Stage| {
         s.sample.edit(Id(1), |d| {
             d.url = "sftp://me@nas.example:22/a.iso".into();
@@ -1292,7 +1292,7 @@ fn z23_zdm_connects_by_itself_when_downloads_wait() {
         s.tell(Message::Tick);
     };
     // Closed by hand: it stays closed.
-    s.click(words::DISCONNECT);
+    s.click(words::DISCONNECT());
     wait(&mut s);
     assert!(!s.app.servers.is_open(1));
     // After a start.
@@ -1320,7 +1320,7 @@ fn z23_zdm_connects_by_itself_when_downloads_wait() {
     assert!(!s.app.servers.is_open(1) && s.app.dialog.is_none() && server.heard.lock().unwrap().is_empty());
     s.tell(Message::Tick);
     s.tell(Message::Servers(crate::servers::Message::Connect(1)));
-    assert!(s.find(words::KEY_CHANGED).is_some());
+    assert!(s.find(words::KEY_CHANGED()).is_some());
 }
 
 #[test]
@@ -1328,7 +1328,7 @@ fn z24_a_sync_is_seen_before_it_happens() {
     use crate::servers::Part;
     use crate::sync::Message as Sync;
     let (mut s, server) = with_a_server();
-    s.click(words::IT_MATCHES);
+    s.click(words::IT_MATCHES());
     let did = || std::mem::take(&mut *server.did.lock().unwrap());
     let on = "/var/www/studio-site";
     let dir = std::env::temp_dir().join(format!("zdm-pair-{}", std::process::id()));
@@ -1337,7 +1337,7 @@ fn z24_a_sync_is_seen_before_it_happens() {
         std::fs::write(dir.join(name), vec![b'x'; size]).unwrap();
     }
     let dir = dir.canonicalize().unwrap();
-    s.click(words::SYNC);
+    s.click(words::SYNC());
     assert_eq!(s.app.servers.live[&1].part, Part::Sync);
     let look = |s: &mut Stage| {
         s.tell(Message::Sync(Sync::Look(1)));
@@ -1379,7 +1379,7 @@ fn z24_a_sync_is_seen_before_it_happens() {
     assert!(acts(&s).contains(&"config.toml Keep".into()) && acts(&s).contains(&"logs Keep".into()));
     s.tell(Message::Sync(Sync::Go(1)));
     assert!(did().is_empty(), "not without asking");
-    s.click(words::DELETE_NOTHING);
+    s.click(words::DELETE_NOTHING());
     let all = did();
     let is = [
         format!("make_folder {on}/content/news"),
@@ -1421,13 +1421,13 @@ fn z26_sites_of_filezilla_come_along() {
     use crate::servers::Way;
     use zdm_servers::Protocol;
     let (mut s, server) = with_a_server();
-    s.click(words::IT_MATCHES);
+    s.click(words::IT_MATCHES());
     let dir = std::env::temp_dir().join(format!("zdm-sites-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("sitemanager.xml");
     std::fs::write(&file, crate::import::SITES).unwrap();
-    s.click(words::SERVERS);
-    s.click(words::IMPORT);
+    s.click(words::SERVERS());
+    s.click(words::IMPORT());
     let choose = |s: &mut Stage, file: &std::path::Path| {
         let number = s.app.dialog_number;
         s.tell(Message::Dialog(number, Ask::Sites(Some(file.to_path_buf()))));
@@ -1465,7 +1465,7 @@ fn z26_sites_of_filezilla_come_along() {
     assert!(!format!("{:?}", s.app.servers.all).contains("one\""));
     assert!(s.app.dialog.is_none() && !s.app.servers.is_open(2), "nobody is connected by itself");
     // A second time there is nothing left to add.
-    s.click(words::IMPORT);
+    s.click(words::IMPORT());
     choose(&mut s, &file);
     assert!(s.find("6 are here already").is_some());
     std::fs::remove_dir_all(dir).unwrap();
@@ -1475,23 +1475,23 @@ fn z26_sites_of_filezilla_come_along() {
 fn z36_an_invitation_is_all_one_needs() {
     use crate::servers::Way;
     let (mut s, server) = with_a_server();
-    s.click(words::IT_MATCHES);
+    s.click(words::IT_MATCHES());
     let words_of = |code: char| {
         let (code, finger) = (code.to_string().repeat(40), "A".repeat(43));
         format!("zdm1-{code}@home.example:7422#{finger}?sara")
     };
     let paste = |s: &mut Stage, words: String| {
-        s.click(words::SERVERS);
-        s.click(words::ADD_SERVER);
+        s.click(words::SERVERS());
+        s.click(words::ADD_SERVER());
         let number = s.app.dialog_number;
         s.tell(Message::Dialog(number, Ask::Server(crate::server_dialogs::Change::Host(words))));
     };
     // One that was used says so, and leaves nothing behind.
     *server.fails.lock().unwrap() = Some(("accept".into(), zdm_servers::Problem::Refused));
     paste(&mut s, words_of('a'));
-    assert!(s.find("To home.example, as sara").is_some() && s.find(words::USER_NAME).is_none());
-    s.click(words::CONNECT);
-    assert!(s.find(words::INVITATION_USED).is_some() && s.app.servers.all.len() == 1);
+    assert!(s.find("To home.example, as sara").is_some() && s.find(words::USER_NAME()).is_none());
+    s.click(words::CONNECT());
+    assert!(s.find(words::INVITATION_USED()).is_some() && s.app.servers.all.len() == 1);
     s.key(Named::Escape);
     *server.fails.lock().unwrap() = None;
     paste(&mut s, words_of('b'));
@@ -1499,25 +1499,25 @@ fn z36_an_invitation_is_all_one_needs() {
     assert!(s.app.dialog.is_none() && s.app.servers.is_open(2), "connected, with no more questions");
     let new = s.app.servers.all[1].clone();
     assert_eq!((new.host.as_str(), new.port, new.user.as_str()), ("home.example", 7422, "sara"));
-    assert!(s.find(words::SYNC).is_some() && s.find(words::TERMINAL).is_none(), "it has only files");
+    assert!(s.find(words::SYNC()).is_some() && s.find(words::TERMINAL()).is_none(), "it has only files");
     // The server gets files by itself, into the folder that is shown.
     let did = || std::mem::take(&mut *server.did.lock().unwrap());
     did();
-    s.click(words::ADD_LINK_FAR);
+    s.click(words::ADD_LINK_FAR());
     s.write("nonsense");
     s.key(Named::Enter);
     assert!(did().is_empty() && s.app.dialog.is_some());
     let number = s.app.dialog_number;
     s.tell(Message::Dialog(number, Ask::Link("https://site.example/film.mkv".into())));
-    s.click(words::TONIGHT);
+    s.click(words::TONIGHT());
     *server.fails.lock().unwrap() =
         Some(("tonight".into(), zdm_servers::Problem::Other("Only the owner.".into())));
-    s.click(words::DOWNLOAD);
+    s.click(words::DOWNLOAD());
     assert!(s.find("Only the owner.").is_some());
     *server.fails.lock().unwrap() = None;
-    s.click(words::DOWNLOAD);
+    s.click(words::DOWNLOAD());
     assert_eq!(did(), ["tonight https://site.example/film.mkv /var/www/studio-site"]);
-    assert!(s.app.dialog.is_none() && s.app.notice.as_deref() == Some(words::SENT_FAR));
+    assert!(s.app.dialog.is_none() && s.app.notice.as_deref() == Some(words::SENT_FAR()));
     // From the browser: ZDM asks where to, connects by itself and shows the folders at the top.
     drop(s.app.update_servers(crate::servers::Message::Disconnect(2)));
     use zdm_protocol::door::Answer;
@@ -1529,7 +1529,7 @@ fn z36_an_invitation_is_all_one_needs() {
     let choose = |url: &str| zdm_protocol::door::Ask::Choose { url: url.into() };
     assert!(matches!(ask(&mut s, choose("file:///etc/passwd")), Answer::No { .. }) && s.app.dialog.is_none());
     assert_eq!(ask(&mut s, choose("https://site.example/clip.mkv")), Answer::Ok);
-    assert!(s.find(words::DOWNLOAD_TO).is_some());
+    assert!(s.find(words::DOWNLOAD_TO()).is_some());
     assert!(matches!(ask(&mut s, choose("https://site.example/x")), Answer::No { .. }), "nothing is lost");
     let number = s.app.dialog_number;
     s.tell(Message::Dialog(number, Ask::On(Some(2))));
@@ -1539,12 +1539,12 @@ fn z36_an_invitation_is_all_one_needs() {
         live.folder = "/".into();
     }
     did();
-    assert!(s.find(words::CHOOSE_ONE).is_some());
-    s.click(words::DOWNLOAD);
+    assert!(s.find(words::CHOOSE_ONE()).is_some());
+    s.click(words::DOWNLOAD());
     assert!(did().is_empty(), "not before a folder is chosen");
     let number = s.app.dialog_number;
     s.tell(Message::Dialog(number, Ask::Folder("content".into())));
-    s.click(words::DOWNLOAD);
+    s.click(words::DOWNLOAD());
     assert_eq!(did(), ["get https://site.example/clip.mkv /content"]);
     // And back to this computer, with the same link.
     assert_eq!(ask(&mut s, choose("https://site.example/clip.mkv")), Answer::Ok);

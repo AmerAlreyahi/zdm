@@ -101,12 +101,12 @@ impl std::fmt::Display for Target {
 
 /// Where a link is downloaded to. Nothing to choose without a ZDM Server.
 pub fn place<'a>(app: &'a App, to: Say, on: Option<u32>) -> Option<Element<'a, AppMessage>> {
-    let mut all = vec![Target { id: None, name: words::THIS_COMPUTER.into() }];
+    let mut all = vec![Target { id: None, name: words::THIS_COMPUTER().into() }];
     let own = app.servers.all.iter().filter(|s| s.is_zdm());
     all.extend(own.map(|s| Target { id: Some(s.id), name: s.name.clone() }));
     let now = all.iter().find(|p| p.id == on).cloned();
     let pick = move |p: Target| to.say(Message::On(p.id));
-    (all.len() > 1).then(|| app.ui.labelled(words::DOWNLOAD_TO, app.ui.select(all, now, pick), None))
+    (all.len() > 1).then(|| app.ui.labelled(words::DOWNLOAD_TO(), app.ui.select(all, now, pick), None))
 }
 
 impl App {
@@ -318,7 +318,7 @@ impl App {
                     self.open_dialog(Dialog::RemoveServer(id));
                 }
                 Change::Browse => {
-                    let mut ask = rfd::AsyncFileDialog::new().set_title(words::CHOOSE_KEY);
+                    let mut ask = rfd::AsyncFileDialog::new().set_title(words::CHOOSE_KEY());
                     // Where such keys usually are.
                     if let Some(home) = dirs::home_dir().map(|h| h.join(".ssh")).filter(|h| h.is_dir()) {
                         ask = ask.set_directory(home);
@@ -385,7 +385,7 @@ impl App {
             (Some(Dialog::Far(far)), Message::Linked(Err(why))) => (far.busy, far.error) = (false, Some(why)),
             (Some(Dialog::Far(_)), Message::Linked(Ok(()))) => {
                 self.close_dialog();
-                self.notice = Some(words::SENT_FAR.into());
+                self.notice = Some(words::SENT_FAR().into());
             }
             (Some(Dialog::Far(far)), Message::Send) if far.is_ready() => {
                 let Some(folder) = goes else { return Task::none() };
@@ -393,7 +393,7 @@ impl App {
                 let (id, links, tonight) = (far.id, far.links.trim().to_string(), far.tonight);
                 let link = self.open_place(id).map(|(link, _)| link);
                 let work = async move {
-                    let link = link.ok_or_else(|| words::DISCONNECTED.to_string())?;
+                    let link = link.ok_or_else(|| words::DISCONNECTED().to_string())?;
                     match link.send_links(links, folder, tonight).await {
                         // What the server says is said to a person already.
                         Err(Problem::Other(why)) => Err(why),
@@ -439,8 +439,8 @@ fn password<'a>(
 fn remember<'a>(app: &App, to: Say, on: bool) -> Element<'a, AppMessage> {
     let ui = app.ui;
     let says = column![
-        ui.text(words::REMEMBER, Kind::Body, ui.t.fg),
-        ui.text(words::REMEMBER_SUB, Kind::Micro, ui.t.fg_3)
+        ui.text(words::REMEMBER(), Kind::Body, ui.t.fg),
+        ui.text(words::REMEMBER_SUB(), Kind::Micro, ui.t.fg_3)
     ];
     ui.between(says, ui.switch(on, to.say(Message::Server(Change::Remember(!on)))))
 }
@@ -470,18 +470,18 @@ pub fn edit<'a>(app: &'a App, to: Say, draft: &'a Draft) -> Element<'a, AppMessa
     let good = if single { place.is_some() } else { host_of(&draft.host).is_some() };
     let bad = !draft.host.trim().is_empty() && !good;
     let bad_says = match draft.kind {
-        Protocol::Sftp => words::ADDRESS_BAD,
-        Protocol::S3 => words::ADDRESS_BAD_S3,
-        Protocol::Ftps => words::ADDRESS_BAD_FTP,
-        Protocol::Dav | Protocol::OpenDav => words::ADDRESS_BAD_DAV,
+        Protocol::Sftp => words::ADDRESS_BAD(),
+        Protocol::S3 => words::ADDRESS_BAD_S3(),
+        Protocol::Ftps => words::ADDRESS_BAD_FTP(),
+        Protocol::Dav | Protocol::OpenDav => words::ADDRESS_BAD_DAV(),
     };
     let kind = |words: &str, kind| (words.to_string(), draft.kind == kind, say(Change::Kind(kind)));
     let port = ui.field(field(&draft.port, "22", None, Change::Port));
     let with = |words: &str, with| (words.to_string(), draft.with == with, say(Change::With(with)));
     let mut body = vec![
-        ui.labelled(words::NAME, ui.field(field(&draft.name, words::OPTIONAL, None, Change::Name)), None),
+        ui.labelled(words::NAME(), ui.field(field(&draft.name, words::OPTIONAL(), None, Change::Name)), None),
         ui.labelled(
-            words::KIND,
+            words::KIND(),
             ui.choice(vec![
                 kind("SFTP (SSH)", Protocol::Sftp),
                 kind("WebDAV", Protocol::Dav),
@@ -490,77 +490,78 @@ pub fn edit<'a>(app: &'a App, to: Say, draft: &'a Draft) -> Element<'a, AppMessa
             ]),
             None,
         ),
-        row![ui.labelled(words::ADDRESS, ui.field(host), bad.then(|| bad_says.into()))]
+        row![ui.labelled(words::ADDRESS(), ui.field(host), bad.then(|| bad_says.into()))]
             .push((!single).then(|| {
-                iced::widget::container(ui.labelled(words::PORT, port, None)).width(dim::SHORT_FIELD)
+                iced::widget::container(ui.labelled(words::PORT(), port, None)).width(dim::SHORT_FIELD)
             }))
             .spacing(gap::L)
             .into(),
     ];
     if place.is_some_and(|p| p.kind == Protocol::OpenDav) {
-        body.push(ui.notice(words::NOT_ENCRYPTED.into(), Tone::Warn));
+        body.push(ui.notice(words::NOT_ENCRYPTED().into(), Tone::Warn));
     }
     if !single {
         body.push(ui.labelled(
-            words::SIGN_IN_WITH,
+            words::SIGN_IN_WITH(),
             ui.choice(vec![
-                with(words::PASSWORD, With::Password),
-                with(words::KEY_FILE, With::Key),
-                with(words::KEY_AGENT, With::Agent),
+                with(words::PASSWORD(), With::Password),
+                with(words::KEY_FILE(), With::Key),
+                with(words::KEY_AGENT(), With::Agent),
             ]),
             None,
         ));
     }
     let (user_name, secret) =
-        if s3 { (words::ACCESS_KEY, words::SECRET_KEY) } else { (words::USER_NAME, words::PASSWORD) };
+        if s3 { (words::ACCESS_KEY(), words::SECRET_KEY()) } else { (words::USER_NAME(), words::PASSWORD()) };
     body.push(ui.labelled(
         user_name,
         ui.field(field(&draft.user, user_name, Some(Icon::User), Change::User)),
         None,
     ));
     let way = if single { With::Password } else { draft.with };
-    let kept = if draft.new { "" } else { words::AS_BEFORE };
+    let kept = if draft.new { "" } else { words::AS_BEFORE() };
     match way {
         With::Password => body.push(password(app, to, secret, kept, &draft.password)),
         With::Key => {
             let file = ui.field(field(&draft.file, "~/.ssh/id_ed25519", Some(Icon::Key), Change::File));
             let browse = Some(say(Change::Browse));
-            let browse = ui.icon_button(Button::Plain, Icon::Folder, words::CHOOSE_KEY, dim::CONTROL, browse);
-            body.push(ui.labelled(words::KEY_FILE, row![file, browse].spacing(gap::S), None));
-            body.push(password(app, to, words::KEY_WORDS, words::ONLY_IF_LOCKED, &draft.password));
+            let browse =
+                ui.icon_button(Button::Plain, Icon::Folder, words::CHOOSE_KEY(), dim::CONTROL, browse);
+            body.push(ui.labelled(words::KEY_FILE(), row![file, browse].spacing(gap::S), None));
+            body.push(password(app, to, words::KEY_WORDS(), words::ONLY_IF_LOCKED(), &draft.password));
         }
-        With::Agent => body.push(ui.note(words::KEY_AGENT_SUB, Kind::Small, ui.t.fg_3)),
+        With::Agent => body.push(ui.note(words::KEY_AGENT_SUB(), Kind::Small, ui.t.fg_3)),
     }
     if way != With::Agent {
         body.push(remember(app, to, draft.remember));
     }
     let mut left = Row::new();
     if !draft.new {
-        left = left.push(ui.button(Button::Danger, None, words::REMOVE_SERVER, Some(say(Change::Remove))));
+        left = left.push(ui.button(Button::Danger, None, words::REMOVE_SERVER(), Some(say(Change::Remove))));
     }
     let yes = row![
-        ui.button(Button::Plain, None, words::CANCEL, Some(AppMessage::CloseDialog)),
-        ui.button(Button::Main, None, words::CONNECT, draft.ready().map(|_| to.say(Message::Send))),
+        ui.button(Button::Plain, None, words::CANCEL(), Some(AppMessage::CloseDialog)),
+        ui.button(Button::Main, None, words::CONNECT(), draft.ready().map(|_| to.say(Message::Send))),
     ];
     body.push(ui.between(left, yes.spacing(gap::M)));
-    let title = if draft.new { words::ADD_SERVER } else { words::EDIT_SERVER };
+    let title = if draft.new { words::ADD_SERVER() } else { words::EDIT_SERVER() };
     let sub = match draft.kind {
-        Protocol::Sftp => words::SERVER_SUB,
-        Protocol::S3 => words::SERVER_SUB_S3,
-        Protocol::Ftps => words::SERVER_SUB_FTP,
-        Protocol::Dav | Protocol::OpenDav => words::SERVER_SUB_DAV,
+        Protocol::Sftp => words::SERVER_SUB(),
+        Protocol::S3 => words::SERVER_SUB_S3(),
+        Protocol::Ftps => words::SERVER_SUB_FTP(),
+        Protocol::Dav | Protocol::OpenDav => words::SERVER_SUB_DAV(),
     };
-    let head = Head { icon: None, title: title.into(), sub: Some(sub.into()), close: words::CLOSE };
+    let head = Head { icon: None, title: title.into(), sub: Some(sub.into()), close: words::CLOSE() };
     ui.dialog(head, dim::DIALOG, AppMessage::CloseDialog, body)
 }
 
 pub fn far<'a>(app: &'a App, to: Say, far: &'a Far) -> Element<'a, AppMessage> {
     let ui = app.ui;
-    let mut link = Field::new(&far.links, words::LINK_HINT, move |s| to.say(Message::Link(s)));
+    let mut link = Field::new(&far.links, words::LINK_HINT(), move |s| to.say(Message::Link(s)));
     (link.id, link.icon, link.on_submit) = (Some(FIRST), Some(Icon::Link), Some(to.say(Message::Send)));
     let when = ui.choice(vec![
-        (words::NOW.into(), !far.tonight, to.say(Message::Tonight(false))),
-        (words::TONIGHT.into(), far.tonight, to.say(Message::Tonight(true))),
+        (words::NOW().into(), !far.tonight, to.say(Message::Tonight(false))),
+        (words::TONIGHT().into(), far.tonight, to.say(Message::Tonight(true))),
     ]);
     let goes = far.goes(app);
     let live = app.servers.live.get(&far.id);
@@ -568,28 +569,28 @@ pub fn far<'a>(app: &'a App, to: Say, far: &'a Far) -> Element<'a, AppMessage> {
     let begins = live.filter(|l| matches!(l.status, Status::Open(_)) && !l.folder.is_empty());
     let into: Element<'a, AppMessage> = match (live.map(|l| &l.status), begins) {
         (Some(Status::Failed(why)), _) => ui.notice(why.clone(), Tone::Warn),
-        (_, None) => ui.note(words::CONNECTING, Kind::Small, ui.t.fg_2),
+        (_, None) => ui.note(words::CONNECTING(), Kind::Small, ui.t.fg_2),
         (_, Some(l)) if l.folder == "/" && folders().is_empty() => {
-            ui.notice(words::NO_FOLDERS.into(), Tone::Warn)
+            ui.notice(words::NO_FOLDERS().into(), Tone::Warn)
         }
         (_, Some(l)) if l.folder == "/" => {
             let chosen = goes.as_deref().map(|f| f.trim_start_matches('/').to_string());
-            let hint = chosen.is_none().then(|| words::CHOOSE_ONE.into());
+            let hint = chosen.is_none().then(|| words::CHOOSE_ONE().into());
             let pick = ui.select(folders(), chosen, move |name| to.say(Message::Folder(name)));
-            ui.labelled(words::FOLDER, pick, hint)
+            ui.labelled(words::FOLDER(), pick, hint)
         }
         _ => ui.note(words::goes_to(goes.as_deref().unwrap_or_default()), Kind::Small, ui.t.fg_2),
     };
     let body = iced::widget::Column::new()
-        .push(ui.labelled(words::LINK, ui.field(link), None))
+        .push(ui.labelled(words::LINK(), ui.field(link), None))
         .push(place(app, to, Some(far.id)))
         .push(into)
-        .push(ui.labelled(words::START_WHEN, when, None))
+        .push(ui.labelled(words::START_WHEN(), when, None))
         .push(far.error.clone().map(|why| ui.notice(why, Tone::Warn)))
         .spacing(gap::XL);
-    let press = if far.busy { words::SENDING } else { words::DOWNLOAD };
+    let press = if far.busy { words::SENDING() } else { words::DOWNLOAD() };
     let answers = ui.answers(vec![
-        ui.button(Button::Plain, None, words::CANCEL, Some(AppMessage::CloseDialog)),
+        ui.button(Button::Plain, None, words::CANCEL(), Some(AppMessage::CloseDialog)),
         ui.button(
             Button::Main,
             None,
@@ -601,8 +602,8 @@ pub fn far<'a>(app: &'a App, to: Say, far: &'a Far) -> Element<'a, AppMessage> {
     let head = Head {
         icon: None,
         title: words::far_title(name),
-        sub: Some(words::FAR_SUB.into()),
-        close: words::CLOSE,
+        sub: Some(words::FAR_SUB().into()),
+        close: words::CLOSE(),
     };
     ui.dialog(head, dim::DIALOG, AppMessage::CloseDialog, vec![body.into(), answers])
 }
@@ -619,24 +620,24 @@ fn invited<'a>(app: &'a App, to: Say, draft: &'a Draft, with: &Invitation) -> El
     host.id = Some(FIRST);
     let body = iced::widget::Column::new()
         .push(ui.labelled(
-            words::NAME,
-            ui.field(field(&draft.name, words::OPTIONAL, None, Change::Name)),
+            words::NAME(),
+            ui.field(field(&draft.name, words::OPTIONAL(), None, Change::Name)),
             None,
         ))
         .push(ui.labelled(
-            words::INVITATION,
+            words::INVITATION(),
             ui.field(host),
             Some(words::invited_to(&with.to.host, &with.to.user)),
         ))
         .push(draft.error.clone().map(|why| ui.notice(why, Tone::Warn)))
         .spacing(gap::XL);
-    let connect = if draft.busy { words::CONNECTING } else { words::CONNECT };
+    let connect = if draft.busy { words::CONNECTING() } else { words::CONNECT() };
     let answers = ui.answers(vec![
-        ui.button(Button::Plain, None, words::CANCEL, Some(AppMessage::CloseDialog)),
+        ui.button(Button::Plain, None, words::CANCEL(), Some(AppMessage::CloseDialog)),
         ui.button(Button::Main, None, connect, (!draft.busy).then(|| to.say(Message::Send))),
     ]);
-    let sub = Some(words::INVITATION_SUB.into());
-    let head = Head { icon: None, title: words::ADD_SERVER.into(), sub, close: words::CLOSE };
+    let sub = Some(words::INVITATION_SUB().into());
+    let head = Head { icon: None, title: words::ADD_SERVER().into(), sub, close: words::CLOSE() };
     ui.dialog(head, dim::DIALOG, AppMessage::CloseDialog, vec![body.into(), answers])
 }
 
@@ -652,7 +653,7 @@ pub fn sign_in<'a>(
     let server = app.servers.get(id);
     let for_key = matches!(server.map(|s| &s.way), Some(Way::Key { .. }));
     let name = server.map_or("", |s| s.name.as_str());
-    let label = if for_key { words::KEY_WORDS } else { words::PASSWORD };
+    let label = if for_key { words::KEY_WORDS() } else { words::PASSWORD() };
     let mut field =
         Field::new(&typed.0, label, move |s| to.say(Message::Server(Change::Password(Hidden(s)))));
     field.id = Some(FIRST);
@@ -664,15 +665,15 @@ pub fn sign_in<'a>(
         ui.labelled(label, ui.field(field), None),
         remember(app, to, keep),
         ui.answers(vec![
-            ui.button(Button::Plain, None, words::CANCEL, Some(AppMessage::CloseDialog)),
-            ui.button(Button::Main, None, words::SIGN_IN, send),
+            ui.button(Button::Plain, None, words::CANCEL(), Some(AppMessage::CloseDialog)),
+            ui.button(Button::Main, None, words::SIGN_IN(), send),
         ]),
     ];
     let head = Head {
         icon: Some((Icon::Key, if wrong { Tone::Warn } else { Tone::Plain })),
         title: words::sign_in_to(name),
-        sub: wrong.then(|| words::NOT_ACCEPTED.into()),
-        close: words::CLOSE,
+        sub: wrong.then(|| words::NOT_ACCEPTED().into()),
+        close: words::CLOSE(),
     };
     ui.dialog(head, dim::SMALL_DIALOG, AppMessage::CloseDialog, body)
 }
@@ -704,51 +705,51 @@ pub fn trust<'a>(
     let send = Some(to.say(Message::Send));
     if let Some(before) = before {
         let body = vec![
-            ui.labelled(words::KEY_BEFORE, print(before, ui.t.fg), None),
-            ui.labelled(words::KEY_NOW, print(fingerprint, ui.tone(Tone::Bad)), None),
+            ui.labelled(words::KEY_BEFORE(), print(before, ui.t.fg), None),
+            ui.labelled(words::KEY_NOW(), print(fingerprint, ui.tone(Tone::Bad)), None),
             ui.answers(vec![
-                ui.button(Button::Danger, None, words::TRUST_NEW, send),
-                ui.button(Button::Main, None, words::DONT_CONNECT, cancel),
+                ui.button(Button::Danger, None, words::TRUST_NEW(), send),
+                ui.button(Button::Main, None, words::DONT_CONNECT(), cancel),
             ]),
         ];
         let head = Head {
             icon: Some((Icon::Warn, Tone::Bad)),
-            title: if certificate { words::CERT_CHANGED } else { words::KEY_CHANGED }.into(),
-            sub: Some(words::KEY_CHANGED_SUB.into()),
-            close: words::CLOSE,
+            title: if certificate { words::CERT_CHANGED() } else { words::KEY_CHANGED() }.into(),
+            sub: Some(words::KEY_CHANGED_SUB().into()),
+            close: words::CLOSE(),
         };
         return ui.dialog(head, dim::DIALOG, AppMessage::CloseDialog, body);
     }
     if certificate {
         let body = vec![
             print(fingerprint, ui.t.fg),
-            ui.note(words::CERT_WHERE, Kind::Small, ui.t.fg_3),
+            ui.note(words::CERT_WHERE(), Kind::Small, ui.t.fg_3),
             ui.answers(vec![
-                ui.button(Button::Plain, None, words::CERT_YES, send),
-                ui.button(Button::Main, None, words::DONT_CONNECT, cancel),
+                ui.button(Button::Plain, None, words::CERT_YES(), send),
+                ui.button(Button::Main, None, words::DONT_CONNECT(), cancel),
             ]),
         ];
         let head = Head {
             icon: Some((Icon::Warn, Tone::Warn)),
-            title: words::CERT_NEW.into(),
+            title: words::CERT_NEW().into(),
             sub: Some(words::cert_sub(host)),
-            close: words::CLOSE,
+            close: words::CLOSE(),
         };
         return ui.dialog(head, dim::DIALOG, AppMessage::CloseDialog, body);
     }
     let body = vec![
         print(fingerprint, ui.t.fg),
-        ui.note(words::TRUST_WHERE, Kind::Small, ui.t.fg_3),
+        ui.note(words::TRUST_WHERE(), Kind::Small, ui.t.fg_3),
         ui.answers(vec![
-            ui.button(Button::Plain, None, words::CANCEL, cancel),
-            ui.button(Button::Main, None, words::IT_MATCHES, send),
+            ui.button(Button::Plain, None, words::CANCEL(), cancel),
+            ui.button(Button::Main, None, words::IT_MATCHES(), send),
         ]),
     ];
     let head = Head {
         icon: Some((Icon::Shield, Tone::Plain)),
-        title: words::TRUST.into(),
+        title: words::TRUST().into(),
         sub: Some(words::trust_sub(host)),
-        close: words::CLOSE,
+        close: words::CLOSE(),
     };
     ui.dialog(head, dim::DIALOG, AppMessage::CloseDialog, body)
 }
@@ -759,34 +760,37 @@ pub fn remove<'a>(app: &'a App, to: Say, id: u32) -> Element<'a, AppMessage> {
     let head = Head {
         icon: Some((Icon::Trash, Tone::Bad)),
         title: words::remove_title(name),
-        sub: Some(words::REMOVE_SERVER_SUB.into()),
-        close: words::CLOSE,
+        sub: Some(words::REMOVE_SERVER_SUB().into()),
+        close: words::CLOSE(),
     };
     let body = vec![ui.answers(vec![
-        ui.button(Button::Plain, None, words::CANCEL, Some(AppMessage::CloseDialog)),
-        ui.button(Button::Danger, None, words::REMOVE_SERVER, Some(to.say(Message::Send))),
+        ui.button(Button::Plain, None, words::CANCEL(), Some(AppMessage::CloseDialog)),
+        ui.button(Button::Danger, None, words::REMOVE_SERVER(), Some(to.say(Message::Send))),
     ])];
     ui.dialog(head, dim::SMALL_DIALOG, AppMessage::CloseDialog, body)
 }
 
 pub fn name<'a>(app: &'a App, to: Say, from: Option<&'a str>, name: &'a str) -> Element<'a, AppMessage> {
     let ui = app.ui;
-    let mut field = Field::new(name, words::NAME, move |s| to.say(Message::Name(s)));
+    let mut field = Field::new(name, words::NAME(), move |s| to.say(Message::Name(s)));
     field.id = Some(FIRST);
     field.on_submit = Some(to.say(Message::Send));
     let good = is_a_name(name.trim());
-    let bad = (!good && !name.trim().is_empty()).then(|| words::NAME_BAD.into());
-    let (title, press) =
-        if from.is_some() { (words::RENAME, words::RENAME) } else { (words::NEW_FOLDER, words::MAKE_FOLDER) };
+    let bad = (!good && !name.trim().is_empty()).then(|| words::NAME_BAD().into());
+    let (title, press) = if from.is_some() {
+        (words::RENAME(), words::RENAME())
+    } else {
+        (words::NEW_FOLDER(), words::MAKE_FOLDER())
+    };
     let body = vec![
-        ui.labelled(words::NAME, ui.field(field), bad),
+        ui.labelled(words::NAME(), ui.field(field), bad),
         ui.answers(vec![
-            ui.button(Button::Plain, None, words::CANCEL, Some(AppMessage::CloseDialog)),
+            ui.button(Button::Plain, None, words::CANCEL(), Some(AppMessage::CloseDialog)),
             ui.button(Button::Main, None, press, good.then(|| to.say(Message::Send))),
         ]),
     ];
     let sub = from.map(|path| path.rsplit('/').next().unwrap_or_default().to_string());
-    let head = Head { icon: None, title: title.into(), sub, close: words::CLOSE };
+    let head = Head { icon: None, title: title.into(), sub, close: words::CLOSE() };
     ui.dialog(head, dim::SMALL_DIALOG, AppMessage::CloseDialog, body)
 }
 
@@ -800,12 +804,12 @@ pub fn delete<'a>(app: &'a App, to: Say, id: u32, paths: &'a [String]) -> Elemen
     let head = Head {
         icon: Some((Icon::Trash, Tone::Bad)),
         title,
-        sub: Some(if ftp { words::DELETE_SUB_FTP } else { words::DELETE_SUB }.into()),
-        close: words::CLOSE,
+        sub: Some(if ftp { words::DELETE_SUB_FTP() } else { words::DELETE_SUB() }.into()),
+        close: words::CLOSE(),
     };
     let body = vec![ui.answers(vec![
-        ui.button(Button::Plain, None, words::CANCEL, Some(AppMessage::CloseDialog)),
-        ui.button(Button::Danger, None, words::DELETE_THERE, Some(to.say(Message::Send))),
+        ui.button(Button::Plain, None, words::CANCEL(), Some(AppMessage::CloseDialog)),
+        ui.button(Button::Danger, None, words::DELETE_THERE(), Some(to.say(Message::Send))),
     ])];
     ui.dialog(head, dim::SMALL_DIALOG, AppMessage::CloseDialog, body)
 }
@@ -825,16 +829,16 @@ pub fn replace<'a>(app: &'a App, to: Say, plan: &'a Plan) -> Element<'a, AppMess
     let body = vec![
         ui.found(names),
         ui.answers(vec![
-            ui.button(Button::Plain, None, words::CANCEL, Some(AppMessage::CloseDialog)),
-            ui.button(Button::Danger, None, words::REPLACE, say(true)),
-            ui.button(Button::Main, None, words::LEAVE_THEM, say(false)),
+            ui.button(Button::Plain, None, words::CANCEL(), Some(AppMessage::CloseDialog)),
+            ui.button(Button::Danger, None, words::REPLACE(), say(true)),
+            ui.button(Button::Main, None, words::LEAVE_THEM(), say(false)),
         ]),
     ];
     let head = Head {
         icon: Some((Icon::Warn, Tone::Warn)),
         title: words::already_there(there.len()),
-        sub: Some(words::ALREADY_SUB.into()),
-        close: words::CLOSE,
+        sub: Some(words::ALREADY_SUB().into()),
+        close: words::CLOSE(),
     };
     ui.dialog(head, dim::DIALOG, AppMessage::CloseDialog, body)
 }

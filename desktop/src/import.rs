@@ -52,12 +52,12 @@ fn usual() -> Option<PathBuf> {
 fn open(file: &Path) -> Result<Vec<Site>, String> {
     let read = || {
         if std::fs::metadata(file)?.len() > LARGEST {
-            return Err(std::io::Error::other(words::NOT_FILEZILLA));
+            return Err(std::io::Error::other(words::NOT_FILEZILLA()));
         }
         std::fs::read_to_string(file)
     };
     let xml = read().map_err(|e| e.to_string())?;
-    filezilla::read(&xml).map_err(|_| words::NOT_FILEZILLA.into())
+    filezilla::read(&xml).map_err(|_| words::NOT_FILEZILLA().into())
 }
 
 /// An ordinary file on this computer: `C:\keys\id`, `/home/me/id` or `~/.ssh/id`. Whatever else Windows knows may lead to
@@ -142,8 +142,8 @@ impl App {
 
     pub fn choose_sites(&self, number: u64) -> Task<AppMessage> {
         let ask = rfd::AsyncFileDialog::new()
-            .set_title(words::CHOOSE_SITES)
-            .add_filter(words::FILEZILLA_FILES, &["xml"]);
+            .set_title(words::CHOOSE_SITES())
+            .add_filter(words::FILEZILLA_FILES(), &["xml"]);
         Task::perform(ask.pick_file(), move |picked| {
             AppMessage::Dialog(number, Message::Sites(picked.map(|f| f.path().to_path_buf())))
         })
@@ -155,7 +155,7 @@ pub fn view<'a>(app: &'a App, to: Say, import: &'a Import) -> Element<'a, AppMes
     let t = ui.t;
     let all = import.ready.len();
     let chosen = import.file.file_name().is_some();
-    let name = import.file.file_name().map_or(words::NO_FILE.into(), |n| n.to_string_lossy().into_owned());
+    let name = import.file.file_name().map_or(words::NO_FILE().into(), |n| n.to_string_lossy().into_owned());
     let whole = import.file.parent().map(|f| f.display().to_string()).unwrap_or_default();
     let file = row![
         ui.tile(Icon::File, false, true),
@@ -163,7 +163,7 @@ pub fn view<'a>(app: &'a App, to: Say, import: &'a Import) -> Element<'a, AppMes
         ui.button(
             Button::Plain,
             None,
-            if chosen { words::ANOTHER_FILE } else { words::CHOOSE_FILE },
+            if chosen { words::ANOTHER_FILE() } else { words::CHOOSE_FILE() },
             Some(to.say(Message::Browse))
         ),
     ];
@@ -179,36 +179,36 @@ pub fn view<'a>(app: &'a App, to: Say, import: &'a Import) -> Element<'a, AppMes
     let mut lines = Vec::new();
     if all > 0 {
         let title = words::sites_ready(all);
-        lines.push(line(title, words::SITES_READY_SUB, Icon::Check, words::READY, Tone::Good));
+        lines.push(line(title, words::SITES_READY_SUB(), Icon::Check, words::READY(), Tone::Good));
     }
     if import.locked > 0 {
         let title = words::sites_ask(import.locked);
-        lines.push(line(title, words::SITES_LOCKED_SUB, Icon::Warn, words::LATER, Tone::Warn));
+        lines.push(line(title, words::SITES_LOCKED_SUB(), Icon::Warn, words::LATER(), Tone::Warn));
     }
     if import.asks > 0 {
         let title = words::sites_ask(import.asks);
-        lines.push(line(title, words::SITES_ASK_SUB, Icon::Warn, words::LATER, Tone::Warn));
+        lines.push(line(title, words::SITES_ASK_SUB(), Icon::Warn, words::LATER(), Tone::Warn));
     }
     if import.known > 0 {
         let title = words::sites_known(import.known);
-        lines.push(line(title, words::SITES_KNOWN_SUB, Icon::Minus, words::SKIPPED, Tone::Quiet));
+        lines.push(line(title, words::SITES_KNOWN_SUB(), Icon::Minus, words::SKIPPED(), Tone::Quiet));
     }
     if import.skipped > 0 {
         let title = words::sites_skipped(import.skipped);
-        lines.push(line(title, words::SITES_SKIPPED_SUB, Icon::Minus, words::SKIPPED, Tone::Quiet));
+        lines.push(line(title, words::SITES_SKIPPED_SUB(), Icon::Minus, words::SKIPPED(), Tone::Quiet));
     }
     if chosen && lines.is_empty() && import.trouble.is_none() {
-        lines.push(ui.text(words::NO_SITES, Kind::Body, t.fg_2));
+        lines.push(ui.text(words::NO_SITES(), Kind::Body, t.fg_2));
     }
     if !lines.is_empty() {
         body.push(Column::new().push(ui.lines(lines)).into());
     }
     body.push(ui.answers(vec![
-        ui.button(Button::Plain, None, words::CANCEL, Some(AppMessage::CloseDialog)),
+        ui.button(Button::Plain, None, words::CANCEL(), Some(AppMessage::CloseDialog)),
         ui.button(Button::Main, None, words::add_servers(all), (all > 0).then(|| to.say(Message::Send))),
     ]));
-    let sub = Some(words::IMPORT_SUB.into());
-    let head = Head { icon: None, title: words::IMPORT_TITLE.into(), sub, close: words::CLOSE };
+    let sub = Some(words::IMPORT_SUB().into());
+    let head = Head { icon: None, title: words::IMPORT_TITLE().into(), sub, close: words::CLOSE() };
     ui.dialog(head, dim::DIALOG, AppMessage::CloseDialog, body)
 }
 

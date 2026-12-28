@@ -264,8 +264,8 @@ pub fn view<'a>(app: &'a App, to: Say, many: &'a Many) -> Element<'a, AppMessage
     let ui = app.ui;
     let say = move |change| to.say(Message::Many(change));
     let editor =
-        ui.editor(&many.text, words::LINK_HINT, dim::EDITOR, move |action| say(Change::Write(action)));
-    let mut body = vec![ui.labelled(words::LINKS_LINES, editor, Some(words::LINKS_SERIES.into()))];
+        ui.editor(&many.text, words::LINK_HINT(), dim::EDITOR, move |action| say(Change::Write(action)));
+    let mut body = vec![ui.labelled(words::LINKS_LINES(), editor, Some(words::LINKS_SERIES().into()))];
     if many.too_many {
         body.push(ui.notice(words::too_many(MOST), Tone::Warn));
     }
@@ -275,13 +275,13 @@ pub fn view<'a>(app: &'a App, to: Say, many: &'a Many) -> Element<'a, AppMessage
             if word.is_empty() { item.url.clone() } else { word }
         };
         let (icon, name, below, end) = match &item.state {
-            State::Asking => (Icon::Timer, last(), words::LOOKING.to_string(), None),
+            State::Asking => (Icon::Timer, last(), words::LOOKING().to_string(), None),
             State::Found(probe) => {
-                let size = probe.size.map_or_else(|| words::UNKNOWN_SIZE.to_string(), format::size);
+                let size = probe.size.map_or_else(|| words::UNKNOWN_SIZE().to_string(), format::size);
                 (tile_icon(&probe.name), probe.name.clone(), size, None)
             }
             State::Missing(why) => {
-                (Icon::Close, last(), why.clone(), Some(ui.status(Icon::Close, words::MISSING, Tone::Bad)))
+                (Icon::Close, last(), why.clone(), Some(ui.status(Icon::Close, words::MISSING(), Tone::Bad)))
             }
         };
         let end = end.unwrap_or_else(|| ui.switch(item.on, say(Change::Include(i, !item.on))));
@@ -295,18 +295,18 @@ pub fn view<'a>(app: &'a App, to: Say, many: &'a Many) -> Element<'a, AppMessage
         body.push(ui.box_of(Column::with_children(lines).into(), dim::MANY));
     }
     let kinds = Category::ALL.map(|c| Pick(Some(c), c.name().to_string()));
-    let kinds = std::iter::once(Pick(None, words::BY_KIND.to_string())).chain(kinds).collect::<Vec<_>>();
+    let kinds = std::iter::once(Pick(None, words::BY_KIND().to_string())).chain(kinds).collect::<Vec<_>>();
     let kind = kinds.iter().find(|p| p.0 == many.category).cloned();
     let queue = |q: &zdm_protocol::Queue| {
         Pick(Some(q.id), words::queue_from(&q.name, &format::hour_and_minute(q.from)))
     };
-    let queues = std::iter::once(Pick(None, words::NO_QUEUE.to_string()));
+    let queues = std::iter::once(Pick(None, words::NO_QUEUE().to_string()));
     let queues = queues.chain(app.settings.queues.iter().map(queue)).collect::<Vec<_>>();
     let in_queue = queues.iter().find(|p| p.0 == many.queue).cloned();
     body.push(
         row![
-            ui.labelled(words::CATEGORY, ui.select(kinds, kind, move |p| say(Change::Category(p.0))), None),
-            ui.labelled(words::QUEUE, ui.select(queues, in_queue, move |p| say(Change::Queue(p.0))), None),
+            ui.labelled(words::CATEGORY(), ui.select(kinds, kind, move |p| say(Change::Category(p.0))), None),
+            ui.labelled(words::QUEUE(), ui.select(queues, in_queue, move |p| say(Change::Queue(p.0))), None),
         ]
         .spacing(gap::L)
         .into(),
@@ -314,7 +314,7 @@ pub fn view<'a>(app: &'a App, to: Say, many: &'a Many) -> Element<'a, AppMessage
     let count = many.wanted().count();
     let send = (count > 0).then(|| to.say(Message::Send));
     body.push(ui.answers(vec![
-        ui.button(Button::Plain, None, words::CANCEL, Some(AppMessage::CloseDialog)),
+        ui.button(Button::Plain, None, words::CANCEL(), Some(AppMessage::CloseDialog)),
         ui.button(Button::Main, None, words::add_downloads(count), send),
     ]));
     let found = many.items.iter().filter_map(|i| match &i.state {
@@ -324,7 +324,7 @@ pub fn view<'a>(app: &'a App, to: Say, many: &'a Many) -> Element<'a, AppMessage
     let found: Vec<u64> = found.collect();
     let sub =
         (!found.is_empty()).then(|| words::found_together(found.len(), &format::size(format::total(found))));
-    let head = Head { icon: None, title: words::ADD_MANY.into(), sub, close: words::CLOSE };
+    let head = Head { icon: None, title: words::ADD_MANY().into(), sub, close: words::CLOSE() };
     ui.dialog(head, dim::WIDE_DIALOG, AppMessage::CloseDialog, body)
 }
 

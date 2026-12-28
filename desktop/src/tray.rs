@@ -26,8 +26,11 @@ pub fn presses() -> Subscription<Message> {
     })
 }
 
+/// A text that is only looked up when it is shown.
+type Says = fn() -> &'static str;
+
 /// What the menu offers, with a line above some.
-const ENTRIES: [(bool, &str, Message); 6] = [
+const ENTRIES: [(bool, Says, Message); 6] = [
     (false, words::OPEN_ZDM, Message::Show),
     (false, words::ADD_COPIED, Message::AddCopied),
     (true, words::PAUSE_ALL, Message::PauseAll),
@@ -62,7 +65,7 @@ mod system {
         }
 
         fn title(&self) -> String {
-            words::FULL_NAME.into()
+            words::FULL_NAME().into()
         }
 
         fn tool_tip(&self) -> ToolTip {
@@ -86,7 +89,7 @@ mod system {
                     menu.push(MenuItem::Separator);
                 }
                 let activate = Box::new(move |_: &mut Self, _: Option<String>| press(message.clone()));
-                menu.push(StandardItem { label: says.into(), activate, ..StandardItem::default() }.into());
+                menu.push(StandardItem { label: says().into(), activate, ..StandardItem::default() }.into());
             }
             menu
         }
@@ -94,7 +97,7 @@ mod system {
 
     /// False where the desktop has no place for such icons.
     pub async fn open() -> bool {
-        match (Icon { says: words::FULL_NAME.into() }).spawn().await {
+        match (Icon { says: words::FULL_NAME().into() }).spawn().await {
             Ok(icon) => ICON.set(icon).is_ok(),
             Err(_) => false,
         }
@@ -131,7 +134,7 @@ mod system {
             if *line {
                 menu.append(&PredefinedMenuItem::separator()).ok()?;
             }
-            menu.append(&MenuItem::with_id(i.to_string(), says, true, None)).ok()?;
+            menu.append(&MenuItem::with_id(i.to_string(), says(), true, None)).ok()?;
         }
         MenuEvent::set_event_handler(Some(Arc::new(|event: MenuEvent| {
             let entry = event.id.0.parse::<usize>().ok().and_then(|i| ENTRIES.get(i).cloned());
@@ -149,7 +152,7 @@ mod system {
         }));
         TrayIconBuilder::new()
             .with_icon(Icon::from_rgba(PICTURE.to_vec(), SIDE, SIDE).ok()?)
-            .with_tooltip(words::FULL_NAME)
+            .with_tooltip(words::FULL_NAME())
             .with_menu(Box::new(menu))
             // The left button opens ZDM. On a Mac both open the menu, as people expect there.
             .with_menu_on_left_click(cfg!(target_os = "macos"))

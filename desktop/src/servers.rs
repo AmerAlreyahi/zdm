@@ -611,7 +611,7 @@ impl App {
     fn keep_servers(&mut self) {
         let file = self.servers.file.as_deref();
         if file.is_some_and(|file| prefs::write(file, &self.servers.all).is_err()) {
-            self.notice = Some(words::NOT_SAVED.into());
+            self.notice = Some(words::NOT_SAVED().into());
         }
     }
 
@@ -830,7 +830,7 @@ impl App {
 
     /// Asks for the password, or for the words that open the key.
     fn ask_sign_in(&mut self, id: u32, wrong: bool) {
-        let says = if wrong { words::NOT_ACCEPTED } else { words::NEEDS_PASSWORD };
+        let says = if wrong { words::NOT_ACCEPTED() } else { words::NEEDS_PASSWORD() };
         self.servers.close(id, Status::Failed(says.into()));
         let remember = self.servers.get(id).is_none_or(|s| s.remember);
         self.ask_unless_busy(id, Dialog::sign_in(id, wrong, remember));
@@ -1041,7 +1041,7 @@ impl App {
             }
             Message::Invited(Err(why)) => {
                 let why = match why {
-                    Problem::Refused => words::INVITATION_USED.into(),
+                    Problem::Refused => words::INVITATION_USED().into(),
                     why => words::server_problem(&why),
                 };
                 match &mut self.dialog {
@@ -1071,10 +1071,10 @@ impl App {
             }
             // The store may have been slow, and the person may have changed their mind since.
             Message::Kept(name, true) => return self.forget_unused(name),
-            Message::Kept(_, false) => self.notice = Some(words::NOT_KEPT.into()),
+            Message::Kept(_, false) => self.notice = Some(words::NOT_KEPT().into()),
             Message::Forgotten(gone) => {
                 if !gone {
-                    self.notice = Some(words::NOT_FORGOTTEN.into());
+                    self.notice = Some(words::NOT_FORGOTTEN().into());
                 }
             }
             Message::Disconnect(id) => {

@@ -144,15 +144,15 @@ pub fn ask(app: &App) -> Option<Element<'_, app::Message>> {
         _ => return None,
     };
     let itself = app.updates.installed.target().is_some();
-    let does = if itself { words::RESTART_NOW } else { words::SEE_IT };
+    let does = if itself { words::RESTART_NOW() } else { words::SEE_IT() };
     let sub = match (busy, itself) {
-        (true, _) => words::FETCHING_UPDATE,
-        (false, true) => words::GO_ON_AFTER,
-        (false, false) => words::HOW_TO_UPDATE,
+        (true, _) => words::FETCHING_UPDATE(),
+        (false, true) => words::GO_ON_AFTER(),
+        (false, false) => words::HOW_TO_UPDATE(),
     };
     let buttons = row![
         ui.button(Button::Main, None, does, (!busy).then_some(say(Message::Take))),
-        ui.button(Button::Quiet, None, words::LATER, (!busy).then_some(say(Message::Later))),
+        ui.button(Button::Quiet, None, words::LATER(), (!busy).then_some(say(Message::Later))),
     ];
     let says = column![
         ui.text(words::update_ready(&release.version), Kind::Strong, ui.t.fg),
@@ -167,25 +167,25 @@ pub fn settings(app: &App) -> Element<'_, app::Message> {
     let looked = (app.prefs.looked > 0).then(|| words::looked(&format::day(app.prefs.looked, app.now())));
     let (tone, state) = match &app.updates.state {
         State::Quiet => (Tone::Plain, looked.unwrap_or_default()),
-        State::Looking => (Tone::Plain, words::LOOKING_FOR_UPDATE.into()),
-        State::Newest => (Tone::Good, words::NEWEST.into()),
+        State::Looking => (Tone::Plain, words::LOOKING_FOR_UPDATE().into()),
+        State::Newest => (Tone::Good, words::NEWEST().into()),
         State::Found(release) => (Tone::Good, words::update_ready(&release.version)),
-        State::Fetching(_) => (Tone::Plain, words::FETCHING_UPDATE.into()),
+        State::Fetching(_) => (Tone::Plain, words::FETCHING_UPDATE().into()),
         State::Trouble(e) => (Tone::Warn, e.to_string()),
     };
     let busy = matches!(app.updates.state, State::Looking | State::Fetching(_));
     let press = match app.updates.state {
-        State::Found(_) if app.updates.installed.target().is_some() => (words::RESTART_NOW, Message::Take),
-        State::Found(_) => (words::SEE_IT, Message::Take),
-        _ => (words::LOOK_NOW, Message::Look),
+        State::Found(_) if app.updates.installed.target().is_some() => (words::RESTART_NOW(), Message::Take),
+        State::Found(_) => (words::SEE_IT(), Message::Take),
+        _ => (words::LOOK_NOW(), Message::Look),
     };
     let version = column![
         ui.text(words::version(env!("CARGO_PKG_VERSION")), Kind::Strong, ui.t.fg),
         ui.words(state, Kind::Micro, ui.tone(tone)),
     ];
     let auto = column![
-        ui.text(words::LOOK_FOR_UPDATES, Kind::Body, ui.t.fg),
-        ui.text(words::ONCE_A_DAY, Kind::Micro, ui.t.fg_3),
+        ui.text(words::LOOK_FOR_UPDATES(), Kind::Body, ui.t.fg),
+        ui.text(words::ONCE_A_DAY(), Kind::Micro, ui.t.fg_3),
     ];
     let on = app.prefs.look_for_updates;
     let rows: Column<'_, _> = column![

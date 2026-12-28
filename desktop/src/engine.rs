@@ -34,12 +34,12 @@ fn said<T, E: std::fmt::Display>(answer: Result<T, E>) -> Result<T, String> {
 }
 
 fn off<T>() -> Result<T, String> {
-    Err(words::NO_ENGINE.into())
+    Err(words::NO_ENGINE().into())
 }
 
 /// Called inside of tokio. The error is in words for a person.
 pub fn open(servers: Shelf) -> Result<Engine, String> {
-    let dir = prefs::folder().ok_or(words::NO_ENGINE)?;
+    let dir = prefs::folder().ok_or(words::NO_ENGINE())?;
     said(zdm_core::Engine::open(&dir, Arc::new(servers))).map(Engine::Real)
 }
 

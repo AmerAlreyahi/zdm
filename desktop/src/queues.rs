@@ -104,14 +104,14 @@ pub fn group<'a>(app: &App, queue: &Queue) -> Element<'a, AppMessage> {
     let edit = ui.icon_button(
         Button::Quiet,
         Icon::Edit,
-        words::EDIT_QUEUE,
+        words::EDIT_QUEUE(),
         dim::CONTROL,
         Some(AppMessage::AskQueue(Some(id))),
     );
     let start = ui.button(
         Button::Quiet,
         Some(Icon::Play),
-        words::START_NOW,
+        words::START_NOW(),
         waits.then_some(AppMessage::StartQueue(id)),
     );
     let line =
@@ -124,58 +124,58 @@ fn days(days: u8) -> Option<String> {
     let on = |day: &usize| days & (1 << day) != 0;
     match days {
         0b111_1111 => None,
-        0b001_1111 => Some(words::WEEKDAYS.into()),
-        0b110_0000 => Some(words::WEEKENDS.into()),
-        _ => Some((0..7).filter(on).map(|day| words::WEEK[day]).collect::<Vec<_>>().join(" ")),
+        0b001_1111 => Some(words::WEEKDAYS().into()),
+        0b110_0000 => Some(words::WEEKENDS().into()),
+        _ => Some((0..7).filter(on).map(words::weekday).collect::<Vec<_>>().join(" ")),
     }
 }
 
 pub fn view<'a>(app: &'a App, to: Say, draft: &'a Draft) -> Element<'a, AppMessage> {
     let ui = app.ui;
     let say = move |change| to.say(Message::Queue(change));
-    let mut name = Field::new(&draft.name, words::QUEUE_NAME, move |s| say(Change::Name(s)));
+    let mut name = Field::new(&draft.name, words::QUEUE_NAME(), move |s| say(Change::Name(s)));
     name.id = Some(FIRST);
     name.on_submit = Some(to.say(Message::Send));
     let clock = |words: &'a str, change: fn(String) -> Change| {
         let mut field = Field::new(words, "02:00", move |s| say(change(s)));
         field.icon = Some(Icon::Timer);
         field.on_submit = Some(to.say(Message::Send));
-        let wrong = format::minutes(words).is_none().then(|| words::HOUR_BAD.to_string());
+        let wrong = format::minutes(words).is_none().then(|| words::HOUR_BAD().to_string());
         (ui.field(field), wrong)
     };
     let (from, from_wrong) = clock(&draft.from, Change::From);
     let (until, until_wrong) = clock(&draft.until, Change::Until);
     let counts: Vec<Count> = (1..=MOST_AT_ONCE).map(Count).collect();
     let at_once = ui.select(counts, Some(Count(draft.at_once)), move |c| say(Change::AtOnce(c.0)));
-    let days = words::WEEK.iter().enumerate().map(|(i, day)| {
+    let days = (0..7).map(|i| (i, words::weekday(i))).map(|(i, day)| {
         let look = if draft.days & (1 << i) != 0 { Button::Chosen } else { Button::Plain };
-        ui.button_wide(look, *day, Some(say(Change::Day(i as u8))))
+        ui.button_wide(look, day, Some(say(Change::Day(i as u8))))
     });
     let mut answers = Row::new().spacing(gap::M);
     if draft.id != 0 {
         answers =
-            answers.push(ui.button(Button::Danger, None, words::DELETE_QUEUE, Some(say(Change::Delete))));
+            answers.push(ui.button(Button::Danger, None, words::DELETE_QUEUE(), Some(say(Change::Delete))));
     }
     let yes = row![
-        ui.button(Button::Plain, None, words::CANCEL, Some(AppMessage::CloseDialog)),
-        ui.button(Button::Main, None, words::SAVE, draft.ready().map(|_| to.say(Message::Send))),
+        ui.button(Button::Plain, None, words::CANCEL(), Some(AppMessage::CloseDialog)),
+        ui.button(Button::Main, None, words::SAVE(), draft.ready().map(|_| to.say(Message::Send))),
     ];
-    let no_day = (draft.days == 0).then(|| ui.notice(words::NO_DAY.into(), Tone::Warn));
+    let no_day = (draft.days == 0).then(|| ui.notice(words::NO_DAY().into(), Tone::Warn));
     let mut body = vec![
-        ui.labelled(words::NAME, ui.field(name), None),
+        ui.labelled(words::NAME(), ui.field(name), None),
         row![
-            ui.labelled(words::STARTS, from, from_wrong),
-            ui.labelled(words::STOPS, until, until_wrong),
-            ui.labelled(words::AT_ONCE, at_once, None),
+            ui.labelled(words::STARTS(), from, from_wrong),
+            ui.labelled(words::STOPS(), until, until_wrong),
+            ui.labelled(words::AT_ONCE(), at_once, None),
         ]
         .spacing(gap::L)
         .into(),
-        ui.labelled(words::DAYS_TITLE, Row::with_children(days).spacing(gap::S).width(Length::Fill), None),
+        ui.labelled(words::DAYS_TITLE(), Row::with_children(days).spacing(gap::S).width(Length::Fill), None),
     ];
     body.extend(no_day);
     body.push(ui.between(answers, yes.spacing(gap::M)));
-    let title = if draft.id == 0 { words::NEW_QUEUE } else { words::EDIT_QUEUE };
-    let head = Head { icon: None, title: title.into(), sub: None, close: words::CLOSE };
+    let title = if draft.id == 0 { words::NEW_QUEUE() } else { words::EDIT_QUEUE() };
+    let head = Head { icon: None, title: title.into(), sub: None, close: words::CLOSE() };
     ui.dialog(head, dim::DIALOG, AppMessage::CloseDialog, body)
 }
 
