@@ -11,7 +11,11 @@ use crate::{door, words};
 
 /// The extension in Chrome and Edge, and in Firefox. Only these may ask.
 /// The extension as Chrome and Edge know it. Each store gives it an ID of its own: they come here before it is published there.
-pub const CHROME: &[&str] = &["linolggjchnegjdfjekapfifhnappnin"];
+pub const CHROME: &[&str] = &[
+    "linolggjchnegjdfjekapfifhnappnin",
+    "gcpganeamoaamckajfnokpnfmdjmpepc",
+    "fcbebdhoafdmehjcndagkhdlncocabaj",
+];
 pub const FIREFOX: &str = "zdm@ameralreyahi.github.io";
 
 const LONGEST: u32 = 4 << 20;
@@ -194,7 +198,9 @@ mod tests {
     #[test]
     fn only_our_extension_is_served() {
         let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        assert!(called(&args(&[&format!("chrome-extension://{}/", CHROME[0]), "--parent-window=0"])));
+        for id in CHROME {
+            assert!(called(&args(&[&format!("chrome-extension://{id}/"), "--parent-window=0"])), "{id}");
+        }
         assert!(called(&args(&["/home/me/zdm.json", FIREFOX])));
         let other = args(&["chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/"]);
         assert!(!called(&other) && from_a_browser(&other));
