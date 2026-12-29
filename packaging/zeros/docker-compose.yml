@@ -5,7 +5,7 @@
 name: zdm-server
 services:
   zdm-server:
-    image: ghcr.io/ameralreyahi/zdm-server:0.1.0
+    image: ghcr.io/ameralreyahi/zdm-server:0.2.0
     container_name: zdm-server
     restart: unless-stopped
     # ZerOS makes shared folders for root, and nobody else can write in them. Without any capability this root is only

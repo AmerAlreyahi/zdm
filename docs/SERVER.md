@@ -12,7 +12,7 @@ You need Linux: Debian 12, Ubuntu 22.04 or newer. Install it in a virtual machin
 reach the disk of each of them.
 
 ```bash
-sudo apt install ./zdm-server_0.1.0_amd64.deb
+sudo apt install ./zdm-server_0.2.0_amd64.deb
 ```
 
 It runs from now on, also after a restart, as a user of its own that may do nothing else on this server.

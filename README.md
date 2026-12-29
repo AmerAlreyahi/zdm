@@ -19,7 +19,7 @@ A free, open source download manager for Windows, macOS and Linux, written in Ru
 </div>
 
 > [!NOTE]
-> **ZDM is young.** 0.1.0 is its first version. It keeps itself up to date.
+> **ZDM is young.** The first version came in December 2026. It keeps itself up to date.
 
 ## Why ZDM
 
@@ -58,7 +58,7 @@ A free, open source download manager for Windows, macOS and Linux, written in Ru
 | ✅ | Brings in the sites you have in FileZilla | 0.1.0 |
 | ✅ | WebDAV, for Nextcloud and storage boxes, S3, and FTP with encryption | 0.1.0 |
 | ✅ | [ZDM Server](docs/SERVER.md): folders for several people, and downloads while your computer is off. For Linux and ZerOS | 0.1.0 |
-| 🔜 | Arabic and more languages | Next version |
+| ✅ | 12 languages, and in Arabic the whole window goes from right to left | 0.2.0 |
 | 🔜 | Signed installers, an outside security test | 1.0 |
 
 The whole plan: [docs/roadmap.json](docs/roadmap.json). What changed: [CHANGELOG.md](CHANGELOG.md).
@@ -67,10 +67,10 @@ The whole plan: [docs/roadmap.json](docs/roadmap.json). What changed: [CHANGELOG
 
 | | |
 |---|---|
-| **Windows** 10 and 11 | [Setup](https://github.com/AmerAlreyahi/zdm/releases/download/v0.1.0/ZDM-Setup-0.1.0-x64.exe) |
-| **macOS**, Apple chip | [Disk image](https://github.com/AmerAlreyahi/zdm/releases/download/v0.1.0/ZDM-0.1.0-macos-aarch64.dmg) |
-| **macOS**, Intel | [Disk image](https://github.com/AmerAlreyahi/zdm/releases/download/v0.1.0/ZDM-0.1.0-macos-x86_64.dmg) |
-| **Linux** | [AppImage](https://github.com/AmerAlreyahi/zdm/releases/download/v0.1.0/ZDM-0.1.0-x86_64.AppImage), or [.deb](https://github.com/AmerAlreyahi/zdm/releases/download/v0.1.0/zdm_0.1.0_amd64.deb) for Ubuntu and Debian |
+| **Windows** 10 and 11 | [Setup](https://github.com/AmerAlreyahi/zdm/releases/download/v0.2.0/ZDM-Setup-0.2.0-x64.exe) |
+| **macOS**, Apple chip | [Disk image](https://github.com/AmerAlreyahi/zdm/releases/download/v0.2.0/ZDM-0.2.0-macos-aarch64.dmg) |
+| **macOS**, Intel | [Disk image](https://github.com/AmerAlreyahi/zdm/releases/download/v0.2.0/ZDM-0.2.0-macos-x86_64.dmg) |
+| **Linux** | [AppImage](https://github.com/AmerAlreyahi/zdm/releases/download/v0.2.0/ZDM-0.2.0-x86_64.AppImage), or [.deb](https://github.com/AmerAlreyahi/zdm/releases/download/v0.2.0/zdm_0.2.0_amd64.deb) for Ubuntu and Debian |
 | **ZDM Server** | [How to set it up](docs/SERVER.md) |
 
 [All files of this version](https://github.com/AmerAlreyahi/zdm/releases/latest), with their checksums in `SHA256SUMS`.

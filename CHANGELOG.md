@@ -2,7 +2,7 @@
 
 Newest first. Versions follow [semver](https://semver.org).
 
-## Next
+## 0.2.0, 29 December 2026
 
 - ZDM speaks 12 languages: English, Arabic, German, Spanish, French, Indonesian, Brazilian Portuguese, Turkish, Russian, Hindi, Japanese and
   Chinese. It takes the one of the computer, or the one chosen in Settings, Appearance. In Arabic the whole window goes from right to left.

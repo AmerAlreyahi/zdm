@@ -1,6 +1,6 @@
 # Zero Download Manager (ZDM): agent guide
 
-A download manager in Rust and Iced, with ZDM Server and a browser extension. Work on 0.1.0.
+A download manager in Rust and Iced, with ZDM Server and a browser extension. 0.1.0 is out since 29 December 2026.
 Readme pictures: `cargo test -p zdm-desktop pictures -- --ignored` (`PICTURE=Main` in front draws one page), then scale them to 1440 in `docs/images/`.
 Roadmap: `docs/roadmap.json`. **This repository is public.**
 

@@ -4,7 +4,7 @@
 name: zdm-server
 services:
   zdm-server:
-    image: ghcr.io/ameralreyahi/zdm-server:0.1.0
+    image: ghcr.io/ameralreyahi/zdm-server:0.2.0
     container_name: zdm-server
     restart: unless-stopped
     user: "1000:1000"
