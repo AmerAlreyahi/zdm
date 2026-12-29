@@ -65,7 +65,7 @@ in `src/protocol.ts`. The kind of a message is in `type`: `hello`, `add`, `addMa
     refusal                                                                 -> {…,"ok":false,"reason":"…","message":"…"}
 
 `hello` answers `ok: false` when ZDM isn't running. `version` is the extension's. The bridge's host file must allow the
-Firefox id `zdm@ameralreyahi.github.io` and the Chrome and Edge ids the stores give.
+Firefox id `zero-download-manager@ameralreyahi.github.io` and the Chrome and Edge ids the stores give.
 
 ## Known limits
 

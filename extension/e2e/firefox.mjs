@@ -16,7 +16,7 @@ const profile = join(tmp, 'profile'), home = join(tmp, 'home'), files = join(tmp
 for (const d of [profile, home, files, join(home, '.mozilla/native-messaging-hosts')]) mkdirSync(d, { recursive: true });
 const web = await site();
 const bridge = host(join(tmp, 'bridge'));
-const ID = 'zdm@ameralreyahi.github.io', UUID = '11111111-2222-4333-8444-555555555555';
+const ID = 'zero-download-manager@ameralreyahi.github.io', UUID = '11111111-2222-4333-8444-555555555555';
 writeFileSync(join(home, '.mozilla/native-messaging-hosts/io.github.ameralreyahi.zdm.json'), JSON.stringify({
   name: 'io.github.ameralreyahi.zdm', description: 'test', path: bridge.bin, type: 'stdio', allowed_extensions: [ID],
 }));

@@ -16,7 +16,7 @@ pub const CHROME: &[&str] = &[
     "gcpganeamoaamckajfnokpnfmdjmpepc",
     "fcbebdhoafdmehjcndagkhdlncocabaj",
 ];
-pub const FIREFOX: &str = "zdm@ameralreyahi.github.io";
+pub const FIREFOX: &str = "zero-download-manager@ameralreyahi.github.io";
 
 const LONGEST: u32 = 4 << 20;
 /// The extension waits five seconds, then lets the browser go on. An answer after that would mean two copies.
