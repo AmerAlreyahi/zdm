@@ -131,9 +131,9 @@ async fn serve(
                 let (tx, rx) = oneshot::channel();
                 let sent = window.send(Message::Asked(what, Reply(Arc::new(Mutex::new(Some(tx)))))).await;
                 let answer = if sent.is_ok() { rx.await.ok() } else { None };
-                answer.unwrap_or_else(|| Answer::no("closing", words::IS_CLOSING))
+                answer.unwrap_or_else(|| Answer::no("closing", words::IS_CLOSING()))
             }
-            Err(_) => Answer::no("unknown", words::NOT_UNDERSTOOD),
+            Err(_) => Answer::no("unknown", words::NOT_UNDERSTOOD()),
         };
         let Ok(mut answer) = serde_json::to_vec(&answer) else { return };
         answer.push(b'\n');

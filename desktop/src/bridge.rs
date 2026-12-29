@@ -62,8 +62,8 @@ fn answer_all(input: &mut impl Read, output: &mut impl Write, ask: impl Fn(Ask) 
         input.read_exact(&mut message)?;
         let (id, answer) = match serde_json::from_slice::<Request>(&message) {
             Ok(Request { v: 1, id, ask: what }) if for_a_browser(&what) => (id, ask(what)),
-            Ok(Request { id, .. }) => (id, Answer::no("unknown", words::NOT_UNDERSTOOD)),
-            Err(_) => (String::new(), Answer::no("unknown", words::NOT_UNDERSTOOD)),
+            Ok(Request { id, .. }) => (id, Answer::no("unknown", words::NOT_UNDERSTOOD())),
+            Err(_) => (String::new(), Answer::no("unknown", words::NOT_UNDERSTOOD())),
         };
         let reply = in_words_of_the_extension(&id, answer).to_string();
         output.write_all(&(reply.len() as u32).to_ne_bytes())?;
@@ -101,7 +101,7 @@ fn in_words_of_the_extension(id: &str, answer: Answer) -> serde_json::Value {
 
 fn ask_zdm(what: Ask) -> Answer {
     let until = Instant::now() + PATIENCE;
-    let not_running = || Answer::no("not-running", words::NOT_RUNNING);
+    let not_running = || Answer::no("not-running", words::NOT_RUNNING());
     let may_start = !matches!(what, Ask::Hello { .. });
     if let Some(answer) = door::tell_the_open_one(what.clone(), PATIENCE) {
         return answer;

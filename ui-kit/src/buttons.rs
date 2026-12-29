@@ -7,6 +7,7 @@ use iced::{Alignment, Background, Border, Color, Element, Length, Padding};
 
 use crate::focus::{Focus, is_press};
 use crate::icons::{Icon, icon};
+use crate::mirror::is_rtl;
 use crate::tokens::{RADIUS, dim, gap};
 use crate::ui::{Kind, PAGE_SIDE, Ui, quad};
 
@@ -248,7 +249,7 @@ impl Ui {
             .style(|_, _| button::Style::default());
         row![
             self.pressable(back, Some(press)),
-            icon(Icon::Arrow, 12.0, t.fg_3),
+            icon(if is_rtl() { Icon::ArrowLeft } else { Icon::Arrow }, 12.0, t.fg_3),
             self.cut(here, Kind::SmallStrong, t.fg)
         ]
         .spacing(gap::S)

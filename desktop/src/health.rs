@@ -184,7 +184,7 @@ impl App {
             Message::AskDocker(id) => return self.ask_docker(id),
             Message::Docker(id, answer) => {
                 let answer = answer.map_err(|problem| match problem {
-                    Problem::NotAllowed => words::DOCKER_NOT_ALLOWED.into(),
+                    Problem::NotAllowed => words::DOCKER_NOT_ALLOWED().into(),
                     problem => words::server_problem(&problem),
                 });
                 if let Some(health) = self.servers.health.get_mut(&id) {
@@ -293,11 +293,11 @@ pub fn status<'a>(app: &'a App, id: u32) -> Element<'a, AppMessage> {
     let t = ui.t;
     let health = app.servers.health.get(&id);
     if health.is_some_and(|h| h.unknown) {
-        return ui.empty(Icon::Info, words::NO_STATUS, words::NO_STATUS_SUB, Vec::new());
+        return ui.empty(Icon::Info, words::NO_STATUS(), words::NO_STATUS_SUB(), Vec::new());
     }
     let Some((health, now)) = health.and_then(|h| h.last.as_ref().map(|now| (h, now))) else {
         let why = health.and_then(|h| h.trouble.as_deref()).unwrap_or_default();
-        return ui.empty(Icon::Pulse, words::READING, why, Vec::new());
+        return ui.empty(Icon::Pulse, words::READING(), why, Vec::new());
     };
     let down = format::speed(health.down.back().copied().unwrap_or(0.0) as u64);
     let up = words::sent_speed(&format::speed_line(health.up as u64));
@@ -306,7 +306,7 @@ pub fn status<'a>(app: &'a App, id: u32) -> Element<'a, AppMessage> {
             Length::Fill,
             figure(
                 app,
-                words::PROCESSOR,
+                words::PROCESSOR(),
                 percent(health.processor.back()),
                 words::cores(now.cores, now.load),
                 Some((&health.processor, Some(1.0))),
@@ -316,18 +316,18 @@ pub fn status<'a>(app: &'a App, id: u32) -> Element<'a, AppMessage> {
             Length::Fill,
             figure(
                 app,
-                words::MEMORY,
+                words::MEMORY(),
                 percent(health.memory.back()),
                 format::size_of(now.memory_used, now.memory),
                 Some((&health.memory, Some(1.0))),
             ),
         )
-        .card(Length::Fill, figure(app, words::NETWORK, down, up, Some((&health.down, None))))
+        .card(Length::Fill, figure(app, words::NETWORK(), down, up, Some((&health.down, None))))
         .card(
             Length::Fill,
-            figure(app, words::RUNNING_FOR, format::left(now.up as u64), system_line(now), None),
+            figure(app, words::RUNNING_FOR(), format::left_short(now.up as u64), system_line(now), None),
         );
-    let mut disks = Column::new().spacing(gap::XL).push(ui.text(words::DISKS, Kind::Title, t.fg));
+    let mut disks = Column::new().spacing(gap::XL).push(ui.text(words::DISKS(), Kind::Title, t.fg));
     for disk in &now.disks {
         let part = disk.used as f32 / disk.size.max(1) as f32;
         let tone = if part > 0.9 { Tone::Bad } else { Tone::Good };
@@ -335,17 +335,17 @@ pub fn status<'a>(app: &'a App, id: u32) -> Element<'a, AppMessage> {
         let names = ui.between(ui.cut(disk.place.as_str(), Kind::Small, t.fg), size);
         disks = disks.push(column![names, ui.bar(part, tone)].spacing(gap::S));
     }
-    let mut tasks = Column::new().spacing(gap::M).push(ui.text(words::TASKS, Kind::Title, t.fg));
+    let mut tasks = Column::new().spacing(gap::M).push(ui.text(words::TASKS(), Kind::Title, t.fg));
     let cells = |all: [Element<'a, AppMessage>; 4]| {
         let shares = [46, 22, 16, 16].into_iter().zip(all);
         Row::with_children(shares.map(|(s, c)| container(c).width(Length::FillPortion(s)).into()))
     };
     let label = |words: &'static str| ui.text(words, Kind::Column, t.fg_3);
     tasks = tasks.push(cells([
-        label(words::TASK),
-        label(words::USER),
-        label(words::PROCESSOR_AVERAGE),
-        label(words::MEMORY),
+        label(words::TASK()),
+        label(words::USER()),
+        label(words::PROCESSOR_AVERAGE()),
+        label(words::MEMORY()),
     ]));
     for task in &now.tasks {
         tasks = tasks.push(cells([
@@ -366,22 +366,22 @@ fn system_line(now: &Reading) -> String {
         .into_iter()
         .filter(|w| !w.is_empty())
         .collect::<Vec<_>>()
-        .join(", ")
+        .join(words::COMMA())
 }
 
 pub fn docker<'a>(app: &'a App, id: u32) -> Element<'a, AppMessage> {
     let ui = app.ui;
     let t = ui.t;
     let again =
-        |look| ui.button(look, Some(Icon::Refresh), words::LOOK_AGAIN, Some(say(Message::AskDocker(id))));
+        |look| ui.button(look, Some(Icon::Refresh), words::LOOK_AGAIN(), Some(say(Message::AskDocker(id))));
     let all = match app.servers.health.get(&id).and_then(|h| h.docker.as_ref()) {
-        None => return ui.empty(Icon::Box, words::READING, "", Vec::new()),
+        None => return ui.empty(Icon::Box, words::READING(), "", Vec::new()),
         Some(Err(why)) => {
-            return ui.empty(Icon::Warn, words::DOCKER_CLOSED, why.as_str(), vec![again(Button::Plain)]);
+            return ui.empty(Icon::Warn, words::DOCKER_CLOSED(), why.as_str(), vec![again(Button::Plain)]);
         }
-        Some(Ok(None)) => return ui.empty(Icon::Box, words::NO_DOCKER, words::NO_DOCKER_SUB, Vec::new()),
+        Some(Ok(None)) => return ui.empty(Icon::Box, words::NO_DOCKER(), words::NO_DOCKER_SUB(), Vec::new()),
         Some(Ok(Some(all))) if all.is_empty() => {
-            return ui.empty(Icon::Box, words::NO_CONTAINERS, "", vec![again(Button::Plain)]);
+            return ui.empty(Icon::Box, words::NO_CONTAINERS(), "", vec![again(Button::Plain)]);
         }
         Some(Ok(Some(all))) => all,
     };
@@ -393,29 +393,29 @@ pub fn docker<'a>(app: &'a App, id: u32) -> Element<'a, AppMessage> {
     };
     let label = |words: &'static str| ui.text(words, Kind::Column, t.fg_3);
     let head = cells([
-        label(words::NAME),
-        label(words::IMAGE),
-        label(words::STATE),
-        label(words::SINCE),
-        label(words::PORTS),
+        label(words::NAME()),
+        label(words::IMAGE()),
+        label(words::STATE()),
+        label(words::SINCE()),
+        label(words::PORTS()),
         label(""),
     ]);
     let mut rows = Column::new();
     for one in all {
         let state = match one.state {
-            Standing::Running => ui.status(Icon::Check, words::CONTAINER_RUNS, Tone::Good),
-            Standing::Restarting => ui.status(Icon::Warn, words::CONTAINER_RESTARTS, Tone::Warn),
-            Standing::Paused => ui.status(Icon::Pause, words::CONTAINER_PAUSED, Tone::Quiet),
-            Standing::Stopped => ui.status(Icon::Power, words::CONTAINER_STOPPED, Tone::Quiet),
+            Standing::Running => ui.status(Icon::Check, words::CONTAINER_RUNS(), Tone::Good),
+            Standing::Restarting => ui.status(Icon::Warn, words::CONTAINER_RESTARTS(), Tone::Warn),
+            Standing::Paused => ui.status(Icon::Pause, words::CONTAINER_PAUSED(), Tone::Quiet),
+            Standing::Stopped => ui.status(Icon::Power, words::CONTAINER_STOPPED(), Tone::Quiet),
         };
         let busy = app.servers.health.get(&id).is_some_and(|h| h.busy.contains(&one.name));
         let name = || one.name.clone();
         let (words, press) = if one.state == Standing::Stopped {
-            (words::START_IT, Message::Order(id, name(), Order::Start))
+            (words::START_IT(), Message::Order(id, name(), Order::Start))
         } else {
-            (words::STOP, Message::AskStop(id, name()))
+            (words::STOP(), Message::AskStop(id, name()))
         };
-        let log = ui.button(Button::Quiet, None, words::LOG, Some(say(Message::AskLog(id, name()))));
+        let log = ui.button(Button::Quiet, None, words::LOG(), Some(say(Message::AskLog(id, name()))));
         let order = ui.button(Button::Plain, None, words, (!busy).then(|| say(press)));
         let orders = container(row![log, order].spacing(gap::XS)).align_right(Length::Fill);
         let line = cells([
@@ -443,7 +443,7 @@ pub fn space<'a>(app: &'a App, id: u32) -> Element<'a, AppMessage> {
     let Some(counted) = app.servers.health.get(&id).map(|h| &h.space) else { return Column::new().into() };
     let trouble = counted.trouble.clone().map(|why| ui.notice(why, Tone::Warn));
     let Some(space) = &counted.space else {
-        let (title, folder) = (words::COUNTING, counted.counting.as_deref().unwrap_or_default());
+        let (title, folder) = (words::COUNTING(), counted.counting.as_deref().unwrap_or_default());
         let page = Column::new().push(trouble).spacing(gap::PAGE);
         return match counted.counting {
             Some(_) => ui.empty(Icon::Disk, title, folder, Vec::new()),
@@ -453,7 +453,7 @@ pub fn space<'a>(app: &'a App, id: u32) -> Element<'a, AppMessage> {
     let free = counted.counting.is_none();
     let count = |folder: String| free.then(|| say(Message::Count(id, folder)));
     let up = above(&counted.folder).and_then(count);
-    let up = ui.icon_button(Button::Plain, Icon::Up, words::FOLDER_ABOVE, dim::CONTROL, up);
+    let up = ui.icon_button(Button::Plain, Icon::Up, words::FOLDER_ABOVE(), dim::CONTROL, up);
     // Where one is matters more than how one came there.
     let here = counted.folder.rsplit('/').find(|name| !name.is_empty()).unwrap_or("/");
     let names = column![
@@ -461,7 +461,7 @@ pub fn space<'a>(app: &'a App, id: u32) -> Element<'a, AppMessage> {
         ui.cut(words::space_of(&format::size(space.all), space.closed), Kind::Small, t.fg_2),
         ui.cut(counted.folder.as_str(), Kind::Micro, t.fg_3)
     ];
-    let again = if free { words::COUNT_AGAIN } else { words::COUNTING };
+    let again = if free { words::COUNT_AGAIN() } else { words::COUNTING() };
     let again = ui.button(Button::Plain, Some(Icon::Refresh), again, count(counted.folder.clone()));
     let head = row![up, names.width(Length::Fill), again].spacing(gap::L).align_y(Alignment::Center);
     let mut rows = Column::new();
@@ -482,7 +482,7 @@ pub fn space<'a>(app: &'a App, id: u32) -> Element<'a, AppMessage> {
         let line = line.center_y(Length::Fill);
         rows = rows.push(ui.choosable(line, false, true, press, |_| AppMessage::CloseMenu));
     }
-    let hint = ui.text(words::SPACE_HINT, Kind::Micro, t.fg_3);
+    let hint = ui.text(words::SPACE_HINT(), Kind::Micro, t.fg_3);
     Column::new()
         .push(head)
         .push(trouble)
@@ -498,9 +498,9 @@ pub fn log<'a>(app: &'a App, name: &'a str, term: &'a Terminal) -> Element<'a, A
     let close = Some(AppMessage::CloseDialog);
     let body = vec![
         container(console::screen(app, term, |input| say(Message::Scroll(input)))).height(LOG).into(),
-        ui.answers(vec![ui.button(Button::Main, None, words::CLOSE, close)]),
+        ui.answers(vec![ui.button(Button::Main, None, words::CLOSE(), close)]),
     ];
-    let head = Head { icon: None, title: words::log_of(name), sub: None, close: words::CLOSE };
+    let head = Head { icon: None, title: words::log_of(name), sub: None, close: words::CLOSE() };
     ui.dialog(head, WIDE, AppMessage::CloseDialog, body)
 }
 
@@ -508,14 +508,14 @@ pub fn stop<'a>(app: &'a App, id: u32, name: &'a str) -> Element<'a, AppMessage>
     let ui = app.ui;
     let send = Some(say(Message::Order(id, name.to_string(), Order::Stop)));
     let body = vec![ui.answers(vec![
-        ui.button(Button::Plain, None, words::CANCEL, Some(AppMessage::CloseDialog)),
-        ui.button(Button::Danger, None, words::STOP, send),
+        ui.button(Button::Plain, None, words::CANCEL(), Some(AppMessage::CloseDialog)),
+        ui.button(Button::Danger, None, words::STOP(), send),
     ])];
     let head = Head {
         icon: Some((Icon::Warn, Tone::Warn)),
         title: words::stop_title(name),
-        sub: Some(words::STOP_SUB.into()),
-        close: words::CLOSE,
+        sub: Some(words::STOP_SUB().into()),
+        close: words::CLOSE(),
     };
     ui.dialog(head, dim::SMALL_DIALOG, AppMessage::CloseDialog, body)
 }

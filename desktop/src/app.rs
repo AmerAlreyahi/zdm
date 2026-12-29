@@ -300,7 +300,7 @@ impl App {
             dialog: None,
             dialog_number: 0,
             question: None,
-            notice: lost.then(|| words::SERVERS_LOST.into()),
+            notice: lost.then(|| words::SERVERS_LOST().into()),
             settings_part: look::Part::default(),
             limit: String::new(),
             updates: Updates::new(),
@@ -468,13 +468,13 @@ impl App {
 
     fn show_folder(&mut self, id: Id) {
         if self.get(id).is_some_and(|d| !system::show(&d.path)) {
-            self.notice = Some(words::NO_FOLDER.into());
+            self.notice = Some(words::NO_FOLDER().into());
         }
     }
 
     pub fn save_prefs(&mut self) {
         if self.prefs_file.as_deref().is_some_and(|file| self.prefs.save(file).is_err()) {
-            self.notice = Some(words::NOT_SAVED.into());
+            self.notice = Some(words::NOT_SAVED().into());
         }
         self.ui = ui_of(&self.prefs, self.dark);
     }
@@ -505,7 +505,7 @@ impl App {
     /// A question from a second start, an installer or the browser.
     fn asked(&mut self, what: Ask, reply: &Reply) -> Task<Message> {
         if self.closing {
-            reply.say(Answer::no("closing", words::IS_CLOSING));
+            reply.say(Answer::no("closing", words::IS_CLOSING()));
             return Task::none();
         }
         match what {
@@ -518,7 +518,7 @@ impl App {
             Ask::Pause { download } | Ask::Resume { download } => {
                 let id = download.map(Id);
                 if id.is_some_and(|id| !self.engine.list().iter().any(|d| d.id == id)) {
-                    reply.say(Answer::no("unknown-download", words::NO_SUCH_DOWNLOAD));
+                    reply.say(Answer::no("unknown-download", words::NO_SUCH_DOWNLOAD()));
                     return Task::none();
                 }
                 match (matches!(what, Ask::Pause { .. }), id) {
@@ -554,7 +554,7 @@ impl App {
             Ask::Add { url, name, referrer, cookies, user_agent, folder, queue } => {
                 // A page must not reach for files on somebody's own servers.
                 if link(&url).is_none() {
-                    reply.say(Answer::no("refused", words::ONLY_WEB));
+                    reply.say(Answer::no("refused", words::ONLY_WEB()));
                     return Task::none();
                 }
                 let visit = Visit { referrer, user_agent, cookies: cookies.map(|c| c.0) };
@@ -575,12 +575,12 @@ impl App {
             }
             Ask::Choose { url } => {
                 if link(&url).is_none() {
-                    reply.say(Answer::no("refused", words::ONLY_WEB));
+                    reply.say(Answer::no("refused", words::ONLY_WEB()));
                     return Task::none();
                 }
                 // What somebody is writing stays.
                 if self.dialog.is_some() || self.broken.is_some() {
-                    reply.say(Answer::no("busy", words::ANOTHER_DIALOG));
+                    reply.say(Answer::no("busy", words::ANOTHER_DIALOG()));
                     return self.show();
                 }
                 reply.say(Answer::Ok);
@@ -633,7 +633,7 @@ impl App {
         if self.tray {
             let running = self.count(Filter::Running);
             tray::say(match running {
-                0 => words::FULL_NAME.into(),
+                0 => words::FULL_NAME().into(),
                 _ => words::tray(
                     running,
                     &format::speed_line(format::total(self.list.iter().map(|d| d.speed))),
@@ -814,7 +814,7 @@ impl App {
             Message::ShowFolder(id) => self.show_folder(id),
             Message::OpenPage(url) => {
                 if !system::open_page(&url) {
-                    self.notice = Some(words::NO_PAGE.into());
+                    self.notice = Some(words::NO_PAGE().into());
                 }
             }
             Message::Copy(words) if words.is_empty() => {}

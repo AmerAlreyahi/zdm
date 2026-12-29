@@ -5,6 +5,7 @@ use iced::{Alignment, Border, Element, Length, Padding, mouse};
 
 use crate::draw::Line;
 use crate::icons::{Icon, icon, logo};
+use crate::mirror::turned;
 use crate::tokens::{RADIUS, dim, gap};
 use crate::ui::{Kind, Ui, quad};
 
@@ -178,7 +179,8 @@ impl Ui {
             .width(Length::Fill)
             .height(Length::Fill)
             .style(move |_| container::background(t.bg));
-        resizable(window.into(), s.on_resize)
+        // The edges stay where they are: each pulls its own side.
+        resizable(turned(window), s.on_resize)
     }
 }
 

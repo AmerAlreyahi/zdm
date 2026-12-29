@@ -3,7 +3,20 @@ use chrono::{DateTime, Datelike, Local, TimeZone, Timelike};
 
 use crate::words;
 
-const SIZES: [&str; 5] = [words::KB, words::KB, words::MB, words::GB, words::TB];
+/// How long something still takes, as people say it.
+pub enum Left {
+    Seconds(u64),
+    Minutes(u64),
+    /// And minutes.
+    Hours(u64, u64),
+    Days(u64),
+}
+
+fn size_unit(n: usize) -> &'static str {
+    [words::KB, words::KB, words::MB, words::GB, words::TB][n]()
+}
+
+const UNITS: usize = 5;
 
 /// Sizes and speeds together. A nonsense size from a site must not overflow.
 pub fn total(all: impl IntoIterator<Item = u64>) -> u64 {
@@ -15,7 +28,7 @@ fn scaled(bytes: u64) -> (f64, usize) {
     let mut value = bytes as f64;
     let mut unit = 0;
     // 999.6 would be written as 1000, so it belongs to the next unit.
-    while (value >= 999.5 || unit == 0) && unit < SIZES.len() - 1 {
+    while (value >= 999.5 || unit == 0) && unit < UNITS - 1 {
         value /= 1000.0;
         unit += 1;
     }
@@ -33,7 +46,7 @@ pub fn size(bytes: u64) -> String {
     let (value, unit) = scaled(bytes);
     // Something is never nothing.
     let least = if bytes > 0 && unit == 1 { value.max(1.0) } else { value };
-    format!("{} {}", number(least, unit), SIZES[unit])
+    format!("{} {}", number(least, unit), size_unit(unit))
 }
 
 /// "4.0 of 5.9 GB"
@@ -54,16 +67,16 @@ pub fn in_unit_of(bytes: u64, all: u64) -> String {
 
 /// "3.0 GB", in the unit that fits `all`
 pub fn part_of(bytes: u64, all: u64) -> String {
-    format!("{} {}", in_unit_of(bytes, all), SIZES[scaled(all).1])
+    format!("{} {}", in_unit_of(bytes, all), size_unit(scaled(all).1))
 }
 
 /// "31.4", "MB/s"
 pub fn speed(bytes: u64) -> (String, &'static str) {
     if bytes == 0 {
-        return ("0".into(), words::MB_S);
+        return ("0".into(), words::MB_S());
     }
     let (value, unit) = scaled(bytes);
-    let unit_name = [words::KB_S, words::KB_S, words::MB_S, words::GB_S, words::GB_S][unit];
+    let unit_name = [words::KB_S(), words::KB_S(), words::MB_S(), words::GB_S(), words::GB_S()][unit];
     (if unit >= 2 { format!("{value:.1}") } else { format!("{value:.0}") }, unit_name)
 }
 
@@ -79,23 +92,28 @@ pub fn percent(done: u64, all: Option<u64>) -> Option<u8> {
 }
 
 /// "1", "min"
-pub fn left(seconds: u64) -> (String, &'static str) {
+pub fn left(seconds: u64) -> Left {
     match seconds {
-        0..60 => (seconds.max(1).to_string(), words::SECONDS),
-        60..3570 => ((seconds + 30).div_euclid(60).to_string(), words::MINUTES),
-        3570..86_400 => {
-            let minutes = (seconds + 30) / 60;
-            match (minutes / 60, minutes % 60) {
-                (hours, 0) => (hours.to_string(), words::HOURS),
-                (hours, minutes) => (format!("{hours} {} {minutes}", words::HOURS), words::MINUTES),
-            }
-        }
-        _ => (((seconds + 43_200) / 86_400).to_string(), words::DAYS),
+        0..60 => Left::Seconds(seconds.max(1)),
+        60..3570 => Left::Minutes((seconds + 30) / 60),
+        3570..86_400 => Left::Hours((seconds + 30) / 3600, (seconds + 30) / 60 % 60),
+        _ => Left::Days((seconds + 43_200) / 86_400),
+    }
+}
+
+/// "4", "min"
+pub fn left_short(seconds: u64) -> (String, &'static str) {
+    match left(seconds) {
+        Left::Seconds(n) => (n.to_string(), words::SECONDS()),
+        Left::Minutes(n) => (n.to_string(), words::MINUTES()),
+        Left::Hours(n, 0) => (n.to_string(), words::HOURS()),
+        Left::Hours(n, minutes) => (format!("{n} {} {minutes}", words::HOURS()), words::MINUTES()),
+        Left::Days(n) => (n.to_string(), words::DAYS()),
     }
 }
 
 pub fn left_line(seconds: u64) -> String {
-    let (value, unit) = left(seconds);
+    let (value, unit) = left_short(seconds);
     format!("{value} {unit}")
 }
 
@@ -110,19 +128,17 @@ pub fn clock(at: i64) -> String {
 
 /// "25 December 2026, 15:17"
 pub fn date_and_time(at: i64) -> String {
-    local(at).map_or(String::new(), |t| {
-        format!("{} {} {}, {}", t.day(), words::MONTHS[t.month0() as usize], t.year(), clock(at))
-    })
+    local(at).map_or(String::new(), |t| words::both(&words::date(t.day(), t.month0(), t.year()), &clock(at)))
 }
 
 /// "Today, 14:02", or "18 December"
 pub fn day(at: i64, now: i64) -> String {
     let (Some(t), Some(today)) = (local(at), local(now)) else { return String::new() };
     match (today.date_naive() - t.date_naive()).num_days() {
-        0 => format!("{}, {}", words::TODAY, clock(at)),
-        1 => words::YESTERDAY.into(),
-        _ if t.year() == today.year() => format!("{} {}", t.day(), words::MONTHS[t.month0() as usize]),
-        _ => format!("{} {} {}", t.day(), words::MONTHS[t.month0() as usize], t.year()),
+        0 => words::both(words::TODAY(), &clock(at)),
+        1 => words::YESTERDAY().into(),
+        _ if t.year() == today.year() => words::date_this_year(t.day(), t.month0()),
+        _ => words::date(t.day(), t.month0(), t.year()),
     }
 }
 

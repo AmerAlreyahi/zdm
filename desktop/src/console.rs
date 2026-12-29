@@ -175,7 +175,7 @@ impl App {
                         console.line = None;
                         console.over = Some(match problem {
                             Some(problem) => words::server_problem(&problem),
-                            None => words::TERMINAL_OVER.into(),
+                            None => words::TERMINAL_OVER().into(),
                         });
                     }
                 }
@@ -286,11 +286,11 @@ pub fn view(app: &App, id: u32) -> Element<'_, AppMessage> {
     let picture = screen(app, &console.term, move |input| say(Message::Input(id, input)));
     let over = console.over.as_deref().map(|why| {
         let again = Some(say(Message::Open(id)));
-        let again = ui.button(Button::Main, Some(Icon::Plus), words::NEW_TERMINAL, again);
+        let again = ui.button(Button::Main, Some(Icon::Plus), words::NEW_TERMINAL(), again);
         row![container(ui.status(Icon::Info, why, Tone::Quiet)).width(Length::Fill), again]
             .align_y(Alignment::Center)
     });
-    let hint = console.over.is_none().then(|| ui.text(words::TERMINAL_KEYS, Kind::Micro, ui.t.fg_3));
+    let hint = console.over.is_none().then(|| ui.text(words::terminal_keys(), Kind::Micro, ui.t.fg_3));
     Column::new().push(picture).push(over).push(hint).spacing(gap::M).into()
 }
 

@@ -97,7 +97,7 @@ fn step_in(root: &Path, inside: &str) -> PathBuf {
 
 /// Looks at both folders. The one files go to may be missing.
 async fn find(link: Link, pair: Pair, rules: Rules) -> Result<Found, Problem> {
-    let here = whole(&pair.here).ok_or_else(|| Problem::Here(words::WHOLE_PATH.into()))?;
+    let here = whole(&pair.here).ok_or_else(|| Problem::Here(words::WHOLE_PATH().into()))?;
     let there = match link.clone().root(pair.there.trim().to_string()).await {
         Err(Problem::NotFound) if rules.up => pair.there.trim().to_string(),
         there => there?,
@@ -267,7 +267,7 @@ impl App {
             M::There(_, folder) => sync.pair.there = folder,
             M::Browsed(_, None) => {}
             M::Browse(_) => {
-                let mut ask = rfd::AsyncFileDialog::new().set_title(words::CHOOSE_FOLDER);
+                let mut ask = rfd::AsyncFileDialog::new().set_title(words::CHOOSE_FOLDER());
                 if let Some(start) = whole(&sync.pair.here) {
                     ask = ask.set_directory(start);
                 }
@@ -327,15 +327,15 @@ impl Sync {
 
 fn why_of(why: Why, down: bool) -> (Icon, &'static str, Tone) {
     match why {
-        Why::New => (Icon::Plus, words::SYNC_NEW, Tone::Good),
-        Why::Newer if down => (Icon::Download, words::NEWER_THERE, Tone::Plain),
-        Why::Newer => (Icon::Upload, words::NEWER_HERE, Tone::Plain),
-        Why::Size => (if down { Icon::Download } else { Icon::Upload }, words::OTHER_SIZE, Tone::Plain),
-        Why::Older if down => (Icon::Warn, words::OLDER_THERE, Tone::Warn),
-        Why::Older => (Icon::Warn, words::OLDER_HERE, Tone::Warn),
-        Why::Only => (Icon::Trash, words::ONLY_THERE, Tone::Bad),
-        Why::InTheWay => (Icon::Warn, words::IN_THE_WAY, Tone::Warn),
-        Why::Name => (Icon::Warn, words::NAME_NOT_HERE, Tone::Warn),
+        Why::New => (Icon::Plus, words::SYNC_NEW(), Tone::Good),
+        Why::Newer if down => (Icon::Download, words::NEWER_THERE(), Tone::Plain),
+        Why::Newer => (Icon::Upload, words::NEWER_HERE(), Tone::Plain),
+        Why::Size => (if down { Icon::Download } else { Icon::Upload }, words::OTHER_SIZE(), Tone::Plain),
+        Why::Older if down => (Icon::Warn, words::OLDER_THERE(), Tone::Warn),
+        Why::Older => (Icon::Warn, words::OLDER_HERE(), Tone::Warn),
+        Why::Only => (Icon::Trash, words::ONLY_THERE(), Tone::Bad),
+        Why::InTheWay => (Icon::Warn, words::IN_THE_WAY(), Tone::Warn),
+        Why::Name => (Icon::Warn, words::NAME_NOT_HERE(), Tone::Warn),
     }
 }
 
@@ -351,17 +351,17 @@ fn table<'a>(app: &'a App, id: u32, sync: &'a Sync, found: &'a Found) -> Element
     let ui = app.ui;
     let t = ui.t;
     let label = |words: &'static str| ui.text(words, Kind::Column, t.fg_3);
-    let now = if found.down { words::HERE_NOW } else { words::THERE_NOW };
+    let now = if found.down { words::HERE_NOW() } else { words::THERE_NOW() };
     let head = cells([
         label(""),
-        label(words::FILE),
-        label(words::DIFFERENCE),
+        label(words::FILE()),
+        label(words::DIFFERENCE()),
         label(now),
-        label(words::AFTER),
-        label(words::WHAT_HAPPENS),
+        label(words::AFTER()),
+        label(words::WHAT_HAPPENS()),
     ]);
     let shown = found.changes.iter().enumerate().filter(|(_, c)| sync.show.is_none_or(|act| c.act == act));
-    let size = |stamp: Option<Stamp>| stamp.map_or(words::NONE.to_string(), |s| format::size(s.size));
+    let size = |stamp: Option<Stamp>| stamp.map_or(words::NONE().to_string(), |s| format::size(s.size));
     let line = |(place, change): (usize, &'a Change)| {
         let (icon, why, tone) = why_of(change.why, found.down);
         let after = match change.act {
@@ -370,10 +370,10 @@ fn table<'a>(app: &'a App, id: u32, sync: &'a Sync, found: &'a Found) -> Element
             Act::Keep => change.to,
         };
         let act = match change.act {
-            Act::Send if found.down => words::GET,
-            Act::Send => words::SEND,
-            Act::Delete => words::DELETE_THERE,
-            Act::Keep => words::KEEP,
+            Act::Send if found.down => words::GET(),
+            Act::Send => words::SEND(),
+            Act::Delete => words::DELETE_THERE(),
+            Act::Keep => words::KEEP(),
         };
         let open = change.why.is_open();
         let switch = open.then(|| ui.switch(change.act != Act::Keep, say(Message::Toggle(id, place))));
@@ -393,15 +393,15 @@ fn table<'a>(app: &'a App, id: u32, sync: &'a Sync, found: &'a Found) -> Element
     let rows = ui.scroll(Column::new().push(rows).push(more)).height(Length::Fill);
     let tab = |words: &str, act: Option<Act>| {
         let count = act.map_or(found.changes.len(), |act| found.count(act));
-        (format!("{words}, {count}"), sync.show == act, say(Message::Show(id, act)))
+        (words::counted(words, count), sync.show == act, say(Message::Show(id, act)))
     };
-    let send = if found.down { words::GET } else { words::SEND };
-    let mut tabs = vec![tab(words::ALL, None), tab(send, Some(Act::Send))];
+    let send = if found.down { words::GET() } else { words::SEND() };
+    let mut tabs = vec![tab(words::ALL(), None), tab(send, Some(Act::Send))];
     if !found.down {
-        tabs.push(tab(words::DELETE_THERE, Some(Act::Delete)));
+        tabs.push(tab(words::DELETE_THERE(), Some(Act::Delete)));
     }
-    tabs.push(tab(words::KEPT, Some(Act::Keep)));
-    let title = ui.between(ui.text(words::WOULD_CHANGE, Kind::Title, t.fg), ui.choice(tabs));
+    tabs.push(tab(words::KEPT(), Some(Act::Keep)));
+    let title = ui.between(ui.text(words::WOULD_CHANGE(), Kind::Title, t.fg), ui.choice(tabs));
     column![title, container(head).height(dim::TABLE_HEAD), rows].spacing(gap::M).into()
 }
 
@@ -414,16 +414,16 @@ fn folders<'a>(app: &'a App, server: &'a Saved, sync: &'a Sync) -> Element<'a, A
         ui.field(field)
     };
     let browse = Some(say(Message::Browse(id)));
-    let browse = ui.icon_button(Button::Plain, Icon::Folder, words::CHOOSE_FOLDER, dim::CONTROL, browse);
-    let here = row![field(&pair.here, words::SYNC_HERE_HINT, Icon::Disk, Message::Here), browse];
+    let browse = ui.icon_button(Button::Plain, Icon::Folder, words::CHOOSE_FOLDER(), dim::CONTROL, browse);
+    let here = row![field(&pair.here, words::SYNC_HERE_HINT(), Icon::Disk, Message::Here), browse];
     let ways = ui.choice(vec![
-        (words::TO_SERVER.into(), !pair.down, say(Message::Down(id, false))),
-        (words::FROM_SERVER.into(), pair.down, say(Message::Down(id, true))),
+        (words::TO_SERVER().into(), !pair.down, say(Message::Down(id, false))),
+        (words::FROM_SERVER().into(), pair.down, say(Message::Down(id, true))),
     ]);
-    let there = field(&pair.there, words::SYNC_THERE_HINT, Icon::Server, Message::There);
+    let there = field(&pair.there, words::SYNC_THERE_HINT(), Icon::Server, Message::There);
     let places = row![
-        container(ui.labelled(words::THIS_COMPUTER, here.spacing(gap::S), None)).width(Length::Fill),
-        ui.labelled(words::DIRECTION, ways, None),
+        container(ui.labelled(words::THIS_COMPUTER(), here.spacing(gap::S), None)).width(Length::Fill),
+        ui.labelled(words::DIRECTION(), ways, None),
         container(ui.labelled(server.name.as_str(), there, None)).width(Length::Fill),
     ];
     let switch = |on, words: &'static str, change| {
@@ -432,16 +432,16 @@ fn folders<'a>(app: &'a App, server: &'a Saved, sync: &'a Sync) -> Element<'a, A
             .align_y(Alignment::Center)
     };
     let delete = can_delete(server.kind, pair)
-        .then(|| switch(pair.delete, words::DELETE_ONLY_THERE, Message::Delete(id)));
+        .then(|| switch(pair.delete, words::DELETE_ONLY_THERE(), Message::Delete(id)));
     let busy = app.servers.sending.contains_key(&id);
     let look = (sync.is_ready() && !busy).then(|| say(Message::Look(id)));
-    let words = if sync.found.is_some() { words::LOOK_AGAIN } else { words::LOOK };
+    let words = if sync.found.is_some() { words::LOOK_AGAIN() } else { words::LOOK() };
     let (kind, icon) =
         if sync.found.is_some() { (Button::Plain, Icon::Refresh) } else { (Button::Main, Icon::Search) };
     let options = Row::new()
         .push(delete)
-        .push(switch(pair.by_size, words::BY_SIZE, Message::BySize(id)))
-        .push(switch(!pair.all, words::LEAVE_OUT, Message::All(id)))
+        .push(switch(pair.by_size, words::BY_SIZE(), Message::BySize(id)))
+        .push(switch(!pair.all, words::LEAVE_OUT(), Message::All(id)))
         .spacing(gap::PAGE)
         .align_y(Alignment::Center);
     let options = ui.between(options, ui.button(kind, Some(icon), words, look));
@@ -457,17 +457,17 @@ pub fn view<'a>(app: &'a App, server: &'a Saved) -> Element<'a, AppMessage> {
         return page.push(crate::server_view::uploading(app, id, sending)).into();
     }
     if sync.looking {
-        return page.push(ui.empty(Icon::Search, words::COMPARING, "", Vec::new())).into();
+        return page.push(ui.empty(Icon::Search, words::COMPARING(), "", Vec::new())).into();
     }
     if let Some(why) = &sync.trouble {
-        return page.push(ui.empty(Icon::Warn, words::NOT_COMPARED, why.as_str(), Vec::new())).into();
+        return page.push(ui.empty(Icon::Warn, words::NOT_COMPARED(), why.as_str(), Vec::new())).into();
     }
     let Some(found) = &sync.found else {
-        return page.push(ui.empty(Icon::Refresh, words::SYNC, words::SYNC_SUB, Vec::new())).into();
+        return page.push(ui.empty(Icon::Refresh, words::SYNC(), words::SYNC_SUB(), Vec::new())).into();
     };
     if found.changes.is_empty() {
         let says = words::same_files(found.same);
-        return page.push(ui.empty(Icon::Check, words::BOTH_SAME, says, Vec::new())).into();
+        return page.push(ui.empty(Icon::Check, words::BOTH_SAME(), says, Vec::new())).into();
     }
     let (send, delete, keep) = (found.count(Act::Send), found.count(Act::Delete), found.count(Act::Keep));
     let says = column![
@@ -479,7 +479,7 @@ pub fn view<'a>(app: &'a App, server: &'a Saved) -> Element<'a, AppMessage> {
         ),
     ];
     let go = (send + delete > 0).then(|| say(Message::Go(id)));
-    let end = ui.between(says, ui.button(Button::Main, Some(Icon::Refresh), words::SYNC, go));
+    let end = ui.between(says, ui.button(Button::Main, Some(Icon::Refresh), words::SYNC(), go));
     page.push(table(app, id, sync, found)).push(ui.card(end)).into()
 }
 
@@ -499,15 +499,15 @@ pub fn confirm<'a>(app: &'a App, to: dialogs::Say, id: u32) -> Element<'a, AppMe
         names = names.push(ui.text(words::and_more(delete - NAMED), Kind::Small, ui.t.fg_3));
     }
     let press = |on| Some(to.say(dialogs::Message::Replace(on)));
-    let without = (send > 0).then(|| ui.button(Button::Plain, None, words::DELETE_NOTHING, press(false)));
-    let mut answers = vec![ui.button(Button::Plain, None, words::CANCEL, Some(AppMessage::CloseDialog))];
+    let without = (send > 0).then(|| ui.button(Button::Plain, None, words::DELETE_NOTHING(), press(false)));
+    let mut answers = vec![ui.button(Button::Plain, None, words::CANCEL(), Some(AppMessage::CloseDialog))];
     answers.extend(without);
     answers.push(ui.button(Button::Danger, None, words::sync_and_delete(delete), press(true)));
     let head = Head {
         icon: Some((Icon::Trash, Tone::Bad)),
         title: words::sync_title(send, delete),
-        sub: Some(words::NO_BIN.into()),
-        close: words::CLOSE,
+        sub: Some(words::NO_BIN().into()),
+        close: words::CLOSE(),
     };
     ui.dialog(head, dim::DIALOG, AppMessage::CloseDialog, vec![ui.found(names), ui.answers(answers)])
 }

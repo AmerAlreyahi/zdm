@@ -104,7 +104,7 @@ impl App {
             Change::Queue(queue) => draft.queue = queue,
             Change::Browse => {
                 let start = if draft.folder.is_empty() { &self.settings.folder } else { &draft.folder };
-                let ask = rfd::AsyncFileDialog::new().set_title(words::CHOOSE_FOLDER).set_directory(start);
+                let ask = rfd::AsyncFileDialog::new().set_title(words::CHOOSE_FOLDER()).set_directory(start);
                 return Task::perform(ask.pick_folder(), move |picked| {
                     let picked = picked.map(|f| f.path().display().to_string());
                     AppMessage::Dialog(number, Message::Rule(Change::Browsed(picked)))
@@ -153,10 +153,10 @@ fn says(rule: &Rule, queues: &[Queue]) -> String {
         queue.map(|q| words::always_in(&q.name)),
     ];
     let parts: Vec<String> = parts.into_iter().flatten().collect();
-    let mut all = if parts.is_empty() { words::RULE_EMPTY.into() } else { parts.join(", ") };
-    // Whichever comes first begins the sentence.
-    all[..1].make_ascii_uppercase();
-    all
+    let all = if parts.is_empty() { words::RULE_EMPTY().into() } else { parts.join(words::COMMA()) };
+    // Whichever comes first begins the sentence. A letter can be longer than one byte.
+    let mut letters = all.chars();
+    letters.next().into_iter().flat_map(char::to_uppercase).chain(letters).collect()
 }
 
 /// The rules in the settings.
@@ -168,14 +168,14 @@ pub fn list(app: &App) -> Element<'_, AppMessage> {
         let names =
             column![ui.cut(rule.site.as_str(), Kind::Body, ui.t.fg), ui.cut(below, Kind::Micro, ui.t.fg_3)];
         let edit = Some(AppMessage::AskRule(Some(i)));
-        let edit = ui.icon_button(Button::Quiet, Icon::Edit, words::EDIT_RULE, dim::CONTROL, edit);
+        let edit = ui.icon_button(Button::Quiet, Icon::Edit, words::EDIT_RULE(), dim::CONTROL, edit);
         let line = row![ui.icon(Icon::Globe, dim::ICON, Tone::Plain), names.width(Length::Fill), edit];
         all = all.push(line.spacing(gap::L).align_y(Alignment::Center)).push(ui.rule());
     }
     if app.settings.rules.is_empty() {
-        all = all.push(ui.note(words::NO_RULES, Kind::Small, ui.t.fg_3));
+        all = all.push(ui.note(words::NO_RULES(), Kind::Small, ui.t.fg_3));
     }
-    let add = ui.button(Button::Plain, Some(Icon::Plus), words::ADD_RULE, Some(AppMessage::AskRule(None)));
+    let add = ui.button(Button::Plain, Some(Icon::Plus), words::ADD_RULE(), Some(AppMessage::AskRule(None)));
     all.push(add).into()
 }
 
@@ -187,48 +187,48 @@ pub fn view<'a>(app: &'a App, to: Say, draft: &'a Draft) -> Element<'a, AppMessa
     site.icon = Some(Icon::Globe);
     site.on_submit = Some(to.say(Message::Send));
     let bad = !draft.site.trim().is_empty() && site_of(&draft.site).is_none();
-    let site_says = if bad { words::SITE_BAD } else { words::SITE_SUB };
-    let mut folder = Field::new(&draft.folder, words::AS_USUAL, move |s| say(Change::Folder(s)));
+    let site_says = if bad { words::SITE_BAD() } else { words::SITE_SUB() };
+    let mut folder = Field::new(&draft.folder, words::AS_USUAL(), move |s| say(Change::Folder(s)));
     folder.icon = Some(Icon::Folder);
     let browse = Some(say(Change::Browse));
-    let browse = ui.icon_button(Button::Plain, Icon::Folder, words::CHOOSE_FOLDER, dim::CONTROL, browse);
-    let usual = || words::AS_USUAL.to_string();
+    let browse = ui.icon_button(Button::Plain, Icon::Folder, words::CHOOSE_FOLDER(), dim::CONTROL, browse);
+    let usual = || words::AS_USUAL().to_string();
     let counts = (1..=MOST_CONNECTIONS).map(|n| Pick(Some(n), n.to_string()));
     let counts: Vec<_> = std::iter::once(Pick(None, usual())).chain(counts).collect();
     let count = counts.iter().find(|p| p.0 == draft.connections).cloned();
     let queues = app.settings.queues.iter().map(|q| Pick(Some(q.id), q.name.clone()));
-    let queues: Vec<_> = std::iter::once(Pick(None, words::NO_QUEUE.to_string())).chain(queues).collect();
+    let queues: Vec<_> = std::iter::once(Pick(None, words::NO_QUEUE().to_string())).chain(queues).collect();
     let queue = queues.iter().find(|p| p.0 == draft.queue).cloned();
     let mut left = iced::widget::Row::new();
     if draft.place.is_some() {
-        left = left.push(ui.button(Button::Danger, None, words::DELETE_RULE, Some(say(Change::Delete))));
+        left = left.push(ui.button(Button::Danger, None, words::DELETE_RULE(), Some(say(Change::Delete))));
     }
     let yes = row![
-        ui.button(Button::Plain, None, words::CANCEL, Some(AppMessage::CloseDialog)),
-        ui.button(Button::Main, None, words::SAVE, draft.ready().map(|_| to.say(Message::Send))),
+        ui.button(Button::Plain, None, words::CANCEL(), Some(AppMessage::CloseDialog)),
+        ui.button(Button::Main, None, words::SAVE(), draft.ready().map(|_| to.say(Message::Send))),
     ];
     let body = vec![
-        ui.labelled(words::SITE, ui.field(site), Some(site_says.into())),
+        ui.labelled(words::SITE(), ui.field(site), Some(site_says.into())),
         ui.labelled(
-            words::SAVE_TO,
+            words::SAVE_TO(),
             row![ui.field(folder), browse].spacing(gap::S),
-            Some(words::RULE_FOLDER.into()),
+            Some(words::RULE_FOLDER().into()),
         ),
         row![
             ui.labelled(
-                words::CONNECTIONS,
+                words::CONNECTIONS(),
                 ui.select(counts, count, move |p| say(Change::Connections(p.0))),
                 None
             ),
-            ui.labelled(words::QUEUE, ui.select(queues, queue, move |p| say(Change::Queue(p.0))), None),
+            ui.labelled(words::QUEUE(), ui.select(queues, queue, move |p| say(Change::Queue(p.0))), None),
         ]
         .spacing(gap::L)
         .into(),
         ui.between(left, yes.spacing(gap::M)),
     ];
-    let title = if draft.place.is_some() { words::EDIT_RULE } else { words::NEW_RULE };
+    let title = if draft.place.is_some() { words::EDIT_RULE() } else { words::NEW_RULE() };
     let head =
-        Head { icon: None, title: title.into(), sub: Some(words::RULE_SUB.into()), close: words::CLOSE };
+        Head { icon: None, title: title.into(), sub: Some(words::RULE_SUB().into()), close: words::CLOSE() };
     ui.dialog(head, dim::DIALOG, AppMessage::CloseDialog, body)
 }
 

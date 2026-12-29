@@ -89,7 +89,7 @@ impl Ui {
             container(container(word).center_x(24.0 * unit).center_y(11.0 * unit))
                 .padding(Padding::ZERO.left(2.0 * unit).top(18.0 * unit))
         });
-        stack![picture].push(label).width(px).height(px).into()
+        crate::mirror::turned(stack![picture].push(label).width(px).height(px))
     }
 
     /// The icon the system gave.

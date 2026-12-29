@@ -22,6 +22,7 @@ macro_rules! icons {
 icons! {
     Archive "zip" "M6 3h12v18H6zM12 3v2M12 7v2M12 11v2M10 15h4v3h-4z",
     Arrow "right" "M9 6l6 6-6 6",
+    ArrowLeft "left" "M15 6l-6 6 6 6",
     Box "box" "M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8",
     Calendar "cal" "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4",
     Check "check" "M5 12.500l4.500 4.500L19 7.500",

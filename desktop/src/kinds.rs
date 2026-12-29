@@ -17,11 +17,22 @@ impl Category {
 
     pub fn name(self) -> &'static str {
         match self {
-            Self::Programs => words::PROGRAMS,
-            Self::Archives => words::ARCHIVES,
-            Self::Video => words::VIDEO,
-            Self::Music => words::MUSIC,
-            Self::Documents => words::DOCUMENTS,
+            Self::Programs => words::PROGRAMS(),
+            Self::Archives => words::ARCHIVES(),
+            Self::Video => words::VIDEO(),
+            Self::Music => words::MUSIC(),
+            Self::Documents => words::DOCUMENTS(),
+        }
+    }
+
+    /// The folder on the disk. It has the same name in every language: files would be in two places after a change.
+    pub fn folder(self) -> &'static str {
+        match self {
+            Self::Programs => "Programs",
+            Self::Archives => "Archives",
+            Self::Video => "Video",
+            Self::Music => "Music",
+            Self::Documents => "Documents",
         }
     }
 
@@ -51,14 +62,14 @@ fn end(name: &str) -> String {
 /// "Disk image"
 pub fn kind(name: &str) -> &'static str {
     match end(name).as_str() {
-        "iso" | "img" => words::DISK_IMAGE,
-        _ if name.ends_with('/') => words::FOLDER,
+        "iso" | "img" => words::DISK_IMAGE(),
+        _ if name.ends_with('/') => words::FOLDER(),
         _ => match Category::of(name) {
-            Category::Programs => words::PROGRAM,
-            Category::Archives => words::ARCHIVE,
-            Category::Video => words::VIDEO,
-            Category::Music => words::MUSIC,
-            Category::Documents => words::DOCUMENT,
+            Category::Programs => words::PROGRAM(),
+            Category::Archives => words::ARCHIVE(),
+            Category::Video => words::VIDEO(),
+            Category::Music => words::MUSIC(),
+            Category::Documents => words::DOCUMENT(),
         },
     }
 }

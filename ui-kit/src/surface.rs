@@ -4,6 +4,7 @@ use iced::{Alignment, Border, Color, Element, Length, Padding, Point, Shadow, Si
 
 use crate::buttons::Button;
 use crate::icons::{Icon, icon};
+use crate::mirror::{is_rtl, turned};
 use crate::press::{Press, Row as Line};
 use crate::tokens::{RADIUS, Tokens, dim, gap};
 use crate::ui::{Kind, PAGE_SIDE, Tone, Ui, quad};
@@ -140,7 +141,7 @@ impl Ui {
         let t = self.t;
         let Head { icon, title, sub, close: close_label } = head;
         let words = Column::new()
-            .push(self.words(title, Kind::DialogTitle, t.fg).width(Length::Fill))
+            .push(self.note(title, Kind::DialogTitle, t.fg))
             .push(sub.map(|sub| self.note(sub, Kind::Body, t.fg_2)))
             .spacing(gap::S);
         let glyph = icon.map(|(g, tone)| container(self.icon(g, 20.0, tone)).padding(Padding::ZERO.top(4)));
@@ -207,11 +208,12 @@ impl Ui {
                 });
             lines = lines.push(self.pressable(face, Some(entry.press)));
         }
-        let sheet = container(lines)
+        let sheet = container(turned(lines))
             .padding(7)
             .width(WIDTH)
             .style(move |_| container::Style { shadow: float(t), ..quad(t.raised, t.edge, RADIUS) });
-        let at = at.unwrap_or(Point::new(window.width - WIDTH - 62.0, window.height - height - 104.0));
+        let beside = if is_rtl() { 62.0 } else { window.width - WIDTH - 62.0 };
+        let at = at.unwrap_or(Point::new(beside, window.height - height - 104.0));
         let inside = |at: f32, size: f32, room: f32| at.min(room - size - 8.0).max(8.0);
         let place = Point::new(inside(at.x, WIDTH, window.width), inside(at.y, height, window.height));
         let away = mouse_area(Space::new().width(Length::Fill).height(Length::Fill))
@@ -246,7 +248,9 @@ impl Ui {
         buttons: Vec<Element<'a, M>>,
     ) -> Element<'a, M> {
         let t = self.t;
-        let words = self.words(words, Kind::Body, t.fg_3).align_x(Alignment::Center);
+        let words = self.words(words, Kind::Body, t.fg_3);
+        // Iced moves a line from right to left twice when it is aligned. The box stands in the middle anyway.
+        let words = if is_rtl() { words } else { words.align_x(Alignment::Center) };
         let inside = column![
             self.tile(glyph, true, false),
             self.text(title, Kind::DialogTitle, t.fg),

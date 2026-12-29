@@ -13,6 +13,7 @@ mod health;
 mod icons;
 mod import;
 mod kinds;
+mod lang;
 mod list;
 mod look;
 mod many;
@@ -58,7 +59,7 @@ fn base(app: &App) -> Theme {
         warning: t.warn,
         danger: t.bad,
     };
-    Theme::custom(words::APP, palette)
+    Theme::custom(words::APP(), palette)
 }
 
 fn hourly() -> Message {
@@ -70,6 +71,7 @@ fn boot() -> (App, Task<Message>) {
     let shelf = zdm_servers::Shelf::default();
     let mut app = App::new(engine::open(shelf.clone()), prefs::folder().map(|f| f.join("window.json")));
     app.servers.shelf = shelf;
+    lang::choose(app.prefs.language.as_deref());
     let alone = app.broken.is_none();
     if alone {
         door::live();
@@ -175,7 +177,7 @@ fn main() -> iced::Result {
     let mut settings = iced::Settings { default_font: SANS, ..iced::Settings::default() };
     settings.fonts.extend(FONTS.map(Into::into));
     iced::daemon(boot, App::update, view)
-        .title(|_: &App, _| words::FULL_NAME.into())
+        .title(|_: &App, _| words::FULL_NAME().into())
         .theme(|app: &App, _| base(app))
         .subscription(subscription)
         .settings(settings)

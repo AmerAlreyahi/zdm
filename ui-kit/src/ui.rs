@@ -6,6 +6,7 @@ use iced::{Alignment, Background, Border, Color, Element, Font, Length, Padding}
 
 use crate::cut::Cut;
 use crate::icons::{Icon, icon};
+use crate::mirror::{is_rtl, turned, wider};
 use crate::tokens::{RADIUS, Tokens, dim, gap};
 use crate::{SANS, SERIF, sans};
 
@@ -81,6 +82,28 @@ impl Kind {
     }
 }
 
+/// The bar with the space around it.
+const BAR: f32 = 14.0;
+
+/// Something that scrolls. The bar can only stand at the right. Where writing begins there, it stands outside of the content.
+pub struct Scroll<'a, M>(scrollable::Scrollable<'a, M>);
+
+impl<M> Scroll<'_, M> {
+    pub fn id(self, id: impl Into<iced::widget::Id>) -> Self {
+        Self(self.0.id(id))
+    }
+
+    pub fn height(self, height: impl Into<Length>) -> Self {
+        Self(self.0.height(height))
+    }
+}
+
+impl<'a, M: 'a> From<Scroll<'a, M>> for Element<'a, M> {
+    fn from(scroll: Scroll<'a, M>) -> Self {
+        if is_rtl() { wider(scroll.0, BAR) } else { scroll.0.into() }
+    }
+}
+
 impl Ui {
     pub fn tone(self, tone: Tone) -> Color {
         match tone {
@@ -101,7 +124,8 @@ impl Ui {
 
     /// Words that may take more than one line.
     pub fn note<'a, M: 'a>(self, words: impl IntoFragment<'a>, kind: Kind, color: Color) -> Element<'a, M> {
-        self.words(words, kind, color).width(Length::Fill).into()
+        // Not aligned here: Iced moves a line from right to left twice then. The box is turned with everything else.
+        container(self.words(words, kind, color)).width(Length::Fill).into()
     }
 
     pub fn words<'a>(self, words: impl IntoFragment<'a>, kind: Kind, color: Color) -> Text<'a> {
@@ -122,13 +146,14 @@ impl Ui {
         line: f32,
         tight: f32,
         unit: Element<'a, M>,
-    ) -> Row<'a, M> {
+    ) -> Element<'a, M> {
         let letters = value.chars().map(|c| {
             let letter =
                 text(c.to_string()).font(SERIF).size(px).line_height(LineHeight::Absolute(line.into()));
             letter.color(self.t.fg).wrapping(Wrapping::None).into()
         });
-        row![Row::with_children(letters).spacing(-tight), unit]
+        // Numbers go from left to right in every language.
+        turned(row![Row::with_children(letters).spacing(-tight), unit])
     }
 
     fn unit<'a, M: 'a>(self, unit: &str, px: f32, line: f32, padding: Padding) -> Element<'a, M> {
@@ -139,7 +164,7 @@ impl Ui {
     /// A speed or another number that stands for itself.
     pub fn kpi<'a, M: 'a>(self, value: &str, unit: &str) -> Element<'a, M> {
         let unit = self.unit(unit, 13.0, 17.0, Padding::default().top(12.5).left(4.0));
-        self.figure(value, 30.0, 32.0, 0.0, unit).into()
+        self.figure(value, 30.0, 32.0, 0.0, unit)
     }
 
     /// The percentage of the summary. `None` when the size of the file isn't known.
@@ -161,8 +186,8 @@ impl Ui {
         sign: Element<'a, M>,
     ) -> Element<'a, M> {
         match value {
-            Some(value) => self.figure(&value.to_string(), px, line, px * 0.02, sign).into(),
-            None => self.figure("–", px, line, 0.0, Space::new().into()).into(),
+            Some(value) => self.figure(&value.to_string(), px, line, px * 0.02, sign),
+            None => self.figure("–", px, line, 0.0, Space::new().into()),
         }
     }
 
@@ -241,36 +266,40 @@ impl Ui {
         Space::new().width(Length::Fill).height(Length::Fill).into()
     }
 
-    pub fn scroll<'a, M: 'a>(self, content: impl Into<Element<'a, M>>) -> scrollable::Scrollable<'a, M> {
+    pub fn scroll<'a, M: 'a>(self, content: impl Into<Element<'a, M>>) -> Scroll<'a, M> {
         let t = self.t;
+        let aside = if is_rtl() { BAR } else { 0.0 };
+        let content = container(content).padding(Padding::ZERO.left(aside));
         let bar = scrollable::Scrollbar::new().width(6.0).scroller_width(6.0).margin(4.0);
-        scrollable(content).direction(scrollable::Direction::Vertical(bar)).style(move |_, status| {
-            let held = matches!(
-                status,
-                scrollable::Status::Hovered { is_vertical_scrollbar_hovered: true, .. }
-                    | scrollable::Status::Dragged { .. }
-            );
-            let rail = scrollable::Rail {
-                background: None,
-                border: Border::default(),
-                scroller: scrollable::Scroller {
-                    background: if held { t.fg_3 } else { t.edge }.into(),
-                    border: Border::default().rounded(3.0),
-                },
-            };
-            scrollable::Style {
-                container: container::Style::default(),
-                vertical_rail: rail,
-                horizontal_rail: rail,
-                gap: None,
-                auto_scroll: scrollable::AutoScroll {
-                    background: t.raised.into(),
-                    border: Border::default().rounded(RADIUS),
-                    shadow: iced::Shadow::default(),
-                    icon: t.fg,
-                },
-            }
-        })
+        let list =
+            scrollable(content).direction(scrollable::Direction::Vertical(bar)).style(move |_, status| {
+                let held = matches!(
+                    status,
+                    scrollable::Status::Hovered { is_vertical_scrollbar_hovered: true, .. }
+                        | scrollable::Status::Dragged { .. }
+                );
+                let rail = scrollable::Rail {
+                    background: None,
+                    border: Border::default(),
+                    scroller: scrollable::Scroller {
+                        background: if held { t.fg_3 } else { t.edge }.into(),
+                        border: Border::default().rounded(3.0),
+                    },
+                };
+                scrollable::Style {
+                    container: container::Style::default(),
+                    vertical_rail: rail,
+                    horizontal_rail: rail,
+                    gap: None,
+                    auto_scroll: scrollable::AutoScroll {
+                        background: t.raised.into(),
+                        border: Border::default().rounded(RADIUS),
+                        shadow: iced::Shadow::default(),
+                        icon: t.fg,
+                    },
+                }
+            });
+        Scroll(list)
     }
 
     /// A page that scrolls as a whole. The bar stands in the space at the right of the sheet.

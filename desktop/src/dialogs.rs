@@ -156,7 +156,7 @@ pub fn inside(home: &str, category: Option<Category>) -> String {
     if home.is_empty() {
         return String::new();
     }
-    Path::new(home).join(category.name()).display().to_string()
+    Path::new(home).join(category.folder()).display().to_string()
 }
 
 fn is_sha256(words: &str) -> bool {
@@ -364,7 +364,7 @@ impl App {
                 Message::Browse => {
                     let start =
                         Path::new(&add.folder).ancestors().find(|p| p.is_dir()).map(Path::to_path_buf);
-                    let mut ask = rfd::AsyncFileDialog::new().set_title(words::CHOOSE_FOLDER);
+                    let mut ask = rfd::AsyncFileDialog::new().set_title(words::CHOOSE_FOLDER());
                     if let Some(start) = start {
                         ask = ask.set_directory(start);
                     }
@@ -452,7 +452,7 @@ impl Say {
 }
 
 fn link_field<'a>(ui: Ui, to: Say, label: &'a str, link: &'a str) -> Element<'a, AppMessage> {
-    let mut field = Field::new(link, words::LINK_HINT, move |s| to.say(Message::Link(s)));
+    let mut field = Field::new(link, words::LINK_HINT(), move |s| to.say(Message::Link(s)));
     field.id = Some(FIRST);
     field.icon = Some(Icon::Link);
     field.on_submit = Some(to.say(Message::Send));
@@ -491,19 +491,19 @@ pub fn view<'a>(app: &'a App, dialog: &'a Dialog) -> Element<'a, AppMessage> {
                 let here = d.size.map_or_else(|| format::size(d.done), |all| format::size_of(d.done, all));
                 body.push(file_line(ui, &d.name, here, ui.status(Icon::Warn, part, Tone::Warn)));
             }
-            body.push(link_field(ui, to, words::NEW_LINK, link));
+            body.push(link_field(ui, to, words::NEW_LINK(), link));
             body.extend(error.clone().map(|why| ui.notice(why, Tone::Bad)));
             let send = (!busy && crate::kinds::link(link).is_some()).then(|| to.say(Message::Send));
             body.push(ui.answers(vec![
-                ui.button(Button::Plain, None, words::CANCEL, Some(AppMessage::CloseDialog)),
-                ui.button(Button::Main, None, words::GO_ON, send),
+                ui.button(Button::Plain, None, words::CANCEL(), Some(AppMessage::CloseDialog)),
+                ui.button(Button::Main, None, words::GO_ON(), send),
             ]));
             ui.dialog(
                 Head {
                     icon: None,
-                    title: words::NEW_LINK_TITLE.into(),
-                    sub: Some(words::NEW_LINK_SUB.into()),
-                    close: words::CLOSE,
+                    title: words::NEW_LINK_TITLE().into(),
+                    sub: Some(words::NEW_LINK_SUB().into()),
+                    close: words::CLOSE(),
                 },
                 dim::DIALOG,
                 AppMessage::CloseDialog,
@@ -524,7 +524,7 @@ fn file_line<'a>(ui: Ui, name: &str, below: String, end: Element<'a, AppMessage>
 
 pub fn tile_icon(name: &str) -> Icon {
     match Category::of(name) {
-        Category::Programs if crate::kinds::kind(name) == words::DISK_IMAGE => Icon::Disk,
+        Category::Programs if crate::kinds::kind(name) == words::DISK_IMAGE() => Icon::Disk,
         Category::Programs => Icon::Box,
         Category::Archives => Icon::Archive,
         Category::Video => Icon::Film,
@@ -539,34 +539,34 @@ fn add_view<'a>(app: &'a App, to: Say, add: &'a Add) -> Element<'a, AppMessage> 
     let mut size = None;
     let answer = match &add.answer {
         Answer::Nothing => None,
-        Answer::Asking => Some(ui.found(ui.text(words::LOOKING, Kind::Body, ui.t.fg_2))),
+        Answer::Asking => Some(ui.found(ui.text(words::LOOKING(), Kind::Body, ui.t.fg_2))),
         Answer::Failed(why) => {
             let again = Some(to.say(Message::AskAgain));
-            let again = ui.button(Button::Plain, Some(Icon::Refresh), words::TRY_AGAIN, again);
-            let line = row![ui.notice(format!("{why} {}", words::ANYWAY), Tone::Warn), again];
+            let again = ui.button(Button::Plain, Some(Icon::Refresh), words::TRY_AGAIN(), again);
+            let line = row![ui.notice(format!("{why} {}", words::ANYWAY()), Tone::Warn), again];
             Some(line.spacing(gap::M).align_y(Alignment::Center).into())
         }
         Answer::Found(probe) => {
             (splits, size) = (probe.resumable, probe.size);
-            let large = probe.size.map_or_else(|| words::UNKNOWN_SIZE.to_string(), format::size);
-            let how = if probe.resumable { words::RESUMABLE } else { words::NOT_RESUMABLE };
-            let good = ui.status(Icon::Check, words::FOUND, Tone::Good);
-            Some(file_line(ui, &probe.name, format!("{large}, {how}"), good))
+            let large = probe.size.map_or_else(|| words::UNKNOWN_SIZE().to_string(), format::size);
+            let how = if probe.resumable { words::RESUMABLE() } else { words::NOT_RESUMABLE() };
+            let good = ui.status(Icon::Check, words::FOUND(), Tone::Good);
+            Some(file_line(ui, &probe.name, words::both(&large, how), good))
         }
     };
     // Together in one place, so that the fields below don't move to another one while somebody writes in them.
-    let mut link = column![link_field(ui, to, words::LINK, &add.link)].spacing(gap::PAGE);
+    let mut link = column![link_field(ui, to, words::LINK(), &add.link)].spacing(gap::PAGE);
     if let Some(answer) = answer {
         link = link.push(answer);
     }
     let mut body = vec![link.into()];
     body.extend(server_dialogs::place(app, to, None));
-    let mut folder = Field::new(&add.folder, words::FOLDER, move |s| to.say(Message::Folder(s)));
+    let mut folder = Field::new(&add.folder, words::FOLDER(), move |s| to.say(Message::Folder(s)));
     folder.icon = Some(Icon::Folder);
     let browse = ui.icon_button(
         Button::Plain,
         Icon::Folder,
-        words::CHOOSE_FOLDER,
+        words::CHOOSE_FOLDER(),
         dim::CONTROL,
         Some(to.say(Message::Browse)),
     );
@@ -574,13 +574,13 @@ fn add_view<'a>(app: &'a App, to: Say, add: &'a Add) -> Element<'a, AppMessage> 
         ui.select(Category::ALL.to_vec(), Some(add.category), move |c| to.say(Message::Category(c)));
     body.push(
         row![
-            ui.labelled(words::CATEGORY, category, None),
-            ui.labelled(words::SAVE_TO, row![ui.field(folder), browse].spacing(gap::S), None),
+            ui.labelled(words::CATEGORY(), category, None),
+            ui.labelled(words::SAVE_TO(), row![ui.field(folder), browse].spacing(gap::S), None),
         ]
         .spacing(gap::L)
         .into(),
     );
-    let label = ui.text(words::CONNECTIONS, Kind::Small, ui.t.fg_2);
+    let label = ui.text(words::CONNECTIONS(), Kind::Small, ui.t.fg_2);
     body.push(if splits {
         let count = add.connections;
         let each = size.map(|s| format::part_of(s / u64::from(count), s));
@@ -593,15 +593,15 @@ fn add_view<'a>(app: &'a App, to: Say, add: &'a Add) -> Element<'a, AppMessage> 
         .spacing(gap::M)
         .into()
     } else {
-        ui.labelled(words::CONNECTIONS, ui.note(words::NOT_SPLIT, Kind::Micro, ui.t.fg_3), None)
+        ui.labelled(words::CONNECTIONS(), ui.note(words::NOT_SPLIT(), Kind::Micro, ui.t.fg_3), None)
     });
-    let mut sum = Field::new(&add.checksum, words::CHECKSUM_HINT, move |s| to.say(Message::Checksum(s)));
+    let mut sum = Field::new(&add.checksum, words::CHECKSUM_HINT(), move |s| to.say(Message::Checksum(s)));
     sum.icon = Some(Icon::Shield);
     let written = add.checksum.trim();
     let wrong = !written.is_empty() && !is_sha256(written);
     // ponytail: two fit beside each other; a list to pick from when somebody wants more here.
     let queues = app.settings.queues.iter().take(2);
-    let mut when = vec![(words::NOW.to_string(), add.queue.is_none(), to.say(Message::In(None)))];
+    let mut when = vec![(words::NOW().to_string(), add.queue.is_none(), to.say(Message::In(None)))];
     when.extend(queues.map(|q| (q.name.clone(), add.queue == Some(q.id), to.say(Message::In(Some(q.id))))));
     let when = ui.choice(when);
     let begins = app.settings.queues.iter().find(|q| add.queue == Some(q.id));
@@ -609,8 +609,8 @@ fn add_view<'a>(app: &'a App, to: Say, add: &'a Add) -> Element<'a, AppMessage> 
         begins.map(|q| words::hours(&format::hour_and_minute(q.from), &format::hour_and_minute(q.until)));
     body.push(
         row![
-            ui.labelled(words::START, when, begins),
-            ui.labelled(words::CHECKSUM, ui.field(sum), wrong.then(|| words::CHECKSUM_BAD.into())),
+            ui.labelled(words::START(), when, begins),
+            ui.labelled(words::CHECKSUM(), ui.field(sum), wrong.then(|| words::CHECKSUM_BAD().into())),
         ]
         .spacing(gap::L)
         .into(),
@@ -618,11 +618,11 @@ fn add_view<'a>(app: &'a App, to: Say, add: &'a Add) -> Element<'a, AppMessage> 
     body.extend(add.error.clone().map(|why| ui.notice(why, Tone::Bad)));
     let send = add.ready().map(|_| to.say(Message::Send));
     body.push(ui.answers(vec![
-        ui.button(Button::Plain, None, words::CANCEL, Some(AppMessage::CloseDialog)),
-        ui.button(Button::Main, None, words::DOWNLOAD, send),
+        ui.button(Button::Plain, None, words::CANCEL(), Some(AppMessage::CloseDialog)),
+        ui.button(Button::Main, None, words::DOWNLOAD(), send),
     ]));
     ui.dialog(
-        Head { icon: None, title: words::ADD_LINK.into(), sub: None, close: words::CLOSE },
+        Head { icon: None, title: words::ADD_LINK().into(), sub: None, close: words::CLOSE() },
         dim::DIALOG,
         AppMessage::CloseDialog,
         body,
@@ -646,7 +646,7 @@ fn remove_view<'a>(
     let files: Vec<_> = all.iter().filter(|d| finished.contains(&d.id)).collect();
     let here = Some(format::total(unfinished().map(|d| d.done))).filter(|here| *here > 0).map(format::size);
     let sub = if unfinished().count() + files.len() == 0 {
-        words::REMOVE_ARRIVED.to_string()
+        words::REMOVE_ARRIVED().to_string()
     } else {
         words::remove_sub(unfinished().count(), here.as_deref(), files.len())
     };
@@ -657,10 +657,10 @@ fn remove_view<'a>(
         body.push(ui.between(container(also), ui.switch(delete, to.say(Message::Delete(!delete)))));
     }
     body.push(ui.answers(vec![
-        ui.button(Button::Plain, None, words::CANCEL, Some(AppMessage::CloseDialog)),
+        ui.button(Button::Plain, None, words::CANCEL(), Some(AppMessage::CloseDialog)),
         ui.button(Button::Danger, None, words::remove_button(all.len()), Some(to.say(Message::Send))),
     ]));
     let icon = Some((Icon::Trash, Tone::Bad));
-    let head = Head { icon, title: words::remove_title(&name), sub: Some(sub), close: words::CLOSE };
+    let head = Head { icon, title: words::remove_title(&name), sub: Some(sub), close: words::CLOSE() };
     ui.dialog(head, dim::SMALL_DIALOG, AppMessage::CloseDialog, body)
 }

@@ -2,7 +2,7 @@
 use iced::Element;
 use iced::widget::stack;
 use zdm_protocol::{Download, State};
-use zdm_ui_kit::{Icon, Inert, Line, MenuEntry, Nav, Shell};
+use zdm_ui_kit::{Icon, Inert, Line, MenuEntry, Nav, Shell, turned};
 
 use crate::app::{App, Message, Page};
 use crate::kinds::Category;
@@ -29,8 +29,8 @@ pub fn view(app: &App) -> Element<'_, Message> {
         .push(
             app.drop_place().filter(|_| app.files_over).map(|(_, folder)| server_view::let_go(app, &folder)),
         )
-        .push(app.dialog.as_ref().map(|dialog| dialogs::view(app, dialog)))
-        .push(app.notice.clone().map(|why| app.ui.toast(why, words::CLOSE, Message::CloseNotice)))
+        .push(app.dialog.as_ref().map(|dialog| turned(dialogs::view(app, dialog))))
+        .push(app.notice.clone().map(|why| turned(app.ui.toast(why, words::CLOSE(), Message::CloseNotice))))
         .into()
 }
 
@@ -52,8 +52,8 @@ fn frame(app: &App) -> Shell<'_, Message> {
     };
     let limit = app.settings.down_limit;
     let below = match (runs, limit) {
-        (false, _) => words::NOTHING_RUNS.to_string(),
-        (true, 0) => words::NO_LIMIT.to_string(),
+        (false, _) => words::NOTHING_RUNS().to_string(),
+        (true, 0) => words::NO_LIMIT().to_string(),
         (true, limit) => words::limit(&format::speed_line(limit)),
     };
     let servers = app.servers.all.iter().map(|s| {
@@ -61,14 +61,14 @@ fn frame(app: &App) -> Shell<'_, Message> {
         (s.name.as_str(), None, app.page == here, Message::Go(here))
     });
     Shell {
-        name: words::APP,
+        name: words::APP(),
         search: &app.search,
-        search_hint: words::SEARCH,
+        search_hint: words::SEARCH(),
         on_search: Box::new(Message::Search),
         nav: vec![
             Nav {
                 icon: Icon::Download,
-                label: words::DOWNLOADS,
+                label: words::DOWNLOADS(),
                 count: (open > 0).then_some(open),
                 on: matches!(app.page, Page::List(None) | Page::One(_)),
                 press: Message::Go(Page::List(None)),
@@ -76,7 +76,7 @@ fn frame(app: &App) -> Shell<'_, Message> {
             },
             Nav {
                 icon: Icon::Server,
-                label: words::SERVERS,
+                label: words::SERVERS(),
                 count: None,
                 on: app.page == Page::Servers,
                 press: Message::Go(Page::Servers),
@@ -85,7 +85,7 @@ fn frame(app: &App) -> Shell<'_, Message> {
         ],
         foot: vec![Nav {
             icon: Icon::Gear,
-            label: words::SETTINGS,
+            label: words::SETTINGS(),
             count: None,
             on: app.page == Page::Settings,
             press: Message::Go(Page::Settings),
@@ -95,9 +95,9 @@ fn frame(app: &App) -> Shell<'_, Message> {
         ask: updates::ask(app),
         drag: Message::Drag,
         buttons: [
-            (words::MINIMISE, Message::Minimise),
-            (words::MAXIMISE, Message::Maximise),
-            (words::CLOSE, Message::Close),
+            (words::MINIMISE(), Message::Minimise),
+            (words::MAXIMISE(), Message::Maximise),
+            (words::CLOSE(), Message::Close),
         ],
         on_resize: Message::Edge,
         width: app.size.width,
@@ -119,19 +119,19 @@ pub fn entries(app: &App) -> Vec<MenuEntry<Message>> {
     if let [one] = chosen.as_slice()
         && app.page != Page::One(one.id)
     {
-        all.push(entry(Icon::Open, words::OPEN.into(), Message::Go(Page::One(one.id))));
+        all.push(entry(Icon::Open, words::OPEN().into(), Message::Go(Page::One(one.id))));
     }
     if !run.is_empty() {
-        all.push(entry(Icon::Pause, words::several(words::PAUSE, run.len()), Message::Pause(run)));
+        all.push(entry(Icon::Pause, words::several(words::PAUSE(), run.len()), Message::Pause(run)));
     }
     if !rest.is_empty() {
-        all.push(entry(Icon::Play, words::several(words::RESUME, rest.len()), Message::Resume(rest)));
+        all.push(entry(Icon::Play, words::several(words::RESUME(), rest.len()), Message::Resume(rest)));
     }
     if let [one] = chosen.as_slice() {
         if list::link_expired(one) {
-            all.push(entry(Icon::Link, words::PASTE_LINK.into(), Message::AskNewLink(one.id)));
+            all.push(entry(Icon::Link, words::PASTE_LINK().into(), Message::AskNewLink(one.id)));
         }
-        all.push(entry(Icon::Folder, words::SHOW_FOLDER.into(), Message::ShowFolder(one.id)));
+        all.push(entry(Icon::Folder, words::SHOW_FOLDER().into(), Message::ShowFolder(one.id)));
     }
     // Finished ones have nothing left to wait for.
     let open: Vec<_> = chosen.iter().filter(|d| d.state != State::Done).collect();
@@ -141,7 +141,7 @@ pub fn entries(app: &App) -> Vec<MenuEntry<Message>> {
         .map(|q| entry(Icon::Timer, words::move_to(&q.name), Message::PutIn(open_ids(), Some(q.id))))
         .collect();
     if open.iter().any(|d| d.queue.is_some()) {
-        moves.push(entry(Icon::Play, words::OUT_OF_QUEUE.into(), Message::PutIn(open_ids(), None)));
+        moves.push(entry(Icon::Play, words::OUT_OF_QUEUE().into(), Message::PutIn(open_ids(), None)));
     }
     if let Some(first) = moves.first_mut() {
         first.apart = true;
@@ -151,7 +151,7 @@ pub fn entries(app: &App) -> Vec<MenuEntry<Message>> {
     let copy = entry(Icon::Copy, words::copy_links(links.len()), Message::Copy(links.join("\n")));
     all.push(MenuEntry { apart: true, ..copy });
     let away =
-        entry(Icon::Trash, words::several(words::REMOVE, chosen.len()), Message::AskRemove(ids(&|_| true)));
+        entry(Icon::Trash, words::several(words::REMOVE(), chosen.len()), Message::AskRemove(ids(&|_| true)));
     all.push(MenuEntry { apart: true, danger: true, ..away });
     all
 }

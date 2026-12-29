@@ -262,7 +262,7 @@ impl App {
         let (step, way) = (sending.now.clone(), sending.way.clone());
         let link = self.open_link(id);
         let work = async move {
-            let link = link.ok_or(Problem::Unreachable(words::DISCONNECTED.into()))?;
+            let link = link.ok_or(Problem::Unreachable(words::DISCONNECTED().into()))?;
             match step {
                 Step::Folder(path) => link.make_folder(path).await,
                 Step::File { file, path, there, .. } => link.upload(file, path, there, way).await,
@@ -294,8 +294,8 @@ impl App {
             if let Some((name, problem)) = sending.failed.first() {
                 let (count, why) = (sending.failed.len() + left, words::server_problem(problem));
                 self.notice = Some(match problem {
-                    Problem::Stopped if sending.sync => words::SYNC_STOPPED.into(),
-                    Problem::Stopped => words::UPLOAD_STOPPED.into(),
+                    Problem::Stopped if sending.sync => words::SYNC_STOPPED().into(),
+                    Problem::Stopped => words::UPLOAD_STOPPED().into(),
                     _ if sending.sync => words::not_synced(name, count, &why),
                     _ => words::not_sent(name, count, &why),
                 });
@@ -359,7 +359,7 @@ impl App {
     pub fn update_uploads(&mut self, message: Message) -> Task<AppMessage> {
         match message {
             Message::Pick(id) => {
-                let ask = rfd::AsyncFileDialog::new().set_title(words::CHOOSE_UPLOAD);
+                let ask = rfd::AsyncFileDialog::new().set_title(words::CHOOSE_UPLOAD());
                 return Task::perform(ask.pick_files(), move |picked| {
                     let picked = picked.unwrap_or_default();
                     say(Message::Picked(id, picked.iter().map(|f| f.path().to_path_buf()).collect()))

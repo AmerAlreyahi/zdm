@@ -46,6 +46,11 @@ fn open(app: &App) -> iced_test::Simulator<'_, Message> {
 }
 
 fn draw(app: &App, name: &str) {
+    if std::env::var("PICTURE").is_ok_and(|only| only == "none") {
+        // Built and laid out, which is where a language can go wrong.
+        let _ = open(app).find("");
+        return;
+    }
     // PICTURE=Main draws only the pages whose name begins so.
     if std::env::var("PICTURE").is_ok_and(|only| !name.starts_with(&only)) {
         return;
@@ -64,6 +69,10 @@ fn draw(app: &App, name: &str) {
 #[test]
 #[ignore = "draws pictures"]
 fn pictures() {
+    // `SPEAKS=ar` draws them in Arabic.
+    if let Ok(code) = std::env::var("SPEAKS") {
+        crate::lang::choose(Some(&code));
+    }
     for (light, look) in [(false, "Iris"), (true, "Mist")] {
         let at = |height| Size::new(1440.0, height);
         let name = |page: &str| format!("{page}-{look}");
@@ -147,7 +156,7 @@ fn pictures() {
             let found = many::Change::Answered(format!("https://data.example.org/set/{name}"), found);
             tell(&mut add, Message::Dialog(number, Ask::Many(found)));
         }
-        let gone = Err("This link no longer works. Get a new one from the site.".into());
+        let gone = Err(crate::words::engine("This link no longer works. Get a new one from the site."));
         let gone = many::Change::Answered("https://data.example.org/set/dataset-part-04.zip".into(), gone);
         tell(&mut add, Message::Dialog(number, Ask::Many(gone)));
         draw(&add, &name("Many"));
@@ -191,7 +200,7 @@ fn pictures() {
         open.chosen.only(Id(5));
         on.servers.live.insert(1, open);
         on.servers.live.insert(2, live(Status::Opening));
-        on.servers.live.insert(4, live(Status::Failed(crate::words::NEEDS_PASSWORD.into())));
+        on.servers.live.insert(4, live(Status::Failed(crate::words::NEEDS_PASSWORD().into())));
         draw(&on, &name("Servers"));
         tell(&mut on, Message::Go(Page::Server(1)));
         draw(&on, &name("ServerFiles"));
