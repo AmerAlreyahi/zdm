@@ -9209,7 +9209,7 @@ dependencies = [
 
 [[package]]
 name = "zdm-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde_json",
  "zdm-door",
@@ -9218,7 +9218,7 @@ dependencies = [
 
 [[package]]
 name = "zdm-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bytes",
  "chrono",
@@ -9237,7 +9237,7 @@ dependencies = [
 
 [[package]]
 name = "zdm-desktop"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "dirs",
@@ -9271,7 +9271,7 @@ dependencies = [
 
 [[package]]
 name = "zdm-door"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "dirs",
  "serde",
@@ -9282,14 +9282,14 @@ dependencies = [
 
 [[package]]
 name = "zdm-protocol"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "zdm-server"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "argon2 0.5.3",
  "axum",
@@ -9309,7 +9309,7 @@ dependencies = [
 
 [[package]]
 name = "zdm-servers"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -9349,7 +9349,7 @@ dependencies = [
 
 [[package]]
 name = "zdm-terminal"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "alacritty_terminal",
  "iced",
@@ -9359,7 +9359,7 @@ dependencies = [
 
 [[package]]
 name = "zdm-ui-kit"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "iced",
  "iced_tiny_skia",
@@ -9368,7 +9368,7 @@ dependencies = [
 
 [[package]]
 name = "zdm-update"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ed25519-dalek 2.2.0",
  "reqwest",
