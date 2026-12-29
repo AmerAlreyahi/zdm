@@ -2,7 +2,7 @@
 
 Newest first. Versions follow [semver](https://semver.org).
 
-## 0.1.0, not released yet
+## 0.1.0, 29 December 2026
 
 - Downloads links in up to 16 parts that help each other. Goes on after a pause, a lost connection or a restart.
 - Marks finished files as coming from the internet, so that Windows and macOS ask before one is opened.

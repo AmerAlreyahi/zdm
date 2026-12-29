@@ -48,7 +48,7 @@
   },
   "browser_specific_settings": {
     "gecko": {
-      "id": "zdm@ameralreyahi.github.io",
+      "id": "zero-download-manager@ameralreyahi.github.io",
       "strict_min_version": "140.0",
       "data_collection_permissions": {
         "required": [

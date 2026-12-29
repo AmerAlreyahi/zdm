@@ -19,7 +19,7 @@ A free, open source download manager for Windows, macOS and Linux, written in Ru
 </div>
 
 > [!NOTE]
-> **ZDM is young.** The app and its engine work and can be built from this repository. There are no installers yet; they come with 0.1.0.
+> **ZDM is young.** 0.1.0 is its first version. It keeps itself up to date.
 
 ## Why ZDM
 
@@ -48,8 +48,8 @@ A free, open source download manager for Windows, macOS and Linux, written in Ru
 | ✅ | Downloads from links: parts, pause, resume, retry, speed limit, checksum, free space | Works |
 | ✅ | The window: list, search, summary, page of one download, themes | Works |
 | ✅ | Goes on beside the clock when the window is closed, and updates itself | Works |
-| 🔨 | Installers for the three systems | Built for each change; the first release is 0.1.0 |
-| 🔨 | Browser extension for Chrome, Edge and Firefox | Works in Chromium from this repository; the stores come with 0.2.0 |
+| ✅ | Installers for the three systems | 0.1.0 |
+| ✅ | Browser extension for Chrome, Edge and Firefox | Works; in review at the stores |
 | ✅ | Many links at once, and queues with hours and days | Works |
 | ✅ | Command line: `zdm add <link> --wait` | Works |
 | ✅ | Rules for sites: always this folder, or this queue | Works |
@@ -57,12 +57,30 @@ A free, open source download manager for Windows, macOS and Linux, written in Ru
 | ✅ | Sync of a folder with one on a server. You see what would change first | 0.1.0 |
 | ✅ | Brings in the sites you have in FileZilla | 0.1.0 |
 | ✅ | WebDAV, for Nextcloud and storage boxes, S3, and FTP with encryption | 0.1.0 |
-| 🔨 | [ZDM Server](docs/SERVER.md): folders for several people, and downloads while your computer is off. For Linux; ZerOS follows | 0.4.0 |
-| 🔜 | Arabic, signed installers, an outside security test | 1.0 |
+| ✅ | [ZDM Server](docs/SERVER.md): folders for several people, and downloads while your computer is off. For Linux and ZerOS | 0.1.0 |
+| 🔜 | Arabic and more languages | Next version |
+| 🔜 | Signed installers, an outside security test | 1.0 |
 
 The whole plan: [docs/roadmap.json](docs/roadmap.json). What changed: [CHANGELOG.md](CHANGELOG.md).
 
-## Try it
+## Get it
+
+| | |
+|---|---|
+| **Windows** 10 and 11 | [Setup](https://github.com/AmerAlreyahi/zdm/releases/download/v0.1.0/ZDM-Setup-0.1.0-x64.exe) |
+| **macOS**, Apple chip | [Disk image](https://github.com/AmerAlreyahi/zdm/releases/download/v0.1.0/ZDM-0.1.0-macos-aarch64.dmg) |
+| **macOS**, Intel | [Disk image](https://github.com/AmerAlreyahi/zdm/releases/download/v0.1.0/ZDM-0.1.0-macos-x86_64.dmg) |
+| **Linux** | [AppImage](https://github.com/AmerAlreyahi/zdm/releases/download/v0.1.0/ZDM-0.1.0-x86_64.AppImage), or [.deb](https://github.com/AmerAlreyahi/zdm/releases/download/v0.1.0/zdm_0.1.0_amd64.deb) for Ubuntu and Debian |
+| **ZDM Server** | [How to set it up](docs/SERVER.md) |
+
+[All files of this version](https://github.com/AmerAlreyahi/zdm/releases/latest), with their checksums in `SHA256SUMS`.
+
+**Windows and macOS warn you at the first start,** because ZDM isn't signed with a paid certificate yet. On Windows choose *More info*, then
+*Run anyway*. On a Mac open *System Settings*, *Privacy & Security*, and choose *Open Anyway*.
+
+**The browser extension** is in review at the stores of Chrome, Edge and Firefox. Until it is there, [add it by hand](docs/GUIDE.md).
+
+## Build it yourself
 
 You need [Rust](https://rustup.rs) and a C compiler. On Ubuntu or Debian also:
 
