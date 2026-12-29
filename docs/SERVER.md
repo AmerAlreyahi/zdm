@@ -8,24 +8,17 @@ downloads by itself while your computer is off. No account, no cloud.
 
 ## Install
 
-You need Linux: Debian 12, Ubuntu 22.04 or newer. Install it in a virtual machine, never on the host of your virtual machines, because that can
-reach the disk of each of them.
-
-```bash
-sudo apt install ./zdm-server_0.2.0_amd64.deb
-```
-
-It runs from now on, also after a restart, as a user of its own that may do nothing else on this server.
+Choose **one** of the three ways. On ZerOS it is the first one, and nothing has to be typed in a terminal to install it.
 
 ### On ZerOS
 
-From the first release on, on a PC and on a Raspberry Pi:
-
-1. Open the **Store**, then **Custom apps** and **Create custom app**.
-2. Call it `ZDM Server` and paste [this recipe](../packaging/zeros/docker-compose.yml). Add a line under `volumes` for each other folder you want to
-   share: ZDM Server sees nothing else.
-3. Press **Review**, then **Install app**. ZerOS mentions the shared folders.
-4. Press **Open**. The page lies behind the sign-in of ZerOS and also asks for its key, once in each browser. In the **Terminal** of ZerOS this shows it:
+1. Open [the recipe](https://raw.githubusercontent.com/AmerAlreyahi/zdm/main/packaging/zeros/docker-compose.yml) in your browser, select everything and copy it.
+2. In ZerOS open the **Store**, then **Custom apps** and **Create custom app**. Choose **Compose file**.
+3. Write `ZDM Server` as the title and `zdm-server` as the app ID, and paste the recipe into the empty field.
+4. Other folders to share? Add three lines under `volumes` for each: ZDM Server sees nothing else.
+5. Press **Review**, then **Install app**. ZerOS mentions the shared folders.
+6. Press **Open**. The page lies behind the sign-in of ZerOS and also asks for its key, once in each browser. **After the installation** this shows it,
+   in the **Terminal** of ZerOS:
 
 ```bash
 sudo docker exec zdm-server zdm-server page
@@ -33,20 +26,38 @@ sudo docker exec zdm-server zdm-server page
 
 On the page, share `/shares/Downloads` and the others. Invitations carry the address you opened the page with.
 
-### With Docker alone
+### On Debian or Ubuntu
 
-Take [the other recipe](../packaging/docker/docker-compose.yml): with it the page is only on the server itself, since it isn't encrypted. Change the
-folders in it to yours, and let the user 1000 write in them:
+Debian 12, Ubuntu 22.04 or newer. Install it in a virtual machine, never on the host of your virtual machines, because that can reach the disk of
+each of them. First download the package, then install it. On a Raspberry Pi write `arm64` instead of `amd64`:
 
 ```bash
-mkdir -p data && sudo chown 1000:1000 data && docker compose up -d
+curl -fLO https://github.com/AmerAlreyahi/zdm/releases/download/v0.2.0/zdm-server_0.2.0_amd64.deb
+sudo apt install ./zdm-server_0.2.0_amd64.deb
 ```
 
-`docker exec zdm-server zdm-server page` shows the key. Open the page through SSH, as below.
+It runs from now on, also after a restart, as a user of its own that may do nothing else on this server.
+
+### With Docker alone
+
+Make a folder for it and download the recipe into that folder:
+
+```bash
+mkdir -p ~/zdm-server/data && cd ~/zdm-server
+curl -fLO https://raw.githubusercontent.com/AmerAlreyahi/zdm/main/packaging/docker/docker-compose.yml
+```
+
+Change the folders in `docker-compose.yml` to yours. The user 1000 must be able to write in them. Then, in the same folder:
+
+```bash
+sudo chown 1000:1000 data && docker compose up -d
+```
+
+`docker exec zdm-server zdm-server page` shows the key. The page is only on the server itself, since it isn't encrypted: open it through SSH, as below.
 
 ## Open its page
 
-The page is only on the server itself. This shows its address with the key:
+On ZerOS press **Open**, as above. Everywhere else the page is only on the server itself. This shows its address with the key:
 
 ```bash
 sudo zdm-server page
