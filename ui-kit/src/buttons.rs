@@ -2,13 +2,14 @@
 use std::time::Duration;
 
 use iced::widget::text::IntoFragment;
-use iced::widget::{Row, button, container, row, tooltip};
-use iced::{Alignment, Background, Border, Color, Element, Length, Padding};
+use iced::widget::{Row, button, column, container, row, tooltip};
+use iced::{Alignment, Color, Element, Length, Padding};
 
 use crate::focus::{Focus, is_press};
+use crate::glow::{Glow, Look};
 use crate::icons::{Icon, icon};
 use crate::mirror::is_rtl;
-use crate::tokens::{RADIUS, dim, gap};
+use crate::tokens::{RADIUS, dim, gap, inside};
 use crate::ui::{Kind, PAGE_SIDE, Ui, quad};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,36 +51,52 @@ impl Ui {
         if on { ink } else { ink.scale_alpha(OFF) }
     }
 
-    fn button_style(
-        self,
-        look: Button,
-        radius: f32,
-    ) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
+    fn button_look(self, look: Button, on: bool) -> Look {
         let t = self.t;
-        move |_, status| {
-            let fade = if status == button::Status::Disabled { OFF } else { 1.0 };
-            let line = match look {
-                Button::Main => t.primary,
-                Button::Plain => t.edge,
-                Button::Quiet => Color::TRANSPARENT,
-                Button::Chosen => t.accent,
-                Button::Danger => t.bad.scale_alpha(0.38),
-            };
-            let ground = match (look, status) {
-                (Button::Main, button::Status::Hovered) => Some(t.primary.scale_alpha(0.92)),
-                (Button::Main, button::Status::Pressed) => Some(t.primary.scale_alpha(0.82)),
-                (Button::Main, _) => Some(t.primary),
-                (Button::Chosen, _) => Some(t.soft),
-                (_, button::Status::Hovered) => Some(t.hover),
-                (_, button::Status::Pressed) => Some(t.edge),
-                _ => None,
-            };
-            button::Style {
-                background: ground.map(|c| Background::Color(c.scale_alpha(fade))),
-                border: Border { color: line.scale_alpha(fade), width: 1.0, radius: radius.into() },
-                ..button::Style::default()
-            }
+        let fade = if on { 1.0 } else { OFF };
+        let line = match look {
+            Button::Main => t.primary,
+            Button::Plain => t.edge,
+            Button::Quiet => Color::TRANSPARENT,
+            Button::Chosen => t.accent,
+            Button::Danger => t.bad.scale_alpha(0.38),
+        };
+        let (rest, over, down) = match look {
+            Button::Main => (t.primary, t.primary.scale_alpha(0.9), t.primary.scale_alpha(0.8)),
+            Button::Chosen => (t.soft, t.soft, t.soft),
+            Button::Danger => (Color::TRANSPARENT, t.bad.scale_alpha(0.12), t.bad.scale_alpha(0.2)),
+            Button::Plain | Button::Quiet => (Color::TRANSPARENT, t.hover, t.edge),
+        };
+        // Quiet ones get louder under the pointer.
+        let ink = self.button_ink(look, on);
+        let loud = if look == Button::Quiet && on { t.fg } else { ink };
+        Look {
+            rest: rest.scale_alpha(fade),
+            over,
+            down,
+            line: line.scale_alpha(fade),
+            width: 1.0,
+            ink: [ink, loud],
+            radius: RADIUS,
         }
+    }
+
+    /// One of several that stand side by side. The one that is on has its own ground.
+    fn part<'a, M: Clone + 'a>(
+        self,
+        words: impl IntoFragment<'a>,
+        on: bool,
+        (height, radius): (f32, f32),
+        press: M,
+    ) -> Element<'a, M> {
+        let t = self.t;
+        let face = container(self.text(words, Kind::SmallMedium, None)).padding([0, 12]).center_y(height);
+        let look = if on {
+            Look { rest: t.raised, line: t.edge, radius, ..Look::quiet(t.raised, [t.fg, t.fg]) }
+        } else {
+            Look { radius, ..Look::quiet(t.hover, [t.fg_2, t.fg]) }
+        };
+        self.pressable(Glow::new(face, look, Some(press.clone())), Some(press))
     }
 
     fn sized<'a, M: Clone + 'a>(
@@ -90,19 +107,14 @@ impl Ui {
         press: Option<M>,
         (width, height, side): (Length, f32, f32),
     ) -> Element<'a, M> {
-        let ink = self.button_ink(look, press.is_some());
         let inside = Row::new()
-            .push(glyph.map(|g| icon(g, dim::ICON, ink)))
-            .push(self.text(words, Kind::Control, ink))
+            .push(glyph.map(|g| icon(g, dim::ICON, None)))
+            .push(self.text(words, Kind::Control, None))
             .spacing(8)
             .align_y(Alignment::Center);
-        let face = button(container(inside).center_x(width).center_y(Length::Fill))
-            .padding([0.0, side + 1.0])
-            .width(width)
-            .height(height)
-            .on_press_maybe(press.clone())
-            .style(self.button_style(look, RADIUS));
-        self.pressable(face, press)
+        let face = container(inside).padding([0.0, side + 1.0]).center_x(width).center_y(height);
+        let look = self.button_look(look, press.is_some());
+        self.pressable(Glow::new(face, look, press.clone()), press)
     }
 
     /// As wide as its share of the line, and lower than the others.
@@ -146,20 +158,15 @@ impl Ui {
         side: f32,
         press: Option<M>,
     ) -> Element<'a, M> {
-        let ink = self.button_ink(look, press.is_some());
-        let face = button(container(icon(glyph, dim::ICON, ink)).center(Length::Fill))
-            .padding(0)
-            .width(side)
-            .height(side)
-            .on_press_maybe(press.clone())
-            .style(self.button_style(look, RADIUS));
+        let look = self.button_look(look, press.is_some());
+        let face = Glow::new(container(icon(glyph, dim::ICON, None)).center(side), look, press.clone());
         self.hint(self.pressable(face, press), label)
     }
 
     pub(crate) fn hint<'a, M: 'a>(self, content: Element<'a, M>, label: &'a str) -> Element<'a, M> {
         let t = self.t;
         let words = container(self.text(label, Kind::Micro, t.fg)).padding([5, 9]);
-        tooltip(content, words.style(move |_| quad(t.raised, t.edge, 8.0)), tooltip::Position::Bottom)
+        tooltip(content, words.style(move |_| quad(t.raised, t.edge, RADIUS)), tooltip::Position::Bottom)
             .gap(6)
             .delay(Duration::from_millis(500))
             .into()
@@ -168,27 +175,8 @@ impl Ui {
     /// One of several, side by side.
     pub fn choice<'a, M: Clone + 'a>(self, parts: Vec<(String, bool, M)>) -> Element<'a, M> {
         let t = self.t;
-        let parts = parts.into_iter().map(|(words, on, press)| {
-            let ink = if on { t.fg } else { t.fg_2 };
-            let face = button(container(self.text(words, Kind::SmallMedium, ink)).center_y(Length::Fill))
-                .padding([0, 12])
-                .height(28)
-                .on_press(press.clone())
-                .style(move |_, status| button::Style {
-                    background: match (on, status) {
-                        (true, _) => Some(t.raised.into()),
-                        (false, button::Status::Hovered | button::Status::Pressed) => Some(t.hover.into()),
-                        _ => None,
-                    },
-                    border: Border {
-                        color: if on { t.edge } else { Color::TRANSPARENT },
-                        width: 1.0,
-                        radius: RADIUS.into(),
-                    },
-                    ..button::Style::default()
-                });
-            self.pressable(face, Some(press))
-        });
+        let parts =
+            parts.into_iter().map(|(words, on, press)| self.part(words, on, (28.0, inside(3.0)), press));
         container(Row::with_children(parts).spacing(gap::HAIR))
             .padding(3)
             .style(move |_| quad(t.sunk, t.line, RADIUS))
@@ -199,44 +187,22 @@ impl Ui {
     pub fn page_tabs<'a, M: Clone + 'a>(self, parts: Vec<(&'a str, bool, M)>) -> Element<'a, M> {
         let t = self.t;
         let parts = parts.into_iter().map(|(words, on, press)| {
-            let ink = if on { t.fg } else { t.fg_2 };
-            let line = container(iced::widget::Space::new()).width(Length::Fill).height(2);
-            let line =
-                line.style(move |_| container::background(if on { t.accent } else { Color::TRANSPARENT }));
-            let words = container(self.text(words, Kind::SmallMedium, ink)).padding([0, 13]).center_y(34);
-            let face = button(iced::widget::column![words, line].width(Length::Shrink)).padding(0);
-            let face = face.on_press(press.clone()).style(move |_, status| button::Style {
-                background: matches!(status, button::Status::Hovered | button::Status::Pressed)
-                    .then_some(t.hover.into()),
-                ..button::Style::default()
-            });
-            self.pressable(face, Some(press))
+            let words = container(self.text(words, Kind::SmallMedium, None))
+                .padding(Padding::from([0, 13]).bottom(4));
+            let look = Look::quiet(t.hover, [t.fg_2, t.fg]);
+            let tab = Glow::new(words.center_y(38), look, Some(press.clone())).tab(t.accent, on);
+            self.pressable(tab, Some(press))
         });
-        let all = iced::widget::column![Row::with_children(parts).spacing(gap::HAIR), self.rule()];
+        let all = column![Row::with_children(parts).spacing(gap::HAIR), self.rule()];
         // The space at the right of a page belongs to its bar.
-        container(all).padding(iced::Padding::ZERO.right(PAGE_SIDE)).into()
+        container(all).padding(Padding::ZERO.right(PAGE_SIDE)).into()
     }
 
     /// Small tabs inside a card.
     pub fn tabs<'a, M: Clone + 'a>(self, parts: Vec<(&'a str, bool, M)>) -> Element<'a, M> {
-        let t = self.t;
-        let parts = parts.into_iter().map(|(words, on, press)| {
-            let ink = if on { t.fg } else { t.fg_2 };
-            let face = button(container(self.text(words, Kind::SmallMedium, ink)).center_y(Length::Fill))
-                .padding([0, 12])
-                .height(dim::SMALL_CONTROL)
-                .on_press(press.clone())
-                .style(move |_, status| button::Style {
-                    background: match (on, status) {
-                        (true, _) => Some(t.raised.into()),
-                        (false, button::Status::Hovered | button::Status::Pressed) => Some(t.hover.into()),
-                        _ => None,
-                    },
-                    border: Border::default().rounded(8),
-                    ..button::Style::default()
-                });
-            self.pressable(face, Some(press))
-        });
+        let parts = parts
+            .into_iter()
+            .map(|(words, on, press)| self.part(words, on, (dim::SMALL_CONTROL, RADIUS), press));
         Row::with_children(parts).spacing(gap::XS).into()
     }
 

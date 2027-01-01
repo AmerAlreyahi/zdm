@@ -18,7 +18,7 @@ use crate::engine::Engine;
 use crate::icons::{self, Icons};
 use crate::kinds::{Category, host, link, site};
 use crate::many::{self, Many};
-use crate::prefs::{Dock, Mode, Prefs};
+use crate::prefs::{Branch, Dock, Mode, Prefs};
 use crate::queues::Draft;
 use crate::servers::{self, Servers};
 use crate::updates::{self, Updates};
@@ -29,9 +29,18 @@ pub enum Page {
     /// Everything, or only one kind of file.
     List(Option<Category>),
     One(Id),
+    /// What waits in one queue.
+    Queue(u32),
     Servers,
     Server(u32),
     Settings,
+}
+
+impl Page {
+    /// It shows downloads one below the other.
+    fn has_rows(self) -> bool {
+        matches!(self, Self::List(_) | Self::Queue(_))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -100,6 +109,8 @@ pub enum Message {
     Key(Stroke),
     // Where to look
     Go(Page),
+    /// Opens or closes a part of the sidebar.
+    Fold(Branch),
     Filter(Filter),
     Search(String),
     Find(String),
@@ -365,6 +376,7 @@ impl App {
         let fits = |d: &&Download| match self.page {
             Page::List(Some(category)) => Category::of(&d.name) == category && self.fits_words(d),
             Page::List(None) => self.fits(d, self.filter),
+            Page::Queue(id) => d.queue == Some(id) && d.state != State::Done && self.fits_words(d),
             _ => false,
         };
         let mut shown: Vec<&Download> = self.list.iter().filter(fits).collect();
@@ -421,9 +433,12 @@ impl App {
                 self.save_prefs();
             }
         }
-        if let Page::One(id) = self.page
-            && self.get(id).is_none()
-        {
+        let gone = match self.page {
+            Page::One(id) => self.get(id).is_none(),
+            Page::Queue(id) => self.queue(id).is_none(),
+            _ => false,
+        };
+        if gone {
             self.page = Page::List(None);
         }
         self.keep_shown();
@@ -448,7 +463,7 @@ impl App {
     }
 
     fn keep_shown(&mut self) {
-        if matches!(self.page, Page::List(_)) {
+        if self.page.has_rows() {
             let shown = self.shown_ids();
             self.chosen.keep(&shown);
         }
@@ -755,6 +770,12 @@ impl App {
                 self.page = page;
                 self.keep_shown();
             }
+            Message::Fold(branch) => {
+                if !self.prefs.folded.remove(&branch) {
+                    self.prefs.folded.insert(branch);
+                }
+                self.save_prefs();
+            }
             Message::Filter(filter) => {
                 self.filter = filter;
                 self.keep_shown();
@@ -970,7 +991,7 @@ impl App {
                 self.close_dialog();
             } else if !taken {
                 match self.page {
-                    Page::List(_) => self.chosen.clear(),
+                    page if page.has_rows() => self.chosen.clear(),
                     _ => return self.update(Message::Go(Page::List(None))),
                 }
             }
@@ -1008,7 +1029,7 @@ impl App {
         if let (Page::Server(id), Some(named)) = (self.page, named) {
             return self.key_on_server(id, named, *held);
         }
-        if !matches!(self.page, Page::List(_)) {
+        if !self.page.has_rows() {
             return Task::none();
         }
         let chosen: Vec<Id> = self.chosen.ids().collect();

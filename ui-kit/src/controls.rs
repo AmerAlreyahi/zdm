@@ -1,10 +1,11 @@
 //! Checkbox, switch, progress and the slider.
 use iced::keyboard::{Key, key::Named};
-use iced::widget::{Space, button, canvas, container, progress_bar, row, slider, stack};
-use iced::{Border, Color, Element, Length, Padding};
+use iced::widget::{Space, canvas, container, progress_bar, row, slider, stack};
+use iced::{Border, Color, Element, Length};
 
 use crate::draw::Track;
 use crate::focus::Focus;
+use crate::glow::{Glow, Look};
 use crate::icons::{Icon, icon};
 use crate::mirror::is_rtl;
 use crate::tokens::{RADIUS, gap};
@@ -20,51 +21,17 @@ impl Ui {
     pub fn checkbox<'a, M: Clone + 'a>(self, on: bool, press: M) -> Element<'a, M> {
         let t = self.t;
         let mark: Element<'a, M> = if on { icon(Icon::Check, 14.0, t.bg) } else { Space::new().into() };
-        let face = button(container(mark).center(Length::Fill))
-            .padding(0)
-            .width(17)
-            .height(17)
-            .on_press(press.clone())
-            .style(move |_, status| button::Style {
-                background: on.then_some(t.accent.into()),
-                border: Border {
-                    color: match (on, status) {
-                        (true, _) => t.accent,
-                        (false, button::Status::Hovered) => t.fg_3,
-                        _ => t.edge,
-                    },
-                    width: 1.5,
-                    radius: 5.0.into(),
-                },
-                ..button::Style::default()
-            });
+        let (rest, over) = if on { (t.accent, t.accent) } else { (Color::TRANSPARENT, t.hover) };
+        let line = if on { t.accent } else { t.edge };
+        let look = Look { rest, line, width: 1.5, radius: 5.0, ..Look::quiet(over, [t.fg; 2]) };
+        let face = Glow::new(container(mark).center(17), look, Some(press.clone()));
         self.pressable(face, Some(press))
     }
 
     pub fn switch<'a, M: Clone + 'a>(self, on: bool, press: M) -> Element<'a, M> {
         let t = self.t;
-        let knob = container(Space::new()).width(14).height(14).style(move |_| container::Style {
-            background: Some(if on { t.accent } else { t.fg_3 }.into()),
-            border: Border::default().rounded(7),
-            ..container::Style::default()
-        });
-        let place = container(knob)
-            .padding(Padding::from(3).left(if on { 19 } else { 3 }))
-            .width(Length::Fill)
-            .height(Length::Fill);
-        let face =
-            button(place).padding(0).width(36).height(20).on_press(press.clone()).style(move |_, _| {
-                button::Style {
-                    background: Some(if on { t.soft } else { t.sunk }.into()),
-                    border: Border {
-                        color: if on { t.accent } else { t.edge },
-                        width: 1.0,
-                        radius: 10.0.into(),
-                    },
-                    ..button::Style::default()
-                }
-            });
-        self.pressable(face, Some(press))
+        let colors = [[t.sunk, t.edge, t.fg_3], [t.soft, t.accent, t.accent]];
+        self.pressable(Glow::switch(colors, on, press.clone()), Some(press))
     }
 
     /// How far something is. `Tone::Plain` runs, `Tone::Quiet` stands still, the others say how it went.

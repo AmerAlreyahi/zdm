@@ -2,15 +2,17 @@
 use iced::Element;
 use iced::widget::stack;
 use zdm_protocol::{Download, State};
-use zdm_ui_kit::{Icon, Inert, Line, MenuEntry, Nav, Shell, turned};
+use zdm_ui_kit::{Folds, Icon, Inert, Line, Mark, MenuEntry, Nav, Shell, Twig, turned};
 
 use crate::app::{App, Message, Page};
 use crate::kinds::Category;
+use crate::prefs::Branch;
 use crate::{dialogs, format, list, look, one, server_view, updates, words};
 
 pub fn view(app: &App) -> Element<'_, Message> {
     let page = match app.page {
         Page::List(category) => list::view(app, category),
+        Page::Queue(_) => list::view(app, None),
         Page::One(id) => app.get(id).map_or_else(|| list::view(app, None), |d| one::view(app, d)),
         Page::Servers => server_view::all(app),
         Page::Server(id) => {
@@ -34,13 +36,78 @@ pub fn view(app: &App) -> Element<'_, Message> {
         .into()
 }
 
-fn frame(app: &App) -> Shell<'_, Message> {
+/// Lines below a line of the sidebar, unless somebody closed it.
+fn hang<'a>(
+    app: &App,
+    mut nav: Nav<'a, Message>,
+    branch: Branch,
+    below: Vec<Twig<'a, Message>>,
+) -> Nav<'a, Message> {
+    if !below.is_empty() {
+        let open = !app.prefs.folded.contains(&branch);
+        let label = if open { words::FOLD() } else { words::UNFOLD() };
+        nav.folds = Some(Folds { open, label, press: Message::Fold(branch) });
+        nav.below = below;
+    }
+    nav
+}
+
+/// Everything, and each kind of file below it.
+fn downloads(app: &App) -> Nav<'_, Message> {
     let of = |category| app.list.iter().filter(|d| Category::of(&d.name) == category).count();
     let kinds = Category::ALL.map(|c| {
         let here = Page::List(Some(c));
-        (c.name(), Some(of(c)), app.page == here, Message::Go(here))
+        let mark = Mark::Icon(c.icon());
+        let end = Some(of(c).to_string());
+        Twig { mark, label: c.name(), end, on: app.page == here, press: Message::Go(here) }
     });
     let open = app.list.iter().filter(|d| d.state != State::Done).count();
+    let on = matches!(app.page, Page::List(None) | Page::One(_));
+    let mut nav = Nav::new(Icon::Download, words::DOWNLOADS(), on, Message::Go(Page::List(None)));
+    nav.badge = (open > 0).then_some(open);
+    hang(app, nav, Branch::Downloads, kinds.into())
+}
+
+/// Each queue with the hour it starts.
+fn queues(app: &App) -> Nav<'_, Message> {
+    let all = app.settings.queues.iter().map(|q| {
+        let here = Page::Queue(q.id);
+        let end = Some(format::hour_and_minute(q.from));
+        Twig {
+            mark: Mark::Icon(Icon::Moon),
+            label: &q.name,
+            end,
+            on: app.page == here,
+            press: Message::Go(here),
+        }
+    });
+    let all: Vec<_> = all.collect();
+    // They have no page together.
+    let press = if all.is_empty() { Message::AskQueue(None) } else { Message::Fold(Branch::Queues) };
+    let mut nav = Nav::new(Icon::Timer, words::QUEUES(), false, press);
+    nav.add = Some((words::ADD_QUEUE(), Message::AskQueue(None)));
+    hang(app, nav, Branch::Queues, all)
+}
+
+/// Each server, and whether it is open.
+fn servers(app: &App) -> Nav<'_, Message> {
+    let all = app.servers.all.iter().map(|s| {
+        let here = Page::Server(s.id);
+        let (tone, says) = server_view::dot(app.servers.live.get(&s.id));
+        Twig {
+            mark: Mark::Dot(tone, says),
+            label: &s.name,
+            end: None,
+            on: app.page == here,
+            press: Message::Go(here),
+        }
+    });
+    let here = app.page == Page::Servers;
+    let nav = Nav::new(Icon::Server, words::SERVERS(), here, Message::Go(Page::Servers));
+    hang(app, nav, Branch::Servers, all.collect())
+}
+
+fn frame(app: &App) -> Shell<'_, Message> {
     let speed = format::total(app.list.iter().map(|d| d.speed));
     let runs = app.list.iter().any(App::runs);
     let (value, unit) = format::speed(speed);
@@ -56,41 +123,19 @@ fn frame(app: &App) -> Shell<'_, Message> {
         (true, 0) => words::NO_LIMIT().to_string(),
         (true, limit) => words::limit(&format::speed_line(limit)),
     };
-    let servers = app.servers.all.iter().map(|s| {
-        let here = Page::Server(s.id);
-        (s.name.as_str(), None, app.page == here, Message::Go(here))
-    });
+    let mut nav = vec![downloads(app), queues(app)];
+    // Who wants a download manager only never sees a server.
+    if app.prefs.servers {
+        nav.push(servers(app));
+    }
+    let settings = Message::Go(Page::Settings);
     Shell {
         name: words::APP(),
         search: &app.search,
         search_hint: words::SEARCH(),
         on_search: Box::new(Message::Search),
-        nav: vec![
-            Nav {
-                icon: Icon::Download,
-                label: words::DOWNLOADS(),
-                count: (open > 0).then_some(open),
-                on: matches!(app.page, Page::List(None) | Page::One(_)),
-                press: Message::Go(Page::List(None)),
-                below: kinds.into(),
-            },
-            Nav {
-                icon: Icon::Server,
-                label: words::SERVERS(),
-                count: None,
-                on: app.page == Page::Servers,
-                press: Message::Go(Page::Servers),
-                below: servers.collect(),
-            },
-        ],
-        foot: vec![Nav {
-            icon: Icon::Gear,
-            label: words::SETTINGS(),
-            count: None,
-            on: app.page == Page::Settings,
-            press: Message::Go(Page::Settings),
-            below: Vec::new(),
-        }],
+        nav,
+        foot: vec![Nav::new(Icon::Gear, words::SETTINGS(), app.page == Page::Settings, settings)],
         speed: (value, unit, line, below),
         ask: updates::ask(app),
         drag: Message::Drag,

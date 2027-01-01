@@ -22,15 +22,18 @@ pub(crate) struct Crisp {
     handle: Handle,
     px: f32,
     color: Option<Color>,
+    /// In the colour of the words around it.
+    inked: bool,
 }
 
 impl Crisp {
     pub(crate) fn new(handle: Handle, px: f32) -> Self {
-        Self { handle, px, color: None }
+        Self { handle, px, color: None, inked: false }
     }
 
-    pub(crate) fn color(mut self, color: Color) -> Self {
-        self.color = Some(color);
+    /// Without one it takes the colour of the words around it.
+    pub(crate) fn color(mut self, color: Option<Color>) -> Self {
+        (self.color, self.inked) = (color, color.is_none());
         self
     }
 }
@@ -58,14 +61,14 @@ impl<M> Widget<M, Theme, Renderer> for Crisp {
         _: &Tree,
         renderer: &mut Renderer,
         _: &Theme,
-        _: &renderer::Style,
+        style: &renderer::Style,
         layout: Layout<'_>,
         _: mouse::Cursor,
         viewport: &Rectangle,
     ) {
         let place = on_pixels(layout.bounds(), f32::from_bits(SCALE.load(Ordering::Relaxed)));
         let mut picture = Svg::new(self.handle.clone());
-        picture.color = self.color;
+        picture.color = if self.inked { Some(style.text_color) } else { self.color };
         // One pixel of room, so that the last line isn't cut.
         if let Some(seen) = place.expand(1.0).intersection(&viewport.expand(1.0)) {
             renderer.draw_svg(picture, place, seen);

@@ -97,6 +97,8 @@ words! {
     CLOSE,
     DOWNLOADS,
     SETTINGS,
+    FOLD,
+    UNFOLD,
     NO_LIMIT,
     NOTHING_RUNS,
     // Kinds of file
@@ -141,6 +143,9 @@ words! {
     MISSING,
     BY_KIND,
     QUEUE,
+    QUEUES,
+    QUEUE_EMPTY,
+    QUEUE_EMPTY_SUB,
     NO_QUEUE,
 }
 

@@ -1,23 +1,58 @@
 //! The window without a system frame: top bar, sidebar, and one raised sheet for the page.
-use iced::widget::{Column, Space, button, column, container, mouse_area, row, stack};
+use iced::widget::{Column, Space, column, container, mouse_area, row, stack};
 use iced::window::Direction;
 use iced::{Alignment, Border, Element, Length, Padding, mouse};
 
 use crate::draw::Line;
+use crate::glow::{Fold, Glow, Look};
 use crate::icons::{Icon, icon, logo};
-use crate::mirror::turned;
-use crate::tokens::{RADIUS, dim, gap};
-use crate::ui::{Kind, Ui, quad};
+use crate::mirror::{is_rtl, turned};
+use crate::tokens::{RADIUS, dim, gap, inside};
+use crate::ui::{Kind, Tone, Ui, quad};
+
+/// What stands before the name of a line below.
+pub enum Mark<'a> {
+    Icon(Icon),
+    /// A dot in this tone. The words say the same when the pointer rests on the line.
+    Dot(Tone, &'a str),
+}
+
+/// A line below a line.
+pub struct Twig<'a, M> {
+    pub mark: Mark<'a>,
+    pub label: &'a str,
+    /// A number or a time at the end.
+    pub end: Option<String>,
+    pub on: bool,
+    pub press: M,
+}
+
+/// What opens and closes the lines below.
+pub struct Folds<'a, M> {
+    pub open: bool,
+    pub label: &'a str,
+    pub press: M,
+}
 
 /// One line of the sidebar and what hangs below it.
 pub struct Nav<'a, M> {
     pub icon: Icon,
     pub label: &'a str,
-    pub count: Option<usize>,
+    /// How many are open.
+    pub badge: Option<usize>,
     pub on: bool,
     pub press: M,
-    /// Label, count, chosen, message.
-    pub below: Vec<(&'a str, Option<usize>, bool, M)>,
+    /// A plus at the end, for one more of them.
+    pub add: Option<(&'a str, M)>,
+    pub folds: Option<Folds<'a, M>>,
+    pub below: Vec<Twig<'a, M>>,
+}
+
+impl<'a, M> Nav<'a, M> {
+    /// A line with nothing but its name.
+    pub fn new(icon: Icon, label: &'a str, on: bool, press: M) -> Self {
+        Self { icon, label, badge: None, on, press, add: None, folds: None, below: Vec::new() }
+    }
 }
 
 pub struct Shell<'a, M> {
@@ -42,17 +77,8 @@ pub struct Shell<'a, M> {
 impl Ui {
     fn caption<'a, M: Clone + 'a>(self, glyph: Icon, px: f32, label: &'a str, press: M) -> Element<'a, M> {
         let t = self.t;
-        let face = button(container(icon(glyph, px, t.fg_2)).center(Length::Fill))
-            .padding(0)
-            .width(36)
-            .height(36)
-            .on_press(press)
-            .style(move |_, status| button::Style {
-                background: matches!(status, button::Status::Hovered | button::Status::Pressed)
-                    .then_some(t.hover.into()),
-                border: Border::default().rounded(9),
-                ..button::Style::default()
-            });
+        let look = Look { down: t.edge, ..Look::quiet(t.hover, [t.fg_2, t.fg]) };
+        let face = Glow::new(container(icon(glyph, px, None)).center(36), look, Some(press));
         self.hint(face.into(), label)
     }
 
@@ -86,32 +112,69 @@ impl Ui {
         mouse_area(line).on_press(drag).on_double_click(twice).into()
     }
 
+    /// A small button inside of a line of the sidebar.
+    fn nav_button<'a, M: Clone + 'a>(self, glyph: Icon, label: &'a str, press: M) -> Element<'a, M> {
+        const SIDE: f32 = 26.0;
+        let t = self.t;
+        let look = Look { down: t.edge, radius: inside(4.0), ..Look::quiet(t.hover, [t.fg_3, t.fg]) };
+        let face =
+            Glow::new(container(icon(glyph, dim::ICON_S, None)).center(SIDE), look, Some(press.clone()));
+        self.hint(self.pressable(face, Some(press)), label)
+    }
+
     fn nav_line<'a, M: Clone + 'a>(self, nav: Nav<'a, M>) -> Element<'a, M> {
         let t = self.t;
-        let (ink, glyph) = if nav.on { (t.fg, t.accent) } else { (t.fg_2, t.fg_2) };
+        let glyph = nav.on.then_some(t.accent);
+        let badge = nav.badge.map(|n| {
+            let count = container(self.text(n.to_string(), Kind::MicroStrong, t.bg)).padding([1, 7]);
+            count.style(move |_| container::background(t.accent).border(Border::default().rounded(9)))
+        });
+        let closed = if is_rtl() { Icon::ArrowLeft } else { Icon::Arrow };
+        let open = nav.folds.as_ref().is_none_or(|f| f.open);
+        let ends = row![]
+            .push(badge)
+            .push(nav.add.map(|(label, press)| self.nav_button(Icon::Plus, label, press)))
+            .push(
+                nav.folds
+                    .map(|f| self.nav_button(if f.open { Icon::Down } else { closed }, f.label, f.press)),
+            );
         let line = row![
             icon(nav.icon, 17.0, glyph),
-            container(self.text(nav.label, Kind::Control, ink)).width(Length::Fill)
+            container(self.text(nav.label, Kind::Control, None)).width(Length::Fill),
+            ends.spacing(gap::HAIR).align_y(Alignment::Center),
         ]
-        .push(nav.count.map(|n| self.text(n.to_string(), Kind::Micro, t.fg_2)))
         .spacing(11);
-        let line = self.nav_face(line, nav.on, dim::CONTROL, 12.0, RADIUS, nav.press);
+        let line = self.nav_face(line, nav.on, dim::CONTROL, Padding::ZERO.left(12).right(5), nav.press);
         if nav.below.is_empty() {
             return line;
         }
-        let twigs = nav.below.into_iter().map(|(label, count, on, press)| {
-            let ink = if on { t.fg } else { t.fg_2 };
-            let kind = if on { Kind::SmallMedium } else { Kind::Small };
-            let twig = row![container(self.cut(label, kind, ink)).width(Length::Fill)]
-                .push(count.map(|count| self.text(count.to_string(), Kind::Micro, t.fg_3)));
-            self.nav_face(twig, on, 31.0, 10.0, 8.0, press)
-        });
-        let count = twigs.len() as f32;
-        let tree = row![
-            container(self.upright()).height(31.0 * count),
-            container(Column::with_children(twigs)).padding(Padding::ZERO.left(12)),
-        ];
-        column![line, container(tree).padding(Padding::ZERO.left(20).top(4).bottom(8))].into()
+        let twigs = nav.below.into_iter().map(|twig| self.nav_twig(twig));
+        let twigs = Column::with_children(twigs).width(Length::Fill);
+        let twigs = container(twigs).padding(Padding::ZERO.top(3).bottom(5)).into();
+        column![line, Fold { content: twigs, open }].into()
+    }
+
+    fn nav_twig<'a, M: Clone + 'a>(self, twig: Twig<'a, M>) -> Element<'a, M> {
+        const MARK: f32 = 15.0;
+        let t = self.t;
+        let (mark, about) = match twig.mark {
+            Mark::Icon(glyph) => (icon(glyph, MARK, twig.on.then_some(t.accent)), None),
+            Mark::Dot(tone, about) => {
+                let ink = self.tone(tone);
+                let dot = container(Space::new()).width(6).height(6);
+                let dot = dot.style(move |_| container::background(ink).border(Border::default().rounded(3)));
+                (container(dot).center(MARK).into(), Some(about))
+            }
+        };
+        let kind = if twig.on { Kind::SmallMedium } else { Kind::Small };
+        let line = row![mark, container(self.cut(twig.label, kind, None)).width(Length::Fill)]
+            .push(twig.end.map(|end| self.text(end, Kind::Micro, t.fg_3)))
+            .spacing(gap::NAME);
+        let line = self.nav_face(line, twig.on, 31.0, Padding::ZERO.left(23).right(12), twig.press);
+        match about {
+            Some(about) => self.hint(line, about),
+            None => line,
+        }
     }
 
     fn nav_face<'a, M: Clone + 'a>(
@@ -119,26 +182,17 @@ impl Ui {
         line: iced::widget::Row<'a, M>,
         on: bool,
         height: f32,
-        side: f32,
-        radius: f32,
+        side: Padding,
         press: M,
     ) -> Element<'a, M> {
         let t = self.t;
-        let face = button(container(line.align_y(Alignment::Center)).center_y(Length::Fill))
-            .padding([0.0, side])
-            .width(Length::Fill)
-            .height(height)
-            .on_press(press.clone())
-            .style(move |_, status| button::Style {
-                background: match (on, status) {
-                    (true, _) => Some(t.soft.into()),
-                    (false, button::Status::Hovered | button::Status::Pressed) => Some(t.hover.into()),
-                    _ => None,
-                },
-                border: Border::default().rounded(radius),
-                ..button::Style::default()
-            });
-        self.pressable(face, Some(press))
+        let face = container(line.align_y(Alignment::Center)).padding(side).width(Length::Fill);
+        let look = if on {
+            Look { rest: t.soft, ..Look::quiet(t.soft, [t.fg; 2]) }
+        } else {
+            Look { down: t.edge, ..Look::quiet(t.hover, [t.fg_2, t.fg]) }
+        };
+        self.pressable(Glow::new(face.center_y(height), look, Some(press.clone())), Some(press))
     }
 
     pub fn shell<'a, M: Clone + 'a>(self, s: Shell<'a, M>, page: Element<'a, M>) -> Element<'a, M> {
@@ -156,24 +210,25 @@ impl Ui {
             let inside = container(inside).padding(Padding::from(13).bottom(11)).width(Length::Fill);
             container(inside.style(move |_| quad(t.panel, t.line, RADIUS))).padding(Padding::ZERO.top(8))
         };
-        let mut side = Column::new().spacing(gap::HAIR);
-        for nav in s.nav {
-            side = side.push(self.nav_line(nav));
-        }
-        side = side.push(Space::new().height(Length::Fill));
-        for nav in s.foot {
-            side = side.push(self.nav_line(nav));
-        }
-        let side = container(side.push(s.ask.map(boxed)).push(boxed(speed.into())))
+        const SIDE: f32 = 12.0;
+        let parts = s.nav.into_iter().map(|nav| self.nav_line(nav));
+        // The ring of the keyboard needs the space beside the lines, and so does the bar. In a window for people who
+        // read from right to left the bar reaches out by itself.
+        let start = if is_rtl() { SIDE } else { 0.0 };
+        let parts = container(Column::with_children(parts).spacing(gap::XS));
+        let parts = parts.padding(Padding::from([4.0, SIDE]).left(SIDE - start));
+        let parts = container(self.scroll(parts).height(Length::Fill)).padding(Padding::ZERO.left(start));
+        let foot = Column::with_children(s.foot.into_iter().map(|nav| self.nav_line(nav)));
+        let foot = container(foot.push(s.ask.map(boxed)).push(boxed(speed.into())));
+        let side = column![parts.height(Length::Fill), foot.padding(Padding::from([4.0, SIDE]).bottom(8))]
             .width(dim::SIDEBAR)
-            .height(Length::Fill)
-            .padding(Padding::from([0, 12]).bottom(8));
+            .height(Length::Fill);
 
         let sheet = container(page)
             .width(Length::Fill)
             .height(Length::Fill)
             .padding(Padding { top: 23.0, right: 0.0, bottom: 25.0, left: 27.0 })
-            .style(move |_| quad(t.panel, t.line, 14.0));
+            .style(move |_| quad(t.panel, t.line, RADIUS));
         let body = container(row![side, sheet]).padding(Padding::ZERO.right(14).bottom(14));
         let window = container(column![bar, body.height(Length::Fill)])
             .width(Length::Fill)

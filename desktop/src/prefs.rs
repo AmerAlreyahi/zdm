@@ -16,6 +16,15 @@ pub enum Mode {
     Light,
 }
 
+/// A part of the sidebar with lines below it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Branch {
+    Downloads,
+    Queues,
+    Servers,
+}
+
 /// Where the summary stands.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -45,6 +54,14 @@ pub struct Prefs {
     pub language: Option<String>,
     /// Those whose extension has called at least once.
     pub browsers: BTreeSet<String>,
+    /// Servers and other PCs. Without them ZDM is a download manager and nothing else.
+    pub servers: bool,
+    /// They turn off by themselves once nothing moves any more.
+    pub servers_ending: bool,
+    /// Nothing slides or fades.
+    pub still: bool,
+    /// Parts of the sidebar that are closed.
+    pub folded: BTreeSet<Branch>,
 }
 
 const NIGHT: &str = "iris";
@@ -63,6 +80,10 @@ impl Default for Prefs {
             looked: 0,
             language: None,
             browsers: BTreeSet::new(),
+            servers: true,
+            servers_ending: false,
+            still: false,
+            folded: BTreeSet::new(),
         }
     }
 }

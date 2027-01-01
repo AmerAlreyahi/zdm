@@ -1,12 +1,13 @@
 //! What things stand on: cards, dialogs, menus, and the grid of numbers.
-use iced::widget::{Column, Row, Space, button, column, container, mouse_area, opaque, pin, row, stack};
+use iced::widget::{Column, Row, Space, column, container, mouse_area, opaque, pin, row, stack};
 use iced::{Alignment, Border, Color, Element, Length, Padding, Point, Shadow, Size, Vector};
 
 use crate::buttons::Button;
+use crate::glow::{Glow, Look};
 use crate::icons::{Icon, icon};
 use crate::mirror::{is_rtl, turned};
 use crate::press::{Press, Row as Line};
-use crate::tokens::{RADIUS, Tokens, dim, gap};
+use crate::tokens::{RADIUS, Tokens, dim, gap, inside, mix};
 use crate::ui::{Kind, PAGE_SIDE, Tone, Ui, quad};
 
 /// One line of a menu.
@@ -184,9 +185,10 @@ impl Ui {
         entries: Vec<MenuEntry<M>>,
     ) -> Element<'a, M> {
         const WIDTH: f32 = 236.0;
+        const GAP: f32 = 6.0;
         let t = self.t;
         let apart = entries.iter().filter(|e| e.apart).count() as f32;
-        let height = entries.len() as f32 * dim::CONTROL + apart * 13.0 + 14.0;
+        let height = entries.len() as f32 * dim::CONTROL + apart * 13.0 + 2.0 * GAP;
         let mut lines = Column::new();
         for (i, entry) in entries.into_iter().enumerate() {
             if entry.apart {
@@ -194,22 +196,15 @@ impl Ui {
             }
             let (ink, glyph) = if entry.danger { (t.bad, t.bad) } else { (t.fg, t.fg_3) };
             let words = row![icon(entry.icon, dim::ICON, glyph), self.text(entry.words, Kind::Plain, ink)];
-            let face = button(container(words.spacing(11).align_y(Alignment::Center)).center_y(Length::Fill))
-                .padding([0, 10])
-                .width(Length::Fill)
-                .height(dim::CONTROL)
-                .on_press(entry.press.clone())
-                .style(move |_, status| button::Style {
-                    background: (marked == Some(i)
-                        || matches!(status, button::Status::Hovered | button::Status::Pressed))
-                    .then_some(t.hover.into()),
-                    border: Border::default().rounded(6),
-                    ..button::Style::default()
-                });
+            let face = container(words.spacing(11).align_y(Alignment::Center)).padding([0, 10]);
+            let rest = if marked == Some(i) { t.hover } else { Color::TRANSPARENT };
+            let look = Look { rest, radius: inside(GAP), ..Look::quiet(t.hover, [ink; 2]) };
+            let face = face.width(Length::Fill).center_y(dim::CONTROL);
+            let face = Glow::new(face, look, Some(entry.press.clone()));
             lines = lines.push(self.pressable(face, Some(entry.press)));
         }
         let sheet = container(turned(lines))
-            .padding(7)
+            .padding(GAP)
             .width(WIDTH)
             .style(move |_| container::Style { shadow: float(t), ..quad(t.raised, t.edge, RADIUS) });
         let beside = if is_rtl() { 62.0 } else { window.width - WIDTH - 62.0 };
@@ -258,5 +253,62 @@ impl Ui {
             container(Row::with_children(buttons).spacing(gap::M)).padding(Padding::ZERO.top(6)),
         ];
         container(inside.spacing(gap::XL).align_x(Alignment::Center)).center(Length::Fill).into()
+    }
+}
+
+/// What matters most on a page: one thing that is on or off.
+impl Ui {
+    pub fn hero<'a, M: 'a>(self, glyph: Icon, on: bool, content: Element<'a, M>) -> Element<'a, M> {
+        const SIDE: f32 = 52.0;
+        let t = self.t;
+        let (ground, ink) = if on { (t.accent, t.bg) } else { (t.raised, t.fg_2) };
+        let tile = container(icon(glyph, 24.0, ink))
+            .center(SIDE)
+            .style(move |_| container::background(ground).border(Border::default().rounded(RADIUS)));
+        let (card, line) =
+            if on { (mix(t.accent, 0.11, t.card), t.accent.scale_alpha(0.34)) } else { (t.card, t.line) };
+        container(row![tile, content].spacing(18).align_y(Alignment::Center))
+            .padding([20, 22])
+            .width(Length::Fill)
+            .style(move |_| quad(card, line, RADIUS))
+            .into()
+    }
+
+    /// One word about how something is.
+    pub fn pill<'a, M: 'a>(self, words: &'a str, tone: Tone) -> Element<'a, M> {
+        let ink = self.tone(tone);
+        container(self.text(words, Kind::MicroStrong, ink))
+            .padding([2, 9])
+            .style(move |_| {
+                container::background(ink.scale_alpha(0.13)).border(Border::default().rounded(10))
+            })
+            .into()
+    }
+
+    /// One of several answers, each with a line about what it does.
+    pub fn answer<'a, M: Clone + 'a>(
+        self,
+        title: &'a str,
+        sub: String,
+        on: bool,
+        press: M,
+    ) -> Element<'a, M> {
+        const MARK: f32 = 18.0;
+        let t = self.t;
+        let (line, width) = if on { (t.accent, 5.5) } else { (t.fg_3, 1.5) };
+        let mark = container(Space::new()).width(MARK).height(MARK).style(move |_| container::Style {
+            border: Border { color: line, width, radius: (MARK / 2.0).into() },
+            ..container::Style::default()
+        });
+        let words = column![self.text(title, Kind::Control, t.fg), self.note(sub, Kind::Small, t.fg_2)];
+        let face = container(row![mark, words].spacing(13).align_y(Alignment::Center))
+            .padding([12, 15])
+            .width(Length::Fill);
+        let look = if on {
+            Look { rest: t.soft, line: t.accent, ..Look::quiet(t.soft, [t.fg; 2]) }
+        } else {
+            Look { line: t.line, ..Look::quiet(t.hover, [t.fg; 2]) }
+        };
+        self.pressable(Glow::new(face, look, Some(press.clone())), Some(press))
     }
 }

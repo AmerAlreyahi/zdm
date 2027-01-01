@@ -1,7 +1,7 @@
 //! The page of all downloads: head, choice of what to see, the list, and the summary beside or below it.
 use iced::widget::{Column, Row, column, container, row};
 use iced::{Alignment, Element, Length};
-use zdm_protocol::{Download, Id, Problem, State};
+use zdm_protocol::{Download, Id, Problem, Queue, State};
 use zdm_ui_kit::{Button, Field, Icon, Kind, Tone, dim, gap};
 
 use crate::app::{App, Filter, LIST, Message, Page};
@@ -170,6 +170,9 @@ fn table(app: &App, files: bool) -> Element<'_, Message> {
             );
             return ui.empty(Icon::Check, words::ALL_HERE(), words::ALL_HERE_SUB(), vec![show]);
         }
+        if matches!(app.page, Page::Queue(_)) {
+            return ui.empty(Icon::Moon, words::QUEUE_EMPTY(), words::QUEUE_EMPTY_SUB(), Vec::new());
+        }
         return ui.empty(Icon::Search, words::NONE_FOUND(), words::NONE_FOUND_SUB(), Vec::new());
     }
     let label = |words: &'static str| ui.text(words, Kind::Column, ui.t.fg_3);
@@ -273,6 +276,19 @@ fn filters(app: &App) -> Element<'_, Message> {
     ui.between(ui.choice(parts.into()), end)
 }
 
+/// The hours of a queue and what can be done with it.
+fn queue_head<'a>(app: &'a App, queue: &'a Queue) -> Element<'a, Message> {
+    let ui = app.ui;
+    let edit = Some(Message::AskQueue(Some(queue.id)));
+    let buttons = vec![
+        ui.button(Button::Plain, Some(Icon::Edit), words::EDIT_QUEUE(), edit),
+        ui.button(Button::Main, Some(Icon::Play), words::START_NOW(), queues::start(app, queue.id)),
+    ];
+    let waits = app.list.iter().filter(|d| d.queue == Some(queue.id) && d.state != State::Done).count();
+    let below = words::both(&queues::hours(queue), &words::downloads(waits));
+    head(app, &queue.name, below, buttons)
+}
+
 pub fn view(app: &App, category: Option<Category>) -> Element<'_, Message> {
     let ui = app.ui;
     if let Some(why) = &app.broken {
@@ -280,21 +296,24 @@ pub fn view(app: &App, category: Option<Category>) -> Element<'_, Message> {
         return ui.still_page(ui.empty(Icon::Info, words::NO_ENGINE(), words, Vec::new()));
     }
     let add = ui.button(Button::Main, Some(Icon::Plus), words::ADD_LINK(), Some(Message::AskAdd));
-    if app.list.is_empty() {
+    let queue = if let Page::Queue(id) = app.page { app.queue(id) } else { None };
+    if app.list.is_empty() && queue.is_none() {
         return ui.still_page(ui.empty(Icon::Download, words::EMPTY_TITLE(), words::EMPTY(), vec![add]));
     }
     let mut buttons: Vec<_> = main_order(app).into_iter().collect();
     buttons.push(ui.button(Button::Plain, Some(Icon::List), words::ADD_MANY_SHORT(), Some(Message::AskMany)));
     buttons.push(add);
     let mut page = Column::new().spacing(gap::PAGE);
-    if let Some(category) = category {
+    if let Some(queue) = queue {
+        page = page.push(queue_head(app, queue));
+    } else if let Some(category) = category {
         let files = app.shown();
         let size = format::total(files.iter().filter_map(|d| d.size));
         page = page.push(head(app, category.name(), words::files(files.len(), &format::size(size)), buttons));
     } else {
         page = page.push(head(app, words::DOWNLOADS(), overview(app), buttons)).push(filters(app));
     }
-    let files = category.is_some() || app.filter == Filter::Finished;
+    let files = category.is_some() || (queue.is_none() && app.filter == Filter::Finished);
     let table = container(table(app, files)).width(Length::Fill).height(Length::Fill);
     let chosen = app.chosen_downloads();
     // Without room beside the list the summary goes below it.

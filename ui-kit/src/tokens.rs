@@ -79,8 +79,12 @@ pub fn contrast(a: Color, b: Color) -> f32 {
     (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
 
-/// Round corners of controls and cards.
-pub(crate) const RADIUS: f32 = 10.0;
+/// Round corners of everything that is a box: the sheet, cards, controls and dialogs.
+pub(crate) const RADIUS: f32 = 12.0;
+/// The corners of something that lies in such a box, this far from its edge.
+pub(crate) const fn inside(far: f32) -> f32 {
+    RADIUS - far
+}
 
 /// Space between things.
 pub mod gap {

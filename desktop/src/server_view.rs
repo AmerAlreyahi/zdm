@@ -19,6 +19,16 @@ fn say(message: Message) -> AppMessage {
     AppMessage::Servers(message)
 }
 
+/// The same in the sidebar: a dot, and what it means.
+pub fn dot(live: Option<&Live>) -> (Tone, &str) {
+    match live.map(|l| &l.status) {
+        Some(Status::Open(_)) => (Tone::Good, words::CONNECTED()),
+        Some(Status::Opening) => (Tone::Quiet, words::CONNECTING()),
+        Some(Status::Failed(why)) => (Tone::Warn, why),
+        Some(Status::Closed) | None => (Tone::Quiet, words::NOT_OPEN()),
+    }
+}
+
 fn standing<'a>(app: &'a App, live: Option<&'a Live>) -> Element<'a, AppMessage> {
     let ui = app.ui;
     match live.map(|l| &l.status) {

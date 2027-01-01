@@ -43,6 +43,7 @@ icons! {
     List "list" "M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01",
     Maximise "max" "M5 5h14v14H5z",
     Minus "minus" "M5 12h14",
+    Moon "moon" "M20 14A8 8 0 1 1 10 4a7 7 0 0 0 10 10",
     More "more" "M4 12a1 1 0 1 0 2 0a1 1 0 1 0-2 0M11 12a1 1 0 1 0 2 0a1 1 0 1 0-2 0M18 12a1 1 0 1 0 2 0a1 1 0 1 0-2 0",
     Music "music" "M9 18V6l10-2v12M9 18a2.500 2.500 0 1 1-5 0 2.500 2.500 0 0 1 5 0M19 16a2.500 2.500 0 1 1-5 0 2.500 2.500 0 0 1 5 0",
     Open "out" "M14 4h6v6M20 4l-9 9M18 14v6H4V6h6",
@@ -52,6 +53,7 @@ icons! {
     Pulse "pulse" "M3 12h4l3-8 4 16 3-8h4",
     Refresh "refresh" "M20 11a8 8 0 0 0-14-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14 4l2-2M20 20v-5h-5",
     Search "search" "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14M16 16l5 5",
+    Sync "sync" "M4 8h13M14 5l3 3-3 3M20 16H7M10 13l-3 3 3 3",
     Shield "shield" "M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z",
     Edit "edit" "M4 20h4L19 9l-4-4L4 16z",
     Timer "timer" "M12 8v5l3 2M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16M9 2h6",
@@ -67,8 +69,8 @@ icons! {
     Wifi "wifi" "M3 9c5-5 13-5 18 0M6 13c3-3 9-3 12 0M9 16.500c2-2 4-2 6 0M12 20h.01",
 }
 
-/// One icon in one colour.
-pub fn icon<'a, M: 'a>(icon: Icon, px: f32, color: Color) -> Element<'a, M> {
+/// One icon in one colour, or in the one of the words around it.
+pub fn icon<'a, M: 'a>(icon: Icon, px: f32, color: impl Into<Option<Color>>) -> Element<'a, M> {
     static HANDLES: OnceLock<Vec<Handle>> = OnceLock::new();
     let handles = HANDLES.get_or_init(|| {
         Icon::DRAWN
@@ -83,7 +85,7 @@ pub fn icon<'a, M: 'a>(icon: Icon, px: f32, color: Color) -> Element<'a, M> {
             })
             .collect()
     });
-    Crisp::new(handles[icon as usize].clone(), px).color(color).into()
+    Crisp::new(handles[icon as usize].clone(), px).color(color.into()).into()
 }
 
 pub fn logo<'a, M: 'a>(px: f32) -> Element<'a, M> {

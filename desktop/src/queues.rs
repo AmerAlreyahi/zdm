@@ -77,6 +77,10 @@ impl App {
         self.engine.set_settings(self.settings.clone());
     }
 
+    pub fn queue(&self, id: u32) -> Option<&Queue> {
+        self.settings.queues.iter().find(|q| q.id == id)
+    }
+
     /// Queues are groups of the list only where everything is shown.
     pub fn shows_queues(&self) -> bool {
         matches!(self.page, Page::List(None)) && self.filter != Filter::Finished
@@ -89,16 +93,26 @@ impl Draft {
     }
 }
 
+/// When it runs: "from 02:00 to 07:00, Sat Sun".
+pub fn hours(queue: &Queue) -> String {
+    let hours = words::hours(&format::hour_and_minute(queue.from), &format::hour_and_minute(queue.until));
+    match days(queue.days) {
+        Some(days) => words::both(&hours, &days),
+        None => hours,
+    }
+}
+
+/// Starts what waits in it. Without a download that waits there is nothing to press.
+pub fn start(app: &App, id: u32) -> Option<AppMessage> {
+    let waits = app.list.iter().any(|d| d.queue == Some(id) && d.state == State::Scheduled);
+    waits.then_some(AppMessage::StartQueue(id))
+}
+
 /// The line above the downloads of a queue.
 pub fn group<'a>(app: &App, queue: &Queue) -> Element<'a, AppMessage> {
     let ui = app.ui;
     let id = queue.id;
-    let waits = app.list.iter().any(|d| d.queue == Some(id) && d.state == State::Scheduled);
-    let hours = words::hours(&format::hour_and_minute(queue.from), &format::hour_and_minute(queue.until));
-    let hours = match days(queue.days) {
-        Some(days) => words::both(&hours, &days),
-        None => hours,
-    };
+    let hours = hours(queue);
     let title =
         row![ui.text(queue.name.clone(), Kind::Title, ui.t.fg), ui.text(hours, Kind::Plain, ui.t.fg_3)];
     let edit = ui.icon_button(
@@ -108,12 +122,7 @@ pub fn group<'a>(app: &App, queue: &Queue) -> Element<'a, AppMessage> {
         dim::CONTROL,
         Some(AppMessage::AskQueue(Some(id))),
     );
-    let start = ui.button(
-        Button::Quiet,
-        Some(Icon::Play),
-        words::START_NOW(),
-        waits.then_some(AppMessage::StartQueue(id)),
-    );
+    let start = ui.button(Button::Quiet, Some(Icon::Play), words::START_NOW(), start(app, id));
     let line =
         ui.between(title.spacing(gap::M).align_y(Alignment::Center), row![edit, start].spacing(gap::S));
     container(line).height(dim::ROW).align_y(Alignment::Center).padding([0.0, gap::M]).into()

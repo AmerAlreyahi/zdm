@@ -117,8 +117,13 @@ impl Ui {
 
     // ---- text ----
 
-    /// One line that keeps its own width.
-    pub fn text<'a, M: 'a>(self, words: impl IntoFragment<'a>, kind: Kind, color: Color) -> Element<'a, M> {
+    /// One line that keeps its own width. Without a colour it takes the one of what it lies in.
+    pub fn text<'a, M: 'a>(
+        self,
+        words: impl IntoFragment<'a>,
+        kind: Kind,
+        color: impl Into<Option<Color>>,
+    ) -> Element<'a, M> {
         self.words(words, kind, color).wrapping(Wrapping::None).into()
     }
 
@@ -128,13 +133,27 @@ impl Ui {
         container(self.words(words, kind, color)).width(Length::Fill).into()
     }
 
-    pub fn words<'a>(self, words: impl IntoFragment<'a>, kind: Kind, color: Color) -> Text<'a> {
+    pub fn words<'a>(
+        self,
+        words: impl IntoFragment<'a>,
+        kind: Kind,
+        color: impl Into<Option<Color>>,
+    ) -> Text<'a> {
         let (font, px, line) = kind.face();
-        text(words).font(font).size(px).line_height(LineHeight::Absolute(line.into())).color(color)
+        text(words)
+            .font(font)
+            .size(px)
+            .line_height(LineHeight::Absolute(line.into()))
+            .color_maybe(color.into())
     }
 
     /// One line that ends in an ellipsis when there is too little room.
-    pub fn cut<'a, M: 'a>(self, words: impl Into<String>, kind: Kind, color: Color) -> Element<'a, M> {
+    pub fn cut<'a, M: 'a>(
+        self,
+        words: impl Into<String>,
+        kind: Kind,
+        color: impl Into<Option<Color>>,
+    ) -> Element<'a, M> {
         Cut::new(words.into(), kind, color).into()
     }
 

@@ -1,5 +1,6 @@
 //! What a file is, by the end of its name.
 use url::Url;
+use zdm_ui_kit::Icon;
 
 use crate::words;
 
@@ -22,6 +23,16 @@ impl Category {
             Self::Video => words::VIDEO(),
             Self::Music => words::MUSIC(),
             Self::Documents => words::DOCUMENTS(),
+        }
+    }
+
+    pub fn icon(self) -> Icon {
+        match self {
+            Self::Programs => Icon::Box,
+            Self::Archives => Icon::Archive,
+            Self::Video => Icon::Film,
+            Self::Music => Icon::Music,
+            Self::Documents => Icon::File,
         }
     }
 

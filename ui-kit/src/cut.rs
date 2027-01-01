@@ -13,7 +13,8 @@ type Paragraph = <Renderer as iced::advanced::text::Renderer>::Paragraph;
 pub(crate) struct Cut {
     words: String,
     kind: Kind,
-    color: Color,
+    /// None is the one of what it lies in.
+    color: Option<Color>,
 }
 
 #[derive(Default)]
@@ -25,8 +26,8 @@ struct State {
 }
 
 impl Cut {
-    pub(crate) fn new(words: String, kind: Kind, color: Color) -> Self {
-        Self { words, kind, color }
+    pub(crate) fn new(words: String, kind: Kind, color: impl Into<Option<Color>>) -> Self {
+        Self { words, kind, color: color.into() }
     }
 
     fn lay(&self, paragraph: &mut Plain<Paragraph>, renderer: &Renderer, words: &str) -> f32 {
@@ -98,7 +99,7 @@ impl<M> Widget<M, Theme, Renderer> for Cut {
         tree: &Tree,
         renderer: &mut Renderer,
         _: &Theme,
-        _: &renderer::Style,
+        style: &renderer::Style,
         layout: Layout<'_>,
         _: mouse::Cursor,
         viewport: &Rectangle,
@@ -108,7 +109,7 @@ impl<M> Widget<M, Theme, Renderer> for Cut {
         renderer.fill_paragraph(
             paragraph,
             bounds.anchor(paragraph.min_bounds(), paragraph.align_x(), paragraph.align_y()),
-            self.color,
+            self.color.unwrap_or(style.text_color),
             *viewport,
         );
     }
