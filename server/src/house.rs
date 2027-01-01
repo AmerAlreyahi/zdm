@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
 use serde::Serialize;
 
 use crate::people::{Book, Person, Right, Wrong, fits, now};
-use crate::share::{Entry, Incoming, No, Share, is_on_its_way};
+use crate::share::{Entry, Incoming, No, Seen, Share, is_on_its_way, look_around};
 
 /// Wrong words from one address, before it has to wait.
 const TRIES: u32 = 5;
@@ -246,6 +246,17 @@ impl House {
         Share::open(path, &self.own).map_err(Refused::Folder)?;
         let real = path.canonicalize().map_err(|_| Refused::Folder(No::NotFound))?;
         self.change(|book| book.add_folder(name, &real)).map_err(Refused::Wrong)
+    }
+
+    /// The folders in a folder of the server, for the owner who looks for one to share, and where that is. Without a path it
+    /// begins where the recipe for Docker puts them, if there is something.
+    pub fn look_around(&self, path: Option<&str>) -> Result<(String, Vec<Seen>), No> {
+        const FIRST: &str = "/shares";
+        let look = |path: &str| look_around(path, &self.own).map(|all| (path.to_string(), all));
+        match path {
+            Some(path) => look(path),
+            None => look(FIRST).ok().filter(|(_, all)| !all.is_empty()).map_or_else(|| look("/"), Ok),
+        }
     }
 
     fn the_share(&self, id: u32, path: &Path) -> Result<Arc<Share>, No> {

@@ -28,6 +28,8 @@ pub struct Draft {
     new: bool,
     /// Over SSH, or one with a single address for everything.
     kind: Protocol,
+    /// A ZDM Server: all it takes is its invitation.
+    zdm: bool,
     name: String,
     host: String,
     port: String,
@@ -118,6 +120,7 @@ impl App {
 
 #[derive(Debug, Clone)]
 pub enum Change {
+    Zdm,
     Kind(Protocol),
     Name(String),
     Host(String),
@@ -147,6 +150,7 @@ impl Draft {
             // With and without https is one kind here: the address says which.
             kind: old
                 .map_or(Protocol::Sftp, |s| if s.kind == Protocol::OpenDav { Protocol::Dav } else { s.kind }),
+            zdm: old.is_none(),
             name: text(|s| &s.name),
             host: old.map(address_of).unwrap_or_default(),
             port: old.map_or(SSH_PORT, |s| s.port).to_string(),
@@ -160,7 +164,7 @@ impl Draft {
         }
     }
 
-    /// Somebody has pasted an invitation where the address goes.
+    /// The invitation, once all of it is there. Somebody may also paste it where the address of another server goes.
     pub fn invitation(&self) -> Option<Invitation> {
         invite::read(&self.host).filter(|_| self.new)
     }
@@ -177,6 +181,9 @@ impl Draft {
 
     /// The server, once enough is written to reach it.
     pub fn ready(&self) -> Option<Saved> {
+        if self.zdm {
+            return None;
+        }
         let Place { kind, host, port, start } = if self.has_address() {
             dav_of(self.kind, &self.host)?
         } else {
@@ -297,11 +304,19 @@ impl App {
         };
         match (&mut self.dialog, message) {
             (Some(Dialog::Server(draft)), Message::Server(change)) => match change {
-                Change::Kind(kind) => draft.kind = kind,
+                Change::Zdm => (draft.zdm, draft.error) = (true, None),
+                Change::Kind(kind) => {
+                    if draft.invitation().is_some() {
+                        // It is no address.
+                        draft.host.clear();
+                    }
+                    (draft.kind, draft.zdm, draft.error) = (kind, false, None);
+                }
                 Change::Name(name) => draft.name = name,
                 Change::Host(host) => {
                     (draft.host, draft.error) = (host, None);
-                    if draft.invitation().is_some() {
+                    if draft.invitation().is_some() && !draft.zdm {
+                        draft.zdm = true;
                         // The dialog has another shape now, and the keys would go nowhere.
                         return focus(FIRST);
                     }
@@ -454,8 +469,8 @@ pub fn edit<'a>(app: &'a App, to: Say, draft: &'a Draft) -> Element<'a, AppMessa
         field.on_submit = Some(to.say(Message::Send));
         field
     };
-    if let Some(with) = draft.invitation() {
-        return invited(app, to, draft, &with);
+    if draft.zdm {
+        return join(app, to, draft);
     }
     let example = match draft.kind {
         Protocol::Sftp => "files.example.org",
@@ -475,21 +490,11 @@ pub fn edit<'a>(app: &'a App, to: Say, draft: &'a Draft) -> Element<'a, AppMessa
         Protocol::Ftps => words::ADDRESS_BAD_FTP(),
         Protocol::Dav | Protocol::OpenDav => words::ADDRESS_BAD_DAV(),
     };
-    let kind = |words: &str, kind| (words.to_string(), draft.kind == kind, say(Change::Kind(kind)));
     let port = ui.field(field(&draft.port, "22", None, Change::Port));
     let with = |words: &str, with| (words.to_string(), draft.with == with, say(Change::With(with)));
     let mut body = vec![
         ui.labelled(words::NAME(), ui.field(field(&draft.name, words::OPTIONAL(), None, Change::Name)), None),
-        ui.labelled(
-            words::KIND(),
-            ui.choice(vec![
-                kind("SFTP (SSH)", Protocol::Sftp),
-                kind("WebDAV", Protocol::Dav),
-                kind("S3", Protocol::S3),
-                kind("FTPS", Protocol::Ftps),
-            ]),
-            None,
-        ),
+        kinds(app, to, draft),
         row![ui.labelled(words::ADDRESS(), ui.field(host), bad.then(|| bad_says.into()))]
             .push((!single).then(|| {
                 iced::widget::container(ui.labelled(words::PORT(), port, None)).width(dim::SHORT_FIELD)
@@ -497,6 +502,9 @@ pub fn edit<'a>(app: &'a App, to: Say, draft: &'a Draft) -> Element<'a, AppMessa
             .spacing(gap::L)
             .into(),
     ];
+    if draft.new && !single && (is_page(&draft.host) || draft.port.trim() == PAGE_PORT) {
+        body.push(ui.notice(words::PAGE_NOT_SFTP().into(), Tone::Warn));
+    }
     if place.is_some_and(|p| p.kind == Protocol::OpenDav) {
         body.push(ui.notice(words::NOT_ENCRYPTED().into(), Tone::Warn));
     }
@@ -608,37 +616,72 @@ pub fn far<'a>(app: &'a App, to: Say, far: &'a Far) -> Element<'a, AppMessage> {
     ui.dialog(head, dim::DIALOG, AppMessage::CloseDialog, vec![body.into(), answers])
 }
 
-/// The address turned out to be an invitation: nothing else has to be written.
-fn invited<'a>(app: &'a App, to: Say, draft: &'a Draft, with: &Invitation) -> Element<'a, AppMessage> {
+/// What kind of server it is. Only a new one can be a ZDM Server: one that is here already has its key.
+fn kinds<'a>(app: &'a App, to: Say, draft: &Draft) -> Element<'a, AppMessage> {
+    let say = move |change| to.say(Message::Server(change));
+    let kind =
+        |words: &str, kind| (words.to_string(), !draft.zdm && draft.kind == kind, say(Change::Kind(kind)));
+    let mut all = vec![
+        kind("SFTP (SSH)", Protocol::Sftp),
+        kind("WebDAV", Protocol::Dav),
+        kind("S3", Protocol::S3),
+        kind("FTPS", Protocol::Ftps),
+    ];
+    if draft.new {
+        all.insert(0, ("ZDM Server".into(), draft.zdm, say(Change::Zdm)));
+    }
+    app.ui.labelled(words::KIND(), app.ui.choice(all), None)
+}
+
+/// A ZDM Server: nothing is written but its invitation.
+fn join<'a>(app: &'a App, to: Say, draft: &'a Draft) -> Element<'a, AppMessage> {
     let ui = app.ui;
-    let field = |value, empty, icon, change: fn(String) -> Change| {
-        let mut field = Field::new(value, empty, move |s| to.say(Message::Server(change(s))));
-        (field.icon, field.on_submit) = (icon, Some(to.say(Message::Send)));
-        field
+    let with = draft.invitation();
+    let mut field =
+        Field::new(&draft.host, words::INVITATION_HINT(), move |s| to.say(Message::Server(Change::Host(s))));
+    (field.id, field.icon, field.on_submit) = (Some(FIRST), Some(Icon::Key), Some(to.say(Message::Send)));
+    let written = draft.host.trim();
+    let below = match &with {
+        Some(with) => ui.found(
+            row![
+                ui.icon(Icon::Check, 18.0, Tone::Good),
+                column![
+                    ui.note(words::invited_to(&with.to.host, &with.to.user), Kind::Strong, ui.t.fg),
+                    ui.note(words::INVITATION_SUB(), Kind::Small, ui.t.fg_2),
+                ]
+                .spacing(gap::XS),
+            ]
+            .spacing(gap::L),
+        ),
+        None if is_page(written) => ui.notice(words::PAGE_NOT_INVITATION().into(), Tone::Warn),
+        None if !written.is_empty() => ui.notice(words::INVITATION_BAD().into(), Tone::Warn),
+        None => ui.note(words::INVITATION_WHERE(), Kind::Small, ui.t.fg_3),
     };
-    let mut host = field(&draft.host, "", Some(Icon::Key), Change::Host);
-    host.id = Some(FIRST);
     let body = iced::widget::Column::new()
-        .push(ui.labelled(
-            words::NAME(),
-            ui.field(field(&draft.name, words::OPTIONAL(), None, Change::Name)),
-            None,
-        ))
-        .push(ui.labelled(
-            words::INVITATION(),
-            ui.field(host),
-            Some(words::invited_to(&with.to.host, &with.to.user)),
-        ))
+        .push(kinds(app, to, draft))
+        .push(ui.labelled(words::INVITATION(), ui.field(field), None))
+        .push(below)
         .push(draft.error.clone().map(|why| ui.notice(why, Tone::Warn)))
         .spacing(gap::XL);
     let connect = if draft.busy { words::CONNECTING() } else { words::CONNECT() };
+    let go = (with.is_some() && !draft.busy).then(|| to.say(Message::Send));
     let answers = ui.answers(vec![
         ui.button(Button::Plain, None, words::CANCEL(), Some(AppMessage::CloseDialog)),
-        ui.button(Button::Main, None, connect, (!draft.busy).then(|| to.say(Message::Send))),
+        ui.button(Button::Main, None, connect, go),
     ]);
-    let sub = Some(words::INVITATION_SUB().into());
+    let sub = Some(words::JOIN_SUB().into());
     let head = Head { icon: None, title: words::ADD_SERVER().into(), sub, close: words::CLOSE() };
     ui.dialog(head, dim::DIALOG, AppMessage::CloseDialog, vec![body.into(), answers])
+}
+
+/// Where the page of a ZDM Server is, for a browser. ZDM itself connects to another port.
+const PAGE_PORT: &str = "7420";
+
+/// Whether somebody has written the address of that page. An invitation never has this port.
+fn is_page(words: &str) -> bool {
+    let place = words.trim().split_once("://").map_or(words.trim(), |(_, place)| place);
+    let host = place.split(['/', '#', '?']).next().unwrap_or_default();
+    host.rsplit_once(':').is_some_and(|(_, port)| port == PAGE_PORT)
 }
 
 pub fn sign_in<'a>(
@@ -863,6 +906,8 @@ mod tests {
         }
         let mut draft = Draft::of(&[], None);
         (draft.host, draft.user) = ("h".into(), "me".into());
+        assert!(draft.ready().is_none(), "a ZDM Server takes only an invitation");
+        draft.zdm = false;
         assert_eq!(draft.ready().map(|s| (s.id, s.name, s.port)), Some((1, "h".into(), 22)));
         for port in ["", "0", "70000", "x"] {
             draft.port = port.into();
@@ -870,6 +915,17 @@ mod tests {
         }
         (draft.port, draft.with) = ("2222".into(), With::Key);
         assert!(draft.ready().is_none(), "no key file");
+    }
+
+    #[test]
+    fn z37_the_page_of_a_server_is_no_invitation() {
+        for page in ["192.168.1.5:7420", " http://nas.local:7420/ ", "https://nas:7420/#key", "[::1]:7420"] {
+            assert!(is_page(page), "{page}");
+        }
+        for other in ["nas.local", "nas.local:7422", "http://nas/7420", "7420", "", "zdm1-ab@nas:7422#x:7420"]
+        {
+            assert!(!is_page(other), "{other}");
+        }
     }
 
     #[test]
@@ -901,7 +957,8 @@ mod tests {
             assert_eq!(place.as_ref().map(|p| (p.kind, p.port, p.start.as_str())), is, "{words}");
             // Shown again in the dialog it means the same.
             let mut draft = Draft::of(&[], None);
-            (draft.kind, draft.host, draft.user) = (Protocol::Dav, words.into(), "me".into());
+            (draft.zdm, draft.kind, draft.host, draft.user) =
+                (false, Protocol::Dav, words.into(), "me".into());
             let Some(saved) = draft.ready() else { continue };
             let again = dav_of(Protocol::Dav, &address_of(&saved)).unwrap();
             assert_eq!((again.kind, again.port, again.start), (saved.kind, saved.port, saved.start));

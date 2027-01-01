@@ -780,6 +780,12 @@ pub fn goes_to(folder: &str) -> String {
 words! {
     INVITATION,
     INVITATION_SUB,
+    INVITATION_HINT,
+    INVITATION_WHERE,
+    INVITATION_BAD,
+    PAGE_NOT_INVITATION,
+    PAGE_NOT_SFTP,
+    JOIN_SUB,
     INVITATION_USED,
 }
 

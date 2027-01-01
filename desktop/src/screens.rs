@@ -277,6 +277,10 @@ fn pictures() {
         draw(&on, &name("ServerFailed"));
         tell(&mut on, Message::Servers(servers::Message::Ask(None)));
         draw(&on, &name("ServerAdd"));
+        let page = Change::Host("192.168.1.5:7420".into());
+        let number = on.dialog_number;
+        tell(&mut on, Message::Dialog(number, Ask::Server(page)));
+        draw(&on, &name("ServerAddPage"));
         for change in [Change::Kind(Protocol::Dav), Change::Host("http://nas.home.example/dav".into())] {
             let number = on.dialog_number;
             tell(&mut on, Message::Dialog(number, Ask::Server(change)));

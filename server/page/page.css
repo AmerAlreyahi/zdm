@@ -30,3 +30,7 @@ button.nav{border:0;background:none;font:500 13px var(--sans);text-align:start;c
 .app textarea.links{display:block;height:auto;min-height:84px;width:100%;padding:9px 11px;resize:vertical;white-space:pre;overflow:auto;background:var(--sunk);border:1px solid var(--line-2);border-radius:var(--r);box-sizing:border-box}
 .app .fld select{all:unset;flex:1;min-width:0;font:400 13px/20px var(--sans);color:var(--fg)}.app .fld option{background:var(--panel);color:var(--fg)}
 .short{width:110px}
+.gap10{gap:10px}.way{flex-wrap:wrap}
+.browse{height:272px;overflow:auto;padding:5px;background:var(--sunk)}.browse .li{min-height:42px;padding:0 6px 0 0;border:0;border-radius:calc(var(--r) - 4px)}.browse .li:hover{background:var(--hover)}.browse .li.on{background:var(--gold-soft)}
+.browse .one{all:unset;box-sizing:border-box;flex:1;min-width:0;display:flex;align-items:center;gap:11px;min-height:42px;padding:0 10px;font-size:13.5px;cursor:pointer;border-radius:inherit}.browse .one:disabled{color:var(--fg-3);cursor:default}.browse .one svg{color:var(--fg-3);flex:none}.browse .on .one svg{color:var(--gold)}.browse .none{padding:14px 10px}
+.app .fld :focus-visible{outline:0}.app .fld:focus-within{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold)}

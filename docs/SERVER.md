@@ -31,7 +31,7 @@ From the first release on, on a PC and on a Raspberry Pi:
 sudo docker exec zdm-server zdm-server page
 ```
 
-On the page, share `/shares/Downloads` and the others. Invitations carry the address you opened the page with.
+On the page, press **Share a folder** and choose `Downloads` and the others. Invitations carry the address you opened the page with.
 
 ### With Docker alone
 
@@ -62,6 +62,9 @@ The key opens everything, so treat it like a password. `sudo zdm-server new-key`
 
 ## Share a folder
 
+On the page, open **Folders** and press **Share a folder**. Walk to the folder, choose it, and give it the name people see. The page shows only folders
+that can be shared or that lead to one.
+
 ZDM Server can only open folders its user may open. For a new one:
 
 ```bash
@@ -78,7 +81,7 @@ Whole disks, folders of the system and whole or hidden folders of a person can't
 
 ## Let people in
 
-- **With ZDM:** add somebody on the page and send them the invitation. They paste it in **Servers**, **Add a server**. Do the same for yourself.
+- **With ZDM:** add somebody on the page and send them the invitation. They choose **Servers**, **Add a server**, **ZDM Server** in ZDM and paste it there. Do the same for yourself.
   First write under **Settings** how people reach the server, for example `192.168.1.5`: the invitation carries that address.
 - **With FileZilla:** switch it on in the settings, then make a password for that person.
   Files appear only when they are whole. An upload that broke off leaves nothing behind, so FileZilla sends that file again from the start.

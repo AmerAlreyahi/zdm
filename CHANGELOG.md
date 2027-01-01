@@ -2,6 +2,14 @@
 
 Newest first. Versions follow [semver](https://semver.org).
 
+## Not released yet
+
+- **Add a server** begins with **ZDM Server**: paste the invitation, and that is all. Whoever writes the address of the server's page there is told
+  where the invitation comes from.
+- On the page of ZDM Server the owner walks to the folder to share and clicks it, instead of writing its path. Only folders that can be shared,
+  or that lead to one, are shown.
+- On that page the line around the field you write in follows its round corners.
+
 ## 0.2.0, 29 December 2026
 
 - ZDM speaks 12 languages: English, Arabic, German, Spanish, French, Indonesian, Brazilian Portuguese, Turkish, Russian, Hindi, Japanese and

@@ -39,7 +39,7 @@ For **FTPS**, FTP with encryption, write an address such as `ftps://ftp.example.
 on the way could read your password. Most web hosts have both; ask yours for "FTP over TLS" or SFTP.
 Over FTPS ZDM deletes only files and empty folders: many of these servers don't say clearly what is a link to somewhere else.
 
-**A ZDM Server** of yours or of a friend: paste the invitation you got into the address, and press **Connect**. Your computer gets a key of its own
+**A ZDM Server** of yours or of a friend: choose **ZDM Server** in **Add a server**, paste the invitation you got, and press **Connect**. Your computer gets a key of its own
 for this server, so there is no password. An invitation works once and for a week. It says which server it is for, and ZDM checks that.
 
 If the server is yours, choose it under **Download to** when you add a link, or open one of its folders and press **Add a link** there. In the browser,

@@ -73,6 +73,7 @@ pub fn router(page: Page) -> Router {
     let api = Router::new()
         .route("/api/all", get(all))
         .route("/api/log", get(log))
+        .route("/api/folders", post(folders))
         .route("/api/do", post(change))
         .layer(axum::middleware::from_fn_with_state(page.clone(), only_with_key));
     let file = |kind: &'static str, words: &'static str| {
@@ -183,6 +184,29 @@ async fn all(State(page): State<Arc<Page>>) -> Result<Json<Value>, StatusCode> {
 
 async fn log(State(page): State<Arc<Page>>) -> Result<Json<Value>, StatusCode> {
     aside(move || Json(page.house.log(LINES).into())).await
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Look {
+    path: Option<String>,
+}
+
+/// The folders in a folder of the server, where the owner looks for one to share.
+async fn folders(State(page): State<Arc<Page>>, Json(look): Json<Look>) -> Result<Response, StatusCode> {
+    let house = page.house.clone();
+    let (found, known) =
+        aside(move || (house.look_around(look.path.as_deref()), house.book().folders.clone())).await?;
+    let (path, all) = match found {
+        Ok(found) => found,
+        Err(why) => return Ok((StatusCode::CONFLICT, words(Refused::Folder(why))).into_response()),
+    };
+    let shared = |name: &str| known.iter().any(|f| f.path == Path::new(&path).join(name));
+    let folders: Vec<_> = all
+        .iter()
+        .map(|f| json!({ "name": f.name, "shared": shared(&f.name), "may": f.may_be_shared && f.opens, "opens": f.opens }))
+        .collect();
+    Ok(Json(json!({ "path": path, "folders": folders })).into_response())
 }
 
 /// What the owner can do on the page.
@@ -548,7 +572,7 @@ mod tests {
         let (_on, house, port) = place("key").await;
         let add = json!({ "what": "add-person", "name": "Evil", "login": "evil", "rights": [] }).to_string();
         for key in ["", "x-zdm-key: wrong\r\n", "x-zdm-key: righ\r\n", "Cookie: x-zdm-key=right\r\n"] {
-            for path in ["GET /api/all", "GET /api/log", "POST /api/do"] {
+            for path in ["GET /api/all", "GET /api/log", "POST /api/do", "POST /api/folders"] {
                 let head = format!("{path} HTTP/1.1\r\n{key}Content-Type: application/json\r\nHost: x");
                 assert_eq!(ask(port, &head, &add).await.0, 401, "{path} {key}");
             }
@@ -556,6 +580,29 @@ mod tests {
         assert!(house.book().people.is_empty());
         let (code, page) = ask(port, "GET / HTTP/1.1\r\nHost: x", "").await;
         assert!(code == 200 && page.contains("frame-ancestors 'none'") && page.contains("no-store"));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn z37_the_owner_looks_for_a_folder() {
+        let (on, house, port) = place("look").await;
+        let dir = on.0.canonicalize().unwrap();
+        std::fs::create_dir(dir.join("music")).unwrap();
+        house.share("Films", &dir.join("films")).unwrap();
+        let head =
+            "POST /api/folders HTTP/1.1\r\nHost: x\r\nx-zdm-key: right\r\nContent-Type: application/json";
+        let look = async |path: Value| ask(port, head, &json!({ "path": path }).to_string()).await;
+        let (code, answer) = look(json!(dir)).await;
+        assert_eq!(code, 200, "{answer}");
+        let found: Value = serde_json::from_str(answer.split_once("\r\n\r\n").unwrap().1).unwrap();
+        let folders = json!([
+            { "name": "films", "shared": true, "may": true, "opens": true },
+            { "name": "music", "shared": false, "may": true, "opens": true },
+        ]);
+        assert_eq!(found, json!({ "path": dir, "folders": folders }), "its own folder isn't told");
+        for bad in [json!("/etc"), json!("/srv/../etc"), json!(dir.join("own")), json!("films")] {
+            assert_eq!(look(bad.clone()).await.0, 409, "{bad}");
+        }
+        assert_eq!(look(Value::Null).await.0, 200, "it begins somewhere");
     }
 
     #[tokio::test(flavor = "multi_thread")]

@@ -780,6 +780,7 @@ fn with_a_server() -> (Stage, std::sync::Arc<crate::sample::Server>) {
     s.app.servers.reach = crate::servers::Reach::Sample(server.clone());
     s.click(words::SERVERS());
     s.click(words::ADD_SERVER());
+    s.click("SFTP (SSH)");
     s.click("files.example.org");
     s.write("nas.example");
     let say = |change| Message::Dialog(s.app.dialog_number, Ask::Server(change));
@@ -909,7 +910,8 @@ fn z22_a_late_answer_never_reaches_another_server() {
     let add = |s: &mut Stage, host: &str| {
         s.tell(Message::Servers(About::Ask(None)));
         let typed = zdm_protocol::door::Hidden("secret".into());
-        for change in [Change::Host(host.into()), Change::User("me".into()), Change::Password(typed)] {
+        let kind = Change::Kind(zdm_servers::Protocol::Sftp);
+        for change in [kind, Change::Host(host.into()), Change::User("me".into()), Change::Password(typed)] {
             s.tell(Message::Dialog(s.app.dialog_number, Ask::Server(change)));
         }
         s.begin(Message::Dialog(s.app.dialog_number, Ask::Send))
@@ -1486,6 +1488,26 @@ fn z36_an_invitation_is_all_one_needs() {
         let number = s.app.dialog_number;
         s.tell(Message::Dialog(number, Ask::Server(crate::server_dialogs::Change::Host(words))));
     };
+    // There is one field, and it says what belongs in there. Nothing else can be sent off.
+    paste(&mut s, "http://192.168.1.5:7420/".into());
+    assert!(s.find(words::PAGE_NOT_INVITATION()).is_some() && s.find(words::ADDRESS()).is_none());
+    s.key(Named::Enter);
+    assert!(s.app.dialog.is_some() && s.app.servers.all.len() == 1);
+    s.key(Named::Escape);
+    paste(&mut s, words_of('a')[..60].into());
+    assert!(s.find(words::INVITATION_BAD()).is_some());
+    // Who writes the port of the page for another kind is told too.
+    s.click("SFTP (SSH)");
+    s.tell(Message::Dialog(
+        s.app.dialog_number,
+        Ask::Server(crate::server_dialogs::Change::Port("7420".into())),
+    ));
+    assert!(s.find(words::PAGE_NOT_SFTP()).is_some() && s.find(words::INVITATION()).is_none());
+    // An invitation makes it a ZDM Server wherever it is pasted.
+    let number = s.app.dialog_number;
+    s.tell(Message::Dialog(number, Ask::Server(crate::server_dialogs::Change::Host(words_of('a')))));
+    assert!(s.find(words::INVITATION()).is_some() && s.find(words::PORT()).is_none());
+    s.key(Named::Escape);
     // One that was used says so, and leaves nothing behind.
     *server.fails.lock().unwrap() = Some(("accept".into(), zdm_servers::Problem::Refused));
     paste(&mut s, words_of('a'));

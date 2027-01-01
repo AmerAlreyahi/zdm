@@ -68,6 +68,7 @@ impl From<Errno> for No {
             Errno::ACCESS | Errno::PERM | Errno::ROFS => Self::NotAllowed,
             Errno::NOSPC | Errno::DQUOT => Self::Full,
             Errno::NAMETOOLONG | Errno::INVAL | Errno::ILSEQ => Self::Name,
+            Errno::NOSYS => Self::Unsafe,
             e => Self::Other(e),
         }
     }
@@ -136,7 +137,16 @@ fn way(path: &str) -> Result<&str, No> {
 
 fn open_in(folder: impl AsFd, path: &str, flags: OFlags) -> Result<OwnedFd, No> {
     let path = if path.is_empty() { "." } else { path };
-    let resolve = ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS | ResolveFlags::NO_MAGICLINKS;
+    open_without_links(folder, Path::new(path), flags, ResolveFlags::BENEATH)
+}
+
+fn open_without_links(
+    folder: impl AsFd,
+    path: &Path,
+    flags: OFlags,
+    also: ResolveFlags,
+) -> Result<OwnedFd, No> {
+    let resolve = also | ResolveFlags::NO_SYMLINKS | ResolveFlags::NO_MAGICLINKS;
     loop {
         match openat2(&folder, path, flags | OFlags::CLOEXEC, Mode::empty(), resolve) {
             // Something was moved at that very moment, and Linux can't be sure.
@@ -198,6 +208,73 @@ fn may_be_shared(real: &Path, own: &Path) -> bool {
         && !own.starts_with(real)
 }
 
+/// Whether folders that may be shared can lie in this one. The owner has to walk through it to get to them.
+fn leads_on(real: &Path, own: &Path) -> bool {
+    let hidden = real.components().skip(1).any(|c| c.as_os_str().as_bytes().starts_with(b"."));
+    // In there lies /var/www, and nothing else that is shown.
+    let system = real != Path::new("/var") && SYSTEM.iter().any(|place| real.starts_with(place));
+    may_be_shared(real, own) || (!hidden && !system && !real.starts_with(own))
+}
+
+/// What a disk or an Ubuntu has made for itself. Nobody looks for it.
+fn is_of_the_system(name: &str) -> bool {
+    name == "lost+found" || name.ends_with(".usr-is-merged")
+}
+
+/// A folder of the server, for the owner who looks for one to share.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Seen {
+    pub name: String,
+    pub may_be_shared: bool,
+    /// False if the system doesn't let ZDM Server in.
+    pub opens: bool,
+}
+
+/// The folders in a folder of the server: those that may be shared, and those that lead to one. Nothing else of the server
+/// is told, no files and no links either. `own` is where ZDM Server keeps its own things.
+pub fn look_around(path: &str, own: &Path) -> Result<Vec<Seen>, No> {
+    let inside = path.strip_prefix('/').ok_or(No::Name)?;
+    if !inside.is_empty() && !inside.split('/').all(is_a_name) {
+        return Err(No::Name);
+    }
+    seen_in(Path::new(path), &std::fs::canonicalize(own)?)
+}
+
+fn seen_in(here: &Path, own: &Path) -> Result<Vec<Seen>, No> {
+    let own_judged = judged(own);
+    if !leads_on(&judged(here), &own_judged) {
+        return Err(No::Forbidden);
+    }
+    let flags = OFlags::RDONLY | OFlags::DIRECTORY;
+    // No step is a link, so this is the very path that was judged.
+    let folder = open_without_links(rustix::fs::CWD, here, flags, ResolveFlags::empty())?;
+    let mut all = Vec::new();
+    for one in Dir::read_from(&folder)? {
+        let one = one?;
+        let Ok(name) = one.file_name().to_str() else { continue };
+        // Not every disk tells what something is.
+        let maybe = matches!(one.file_type(), FileType::Directory | FileType::Unknown);
+        let there = here.join(name);
+        if !maybe || !is_a_name(name) || is_of_the_system(name) || !leads_on(&judged(&there), &own_judged) {
+            continue;
+        }
+        let opens = match open_in(&folder, name, flags) {
+            Ok(_) => true,
+            Err(No::NotAllowed) => false,
+            // Gone by now, or no folder.
+            Err(_) => continue,
+        };
+        let may_be_shared = may_be_shared(&judged(&there), &own_judged);
+        // An empty /mnt would only lead nowhere.
+        if opens && !may_be_shared && seen_in(&there, own).is_ok_and(|inside| inside.is_empty()) {
+            continue;
+        }
+        all.push(Seen { name: name.into(), may_be_shared, opens });
+    }
+    all.sort_by_cached_key(|one| (one.name.to_lowercase(), one.name.clone()));
+    Ok(all)
+}
+
 /// Tests have only the folder for temporary things, which can't be shared: there it counts as `/srv`.
 fn judged(path: &Path) -> std::borrow::Cow<'_, Path> {
     #[cfg(test)]
@@ -221,14 +298,10 @@ impl Share {
 
     fn hold(real: &Path) -> Result<Self, No> {
         // The very path that was judged: no step of it may have become a link since.
-        let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC;
-        let resolve = ResolveFlags::NO_SYMLINKS | ResolveFlags::NO_MAGICLINKS;
-        let root = openat2(rustix::fs::CWD, real, flags, Mode::empty(), resolve)?;
         // Before Linux 5.6 there is no such promise, and then nothing is shared.
-        match open_in(&root, "", OFlags::RDONLY | OFlags::DIRECTORY) {
-            Err(No::Other(Errno::NOSYS)) => return Err(No::Unsafe),
-            opened => drop(opened?),
-        }
+        let flags = OFlags::RDONLY | OFlags::DIRECTORY;
+        let root = open_without_links(rustix::fs::CWD, real, flags, ResolveFlags::empty())?;
+        drop(open_in(&root, "", flags)?);
         Ok(Self { root })
     }
 
@@ -662,6 +735,90 @@ mod tests {
         let mut file = share.write(path)?;
         file.file.write_all(words.as_bytes())?;
         file.finish(replace)
+    }
+
+    /// What is told of a folder: its name, whether it may be shared, and whether it opens.
+    fn told(path: &Path, own: &Path) -> Result<Vec<(String, bool, bool)>, No> {
+        let all = look_around(path.to_str().unwrap(), own)?;
+        Ok(all.into_iter().map(|s| (s.name, s.may_be_shared, s.opens)).collect())
+    }
+
+    #[test]
+    fn z37_only_folders_to_share_are_told() {
+        let (on, _share) = Place::new("look");
+        let dir = on.0.canonicalize().unwrap();
+        let (own, inside) = (dir.join("data/own"), dir.join("in"));
+        std::fs::create_dir_all(own.join("secret")).unwrap();
+        for name in ["in/.ssh/deep", "in/Films/New", "in/.zdm-bin", "in/lost+found", "data/other"] {
+            std::fs::create_dir_all(dir.join(name)).unwrap();
+        }
+        std::fs::write(inside.join("letter.txt"), "secret").unwrap();
+        symlink("/etc", inside.join("system")).unwrap();
+        symlink("../out", inside.join("link")).unwrap();
+        let yes = |name: &str| (name.to_string(), true, true);
+        assert_eq!(told(&inside, &own), Ok(vec![yes("a"), yes("Films")]));
+        assert_eq!(told(&inside.join("Films"), &own), Ok(vec![yes("New")]));
+        // What holds its own things only leads on, and they are never told.
+        let all = told(&dir, &own).unwrap();
+        assert_eq!(all, [("data".into(), false, true), yes("in"), yes("out")]);
+        assert_eq!(told(&dir.join("data"), &own), Ok(vec![yes("other")]));
+        for hidden in [own.clone(), own.join("secret"), inside.join(".ssh"), inside.join(".ssh/deep")] {
+            assert_eq!(told(&hidden, &own), Err(No::Forbidden), "{hidden:?}");
+        }
+        for link in ["link", "link/file", "system", "system/ssl"] {
+            assert_eq!(told(&inside.join(link), &own), Err(No::Kind), "{link}");
+        }
+        let dir = dir.to_str().unwrap();
+        for bad in ["", "in", "//etc", "/..", "/srv/../etc", "/srv/./x", "/srv//x", "/srv/", "/a\nb"] {
+            assert_eq!(look_around(bad, &own), Err(No::Name), "{bad}");
+        }
+        for bad in ["in/../../etc", "in/..", "in/.zdm-bin"] {
+            assert_eq!(look_around(&format!("{dir}/{bad}"), &own), Err(No::Name), "{bad}");
+        }
+        for system in ["/etc", "/etc/ssl", "/proc", "/root", "/usr/share", "/var/lib", "/var/log", "/dev"] {
+            assert_eq!(look_around(system, &own), Err(No::Forbidden), "{system}");
+        }
+        // The top of this very computer, whatever is on it.
+        for one in look_around("/", &own).unwrap() {
+            let there = Path::new("/").join(&one.name);
+            let system = one.name != "var" && SYSTEM.iter().any(|place| judged(&there).starts_with(place));
+            assert!(!system && !one.name.starts_with('.'), "{}", one.name);
+        }
+    }
+
+    #[test]
+    fn z37_where_one_can_walk() {
+        let own = Path::new("/srv/zdm/own");
+        let only_on =
+            ["/", "/home", "/home/sara", "/mnt", "/media", "/opt", "/var", "/srv", "/srv/zdm"].map(Path::new);
+        for path in only_on {
+            assert!(leads_on(path, own) && !may_be_shared(path, own), "{path:?}");
+        }
+        for path in ["/shares", "/srv/films", "/home/sara/Videos", "/mnt/disk", "/var/www"].map(Path::new) {
+            assert!(leads_on(path, own) && may_be_shared(path, own), "{path:?}");
+        }
+        for path in
+            ["/etc", "/var/lib", "/root", "/home/sara/.ssh", "/srv/zdm/own", "/srv/zdm/own/x", "/srv/.x"]
+                .map(Path::new)
+        {
+            assert!(!leads_on(path, own) && !may_be_shared(path, own), "{path:?}");
+        }
+    }
+
+    /// As in Docker, where ZDM Server isn't root. Root may open everything, so there this shows nothing.
+    #[test]
+    fn z37_a_closed_folder_says_so() {
+        let (on, _share) = Place::new("closed");
+        let (dir, own) = (on.0.canonicalize().unwrap(), on.0.join("out"));
+        let closed = dir.join("in/closed");
+        std::fs::create_dir(&closed).unwrap();
+        std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(0o000)).unwrap();
+        if std::fs::read_dir(&closed).is_ok() {
+            return;
+        }
+        let all = told(&dir.join("in"), &own).unwrap();
+        assert_eq!(all, [("a".into(), true, true), ("closed".into(), true, false)]);
+        assert_eq!(told(&closed, &own), Err(No::NotAllowed));
     }
 
     #[test]

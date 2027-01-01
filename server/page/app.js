@@ -210,7 +210,7 @@ const invite = async (person) => {
   if (!done) return;
   const gets = state.folders.filter((f) => !person.owner && rightOf(person, f)).map((f) => `${f.name} ${rightOf(person, f) === "read" ? "to read" : "to read and write"}`);
   const box = dialog(`Send this to ${person.name}`, person.owner ? "The owner sees everything." : gets.length ? `${person.name} gets ${and(gets)}.` : `${person.name} sees nothing yet.`,
-    h(".col.gap6", {}, h("span.sm.f2", {}, "For ZDM: paste it in Servers, Add a server"), h(".code", {}, h("span.words", {}, done.code), copy(done.code)), h("span.xs.f3", {}, "Works once, for 7 days. Send it so that nobody else reads it.")),
+    h(".col.gap6", {}, h("span.sm.f2", {}, "In ZDM: Servers, Add a server, ZDM Server. Paste it there."), h(".code", {}, h("span.words", {}, done.code), copy(done.code)), h("span.xs.f3", {}, "Works once, for 7 days. Send it so that nobody else reads it.")),
     lost(),
     h(".ft", {}, button("Done", () => box.close(), { kind: "pri" })));
 };
@@ -226,15 +226,60 @@ const givePassword = async (person) => {
     h(".ft", {}, button("Done", () => box.close(), { kind: "pri" })));
 };
 
-const shareFolder = () => {
-  const path = h("input", { type: "text", placeholder: "/srv/films", spellcheck: "false", autocomplete: "off" });
-  const name = h("input", { type: "text", maxlength: 100, autocomplete: "off" });
-  const share = async () => {
-    if (await order({ what: "share", name: name.value, path: path.value.trim() })) box.close();
+const shareFolder = async () => {
+  // Where the owner looks, the folder they have chosen there, and whether they gave it a name of their own.
+  let at = null, chosen = null, named = false, asked = 0;
+  const way = h("nav.crumb.way", { "aria-label": "Where you are" });
+  const list = h(".box.browse", { role: "group", "aria-label": "Folders on the server" });
+  const name = h("input", { type: "text", maxlength: 100, autocomplete: "off", placeholder: "Choose a folder first", oninput: () => { named = name.value.trim() !== ""; fit(); } });
+  const pathOf = (one) => `${at.path === "/" ? "" : at.path}/${one.name}`;
+  const fit = () => { press.disabled = !chosen || !name.value.trim(); };
+  const choose = (one) => {
+    chosen = one;
+    if (!named) name.value = one?.name ?? "";
+    for (const row of list.querySelectorAll(".li")) {
+      const on = row.firstChild.textContent === one?.name;
+      row.classList.toggle("on", on);
+      row.firstChild.setAttribute("aria-pressed", on);
+    }
+    fit();
   };
+  const open = async (path) => {
+    const mine = ++asked;
+    try {
+      const found = await ask("api/folders", { path });
+      // Somebody was faster than the server.
+      if (mine !== asked) return;
+      at = found;
+    } catch (why) {
+      return failed(why);
+    }
+    document.querySelector(".refused")?.remove();
+    const parts = at.path.split("/").filter(Boolean);
+    const step = (words, path, last) => (last ? h("b.words", {}, words) : h("button", { type: "button", onclick: () => open(path) }, words));
+    way.replaceChildren(icon("server", 14), step("This server", "/", !parts.length), ...parts.flatMap((part, i) => [icon("right", 12), step(part, `/${parts.slice(0, i + 1).join("/")}`, i === parts.length - 1)]));
+    list.replaceChildren(...at.folders.map(row), at.folders.length ? "" : h("p.f3.sm.none", {}, "No folder in here that you can share."));
+    list.scrollTop = 0;
+    choose(null);
+    if (path) (list.querySelector("button:enabled") ?? way.querySelector("button"))?.focus();
+  };
+  const row = (one) => {
+    const into = () => open(pathOf(one));
+    const free = one.may && !one.shared;
+    return h(".li", {},
+      h("button.one", { type: "button", "aria-pressed": free ? "false" : null, disabled: !one.opens, onclick: free ? () => choose(one) : into, ondblclick: free ? into : null }, icon(one.opens ? "folder" : "lock", 17), h("span.words", {}, one.name)),
+      one.shared && status("good", "check", "Shared"), !one.opens && h("span.xs.f3", {}, "Closed to ZDM Server"),
+      one.opens && h("button.btn.ic.q.sm", { type: "button", "aria-label": `Open ${one.name}`, title: "Open", onclick: into }, icon("right")));
+  };
+  const share = async () => {
+    if (await order({ what: "share", name: name.value.trim(), path: pathOf(chosen) })) box.close();
+  };
+  const press = button("Share", share, { kind: "pri", off: true });
+  await open(null);
+  if (!at) return;
   const box = dialog("Share a folder", "Nobody but you sees it until you give it to them.",
-    field("Folder on the server", path), field("Name people see", name),
-    h(".ft", {}, button("Cancel", () => box.close()), button("Share", share, { kind: "pri" })));
+    h(".col.gap10", {}, way, list), field("Name people see", name),
+    h(".ft", {}, button("Cancel", () => box.close()), press));
 };
 
 // ---- pages ----
