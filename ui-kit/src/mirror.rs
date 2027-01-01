@@ -14,7 +14,7 @@ pub fn set_rtl(on: bool) {
     RTL.store(on, Ordering::Relaxed);
 }
 
-pub(crate) fn is_rtl() -> bool {
+pub fn is_rtl() -> bool {
     RTL.load(Ordering::Relaxed)
 }
 

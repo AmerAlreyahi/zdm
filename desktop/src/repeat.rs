@@ -6,12 +6,12 @@ use std::time::Duration;
 
 use iced::futures::{StreamExt as _, stream};
 use iced::keyboard::key::Named;
-use iced::widget::{Column, column, container, row};
+use iced::widget::{Column, Row, column, container, mouse_area, row};
 use iced::window::{self, Level, Position};
-use iced::{Alignment, Element, Length, Size, Task};
+use iced::{Element, Length, Size, Task};
 use zdm_protocol::door::Answer;
 use zdm_protocol::{Download, Id, New, State, Twin};
-use zdm_ui_kit::{Button, Head, Icon, Kind, Tone, dim, gap, turned};
+use zdm_ui_kit::{Kind, Tone, dim, gap, is_rtl, turned};
 
 use crate::app::{App, Message as AppMessage};
 use crate::door::Reply;
@@ -35,8 +35,10 @@ pub struct Repeat {
 pub struct Question {
     pub window: Option<window::Id>,
     pub waiting: VecDeque<Repeat>,
-    /// Where the arrow keys stand: on an answer, or on a switch below them.
+    /// Where the arrow keys stand: on an answer, or on a box below them.
     marked: usize,
+    /// The answer that the pointer is on.
+    over: Option<usize>,
     always: bool,
     others: bool,
 }
@@ -50,6 +52,8 @@ pub enum Message {
     Answer(Repeats),
     Always,
     Others,
+    /// The pointer came to this answer, or left it.
+    Over(usize, bool),
     Show,
     Drag,
     Close,
@@ -68,27 +72,29 @@ pub struct Came {
 const MOMENT: Duration = Duration::from_millis(1200);
 /// Sites that are asked about a file at the same time.
 const AT_ONCE: usize = 8;
-const ANSWERS: usize = 3;
-
-/// The first is the one that Enter takes.
-fn answers(changed: bool) -> [Repeats; ANSWERS] {
-    if changed {
-        [Repeats::Replace, Repeats::KeepBoth, Repeats::Skip]
-    } else {
-        [Repeats::Skip, Repeats::Replace, Repeats::KeepBoth]
-    }
-}
+/// Always in this order, so that a hand learns where each of them is.
+const ANSWERS: [Repeats; 3] = [Repeats::Skip, Repeats::KeepBoth, Repeats::Replace];
 
 impl Question {
-    fn switches(&self) -> usize {
+    fn boxes(&self) -> usize {
         if self.waiting.len() > 1 { 2 } else { 1 }
     }
 
+    /// The answer that most people want: nothing for the same file, the new one for a newer one.
+    fn best(&self) -> usize {
+        if self.waiting.front().is_some_and(|r| r.twin.changed) { ANSWERS.len() - 1 } else { 0 }
+    }
+
+    /// The one that Enter takes.
+    fn filled(&self) -> usize {
+        if self.marked < ANSWERS.len() { self.marked } else { self.best() }
+    }
+
     pub fn size(&self) -> Size {
-        let changed = self.waiting.front().is_some_and(|r| r.twin.changed);
-        let found = if changed { 121.0 } else { 62.0 };
-        let more = if self.waiting.len() > 1 { dim::CONTROL } else { 0.0 };
-        Size::new(dim::QUESTION, 392.0 + found + more)
+        let newer = self.waiting.front().is_some_and(|r| r.twin.changed);
+        let instead = if newer { dim::INSTEAD + gap::PAGE } else { 0.0 };
+        let more = if self.waiting.len() > 1 { 28.0 } else { 0.0 };
+        Size::new(dim::QUESTION, 246.0 + instead + more)
     }
 
     fn settings(&self) -> window::Settings {
@@ -101,6 +107,13 @@ impl Question {
             level: Level::AlwaysOnTop,
             exit_on_close_request: false,
             icon: tray::window_icon(),
+            #[cfg(windows)]
+            platform_specific: window::settings::PlatformSpecific {
+                // By Windows 11. Older ones only have the shadow.
+                corner_preference: window::settings::platform::CornerPreference::Round,
+                undecorated_shadow: true,
+                ..Default::default()
+            },
             ..window::Settings::default()
         }
     }
@@ -199,6 +212,15 @@ impl App {
             }
             Message::Others => {
                 self.repeats.others ^= true;
+                Task::none()
+            }
+            Message::Over(answer, here) => {
+                // Coming to one may be told before leaving another.
+                if here {
+                    self.repeats.over = Some(answer);
+                } else if self.repeats.over == Some(answer) {
+                    self.repeats.over = None;
+                }
                 Task::none()
             }
             Message::Show => {
@@ -368,14 +390,15 @@ impl App {
         if let Some(id) = self.repeats.window {
             return Task::batch([window::resize(id, self.repeats.size()), window::gain_focus(id)]);
         }
-        (self.repeats.marked, self.repeats.always, self.repeats.others) = (0, false, false);
+        self.repeats.marked = self.repeats.best();
+        (self.repeats.over, self.repeats.always, self.repeats.others) = (None, false, false);
         let (id, open) = window::open(self.repeats.settings());
         self.repeats.window = Some(id);
         open.then(window::gain_focus)
     }
 
     fn next_question(&mut self) -> Task<AppMessage> {
-        self.repeats.marked = 0;
+        self.repeats.marked = self.repeats.best();
         if self.repeats.waiting.is_empty() {
             return self.repeats.window.take().map_or_else(Task::none, window::close);
         }
@@ -403,19 +426,23 @@ impl App {
 
     /// Keys in the small window.
     pub fn key_in_question(&mut self, named: Option<Named>, back: bool) -> Task<AppMessage> {
-        let Some(repeat) = self.repeats.waiting.front() else { return Task::none() };
-        let answers = answers(repeat.twin.changed);
-        let count = ANSWERS + self.repeats.switches();
+        if self.repeats.waiting.is_empty() {
+            return Task::none();
+        }
+        let count = ANSWERS.len() + self.repeats.boxes();
         let at = self.repeats.marked;
+        let (on, off) = ((at + 1) % count, (at + count - 1) % count);
         match named {
             Some(Named::Escape) => return self.update_repeat(Message::Close),
-            Some(Named::ArrowUp) => self.repeats.marked = (at + count - 1) % count,
-            Some(Named::Tab) if back => self.repeats.marked = (at + count - 1) % count,
-            Some(Named::ArrowDown | Named::Tab) => self.repeats.marked = (at + 1) % count,
+            Some(Named::Tab) => self.repeats.marked = if back { off } else { on },
+            Some(Named::ArrowDown) => self.repeats.marked = on,
+            Some(Named::ArrowUp) => self.repeats.marked = off,
+            Some(Named::ArrowRight) => self.repeats.marked = if is_rtl() { off } else { on },
+            Some(Named::ArrowLeft) => self.repeats.marked = if is_rtl() { on } else { off },
             Some(Named::Enter | Named::Space) => {
-                let press = match answers.get(at) {
+                let press = match ANSWERS.get(at) {
                     Some(answer) => Message::Answer(*answer),
-                    None if at == ANSWERS => Message::Always,
+                    None if at == ANSWERS.len() => Message::Always,
                     None => Message::Others,
                 };
                 return self.update_repeat(press);
@@ -439,60 +466,62 @@ impl Came {
 }
 
 pub fn view(app: &App) -> Element<'_, AppMessage> {
-    let Some(repeat) = app.repeats.waiting.front() else { return container("").into() };
-    let ui = app.ui;
+    let asks = &app.repeats;
+    let Some(repeat) = asks.waiting.front() else { return container("").into() };
+    let (ui, t) = (app.ui, app.ui.t);
     let say = AppMessage::Repeat;
-    let changed = repeat.twin.changed;
-    let have = &repeat.have;
+    let (have, changed) = (&repeat.have, repeat.twin.changed);
     let day = have.finished.map(|at| format::day(at, app.now())).unwrap_or_default();
-    let found = if changed {
-        let size = |size: Option<u64>| size.map_or_else(|| words::UNKNOWN_SIZE().into(), format::size);
-        let half = |title, size: String, below: Element<'static, AppMessage>| {
-            let says =
-                column![ui.text(title, Kind::Micro, ui.t.fg_3), ui.text(size, Kind::Strong, ui.t.fg), below];
-            ui.found(says.spacing(gap::HAIR))
+
+    let title = if changed { words::SITE_IS_NEWER() } else { words::ALREADY_HERE() };
+    let show = ui.link(words::SHOW_FOLDER().into(), say(Message::Show));
+    let about = if changed { place(have) } else { words::both(&list::size_words(have), &day) };
+    let says = column![
+        ui.cut(title, Kind::AskTitle, t.fg),
+        ui.cut(have.name.as_str(), Kind::Control, t.fg_2),
+        row![ui.cut(about, Kind::Small, t.fg_3), show].spacing(gap::M),
+    ];
+    let head = row![list::picture(app, have, dim::FILE_XL), container(says).width(Length::Fill)];
+
+    let instead = changed.then(|| {
+        let half = |title, size: String, beside: Element<'static, AppMessage>| {
+            let size = ui.text(size, Kind::Name, t.fg);
+            column![ui.text(title, Kind::Micro, t.fg_3), row![size, beside].spacing(gap::M)]
         };
-        let both = row![
-            half(words::YOURS(), list::size_words(have), ui.text(day, Kind::Small, ui.t.fg_2)),
-            half(
-                words::ON_THE_SITE(),
-                size(repeat.twin.size),
-                ui.status(Icon::Check, words::NEWER(), Tone::Good)
-            ),
-        ];
-        let name = ui.cut(words::both(&have.name, &place(have)), Kind::Small, ui.t.fg_2);
-        column![both.spacing(gap::M), name].spacing(gap::PAGE).into()
-    } else {
-        let about = words::both(&words::both(&list::size_words(have), &day), &place(have));
-        let says =
-            column![ui.cut(have.name.as_str(), Kind::Strong, ui.t.fg), ui.cut(about, Kind::Small, ui.t.fg_3)];
-        let show = ui.button(Button::Plain, None, words::SHOW(), Some(say(Message::Show)));
-        let line = row![list::picture(app, have, dim::FILE), container(says).width(Length::Fill), show];
-        ui.found(line.spacing(gap::L).align_y(Alignment::Center))
-    };
-    let marked = app.repeats.marked;
-    let rows = answers(changed).into_iter().enumerate().map(|(n, answer)| {
-        let (glyph, title, below) = match answer {
-            Repeats::Replace => (Icon::Refresh, words::REPLACE(), words::REPLACE_SUB().into()),
-            Repeats::KeepBoth => (Icon::Copy, words::KEEP_BOTH(), words::keep_both_sub(&repeat.other)),
-            _ if changed => (Icon::Close, words::SKIP(), words::SKIP_SUB().into()),
-            _ => (Icon::Check, words::SKIP(), words::SKIP_SUB().into()),
-        };
-        ui.answer(glyph, title, below, n == marked, say(Message::Answer(answer)))
+        let size = repeat.twin.size.map_or_else(|| words::UNKNOWN_SIZE().into(), format::size);
+        ui.instead(
+            half(words::YOURS(), list::size_words(have), ui.cut(day.clone(), Kind::Small, t.fg_3)),
+            half(words::ON_THE_SITE(), size, ui.text(words::NEWER(), Kind::Small, ui.tone(Tone::Good))),
+        )
     });
-    let rows = Column::with_children(rows).spacing(gap::M);
-    let always = ui.also(words::ALWAYS_THIS(), app.repeats.always, marked == ANSWERS, say(Message::Always));
-    let others = app.repeats.waiting.len() - 1;
+    let buttons = ANSWERS.into_iter().enumerate().map(|(n, answer)| {
+        let words = match answer {
+            Repeats::Replace => words::REPLACE(),
+            Repeats::KeepBoth => words::KEEP_BOTH(),
+            _ => words::SKIP(),
+        };
+        mouse_area(ui.answer(words, n == asks.filled(), say(Message::Answer(answer))))
+            .on_enter(say(Message::Over(n, true)))
+            .on_exit(say(Message::Over(n, false)))
+            .into()
+    });
+    // What comes of the one they point at.
+    let hint = match ANSWERS[asks.over.unwrap_or_else(|| asks.filled())] {
+        Repeats::Replace => words::REPLACE_SUB().into(),
+        Repeats::KeepBoth => words::keep_both_sub(&repeat.other),
+        _ => words::SKIP_SUB().into(),
+    };
+    let answers = column![Row::with_children(buttons).spacing(gap::M), ui.cut(hint, Kind::Small, t.fg_3)];
+    let body = Column::new().push(instead).push(answers.spacing(gap::M)).spacing(gap::PAGE);
+
+    let others = asks.waiting.len() - 1;
     let others = (others > 0).then(|| {
-        let on = app.repeats.others || app.repeats.always;
-        ui.also(words::also_others(others), on, marked == ANSWERS + 1, say(Message::Others))
+        let on = asks.others || asks.always;
+        ui.also(words::also_others(others), on, asks.marked == ANSWERS.len() + 1, say(Message::Others))
     });
-    let (title, sub) = if changed {
-        (words::SITE_IS_NEWER(), words::SITE_IS_NEWER_SUB())
-    } else {
-        (words::ALREADY_HERE(), words::ALREADY_HERE_SUB())
-    };
-    let head = Head { icon: None, title: title.into(), sub: Some(sub.into()), close: words::CLOSE() };
-    let body = vec![found, rows.into(), column![always, others].into()];
-    turned(ui.sheet(head, say(Message::Drag), say(Message::Close), body))
+    let always =
+        ui.also(words::ALWAYS_THIS(), asks.always, asks.marked == ANSWERS.len(), say(Message::Always));
+    let foot = column![always, others].spacing(gap::M);
+    let close = (words::CLOSE(), say(Message::Close));
+    turned(ui.sheet(head.spacing(gap::PAGE), close, say(Message::Drag), body, foot))
 }

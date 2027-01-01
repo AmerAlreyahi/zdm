@@ -8,7 +8,7 @@ use iced::{Alignment, Background, Border, Color, Element, Length, Padding};
 use crate::focus::{Focus, is_press};
 use crate::icons::{Icon, icon};
 use crate::mirror::is_rtl;
-use crate::tokens::{RADIUS, dim, gap};
+use crate::tokens::{RADIUS, Tokens, dim, gap};
 use crate::ui::{Kind, PAGE_SIDE, Ui, quad};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -23,6 +23,15 @@ pub enum Button {
 }
 
 const OFF: f32 = 0.45;
+
+fn tick_box(t: Tokens, on: bool, marked: bool) -> container::Style {
+    let line = if on || marked { t.accent } else { t.fg_3 };
+    container::Style {
+        background: on.then_some(t.accent.into()),
+        border: Border { color: line, width: 1.5, radius: 5.0.into() },
+        ..container::Style::default()
+    }
+}
 
 impl Ui {
     /// Reached with Tab, pressed with Enter and Space.
@@ -165,37 +174,32 @@ impl Ui {
             .into()
     }
 
-    /// An answer as high as two lines: what happens, and what comes of it. The window moves the mark with the arrow
-    /// keys, so it isn't reached with Tab like other buttons.
-    pub fn answer<'a, M: Clone + 'a>(
-        self,
-        glyph: Icon,
-        title: &'a str,
-        below: String,
-        marked: bool,
-        press: M,
-    ) -> Element<'a, M> {
+    /// One of a few answers that share the line. Enter takes the filled one, and the window moves that with the arrow
+    /// keys, so they aren't reached with Tab like other buttons.
+    pub fn answer<'a, M: Clone + 'a>(self, words: &'a str, filled: bool, press: M) -> Element<'a, M> {
         let t = self.t;
-        let look = if marked { Button::Chosen } else { Button::Plain };
-        let says = iced::widget::column![
-            self.text(title, Kind::Strong, t.fg),
-            self.cut(below, Kind::Small, if marked { t.fg_2 } else { t.fg_3 })
-        ];
-        let inside = row![
-            icon(glyph, 18.0, if marked { t.accent } else { t.fg_2 }),
-            container(says).width(Length::Fill),
-            icon(if is_rtl() { Icon::ArrowLeft } else { Icon::Arrow }, dim::ICON, t.fg_3),
-        ];
-        button(container(inside.spacing(gap::PAGE).align_y(Alignment::Center)).center_y(Length::Fill))
-            .padding([0.0, gap::PAGE])
+        let look = if filled { Button::Main } else { Button::Plain };
+        let style = self.button_style(look, RADIUS);
+        let words = container(self.text(words, Kind::Control, self.button_ink(look, true)));
+        button(words.center(Length::Fill))
+            .padding(0)
             .width(Length::Fill)
             .height(dim::ANSWER)
             .on_press(press)
-            .style(self.button_style(look, RADIUS))
+            .style(move |theme, status| {
+                let style = style(theme, status);
+                let ground = match status {
+                    _ if filled => return style,
+                    button::Status::Hovered => t.line,
+                    button::Status::Pressed => t.edge,
+                    _ => t.hover,
+                };
+                button::Style { background: Some(ground.into()), ..style }
+            })
             .into()
     }
 
-    /// A switch below the answers, with its words beside it. The mark of the arrow keys comes here too.
+    /// A box to tick, and its words. The arrow keys of the window come here too, and it says so when they do.
     pub fn also<'a, M: Clone + 'a>(
         self,
         words: impl Into<String>,
@@ -204,15 +208,11 @@ impl Ui {
         press: M,
     ) -> Element<'a, M> {
         let t = self.t;
-        let words = self.cut(words, Kind::Body, if marked { t.fg } else { t.fg_2 });
-        let words = iced::widget::mouse_area(container(words).width(Length::Fill)).on_press(press.clone());
-        container(row![self.switch(on, press), words].spacing(gap::L).align_y(Alignment::Center))
-            .padding([0.0, gap::S])
-            .center_y(dim::CONTROL)
-            .style(move |_| {
-                quad(if marked { t.soft } else { Color::TRANSPARENT }, Color::TRANSPARENT, RADIUS)
-            })
-            .into()
+        let words = self.cut(words, Kind::Small, if marked { t.fg } else { t.fg_2 });
+        let mark = on.then(|| icon(Icon::Check, 14.0, t.bg));
+        let tick = container(Row::new().push(mark)).center(17).style(move |_| tick_box(t, on, marked));
+        let inside = row![tick, words].spacing(gap::M).align_y(Alignment::Center);
+        button(inside).padding(0).on_press(press).style(|_, _| button::Style::default()).into()
     }
 
     /// One of several, side by side.

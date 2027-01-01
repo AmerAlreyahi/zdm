@@ -29,7 +29,7 @@ pub use field::{EDITOR, Field, SEARCH};
 pub use focus::{Focus, Inert};
 pub use icons::{Icon, icon, logo};
 pub use level::Level;
-pub use mirror::{set_rtl, turned};
+pub use mirror::{is_rtl, set_rtl, turned};
 pub use pieces::Piece;
 pub use press::Press;
 pub use reveal::reveal;

@@ -21,6 +21,8 @@ pub struct Ui {
 pub enum Kind {
     PageTitle,
     DialogTitle,
+    /// The first line of a small window.
+    AskTitle,
     Title,
     /// The name of a file as a title in a narrow place.
     SmallTitle,
@@ -65,6 +67,7 @@ impl Kind {
         match self {
             Self::PageTitle => (strong, 23.0, 30.0),
             Self::DialogTitle => (strong, 19.0, 26.0),
+            Self::AskTitle => (strong, 17.0, 24.0),
             Self::Title => (strong, 15.5, 22.0),
             Self::SmallTitle => (strong, 14.5, 19.0),
             Self::Body => (normal, 14.0, 21.0),

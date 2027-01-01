@@ -1159,6 +1159,8 @@ fn means(event: Event, status: event::Status, id: window::Id) -> Option<Message>
                         | Named::Delete
                         | Named::ArrowUp
                         | Named::ArrowDown
+                        | Named::ArrowLeft
+                        | Named::ArrowRight
                         | Named::ContextMenu
                         | Named::Backspace
                         | Named::F2

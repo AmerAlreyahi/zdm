@@ -6,7 +6,7 @@ use crate::buttons::Button;
 use crate::icons::{Icon, icon};
 use crate::mirror::{is_rtl, turned};
 use crate::press::{Press, Row as Line};
-use crate::tokens::{RADIUS, Tokens, dim, gap};
+use crate::tokens::{RADIUS, Tokens, dim, gap, mix};
 use crate::ui::{Kind, PAGE_SIDE, Tone, Ui, quad};
 
 /// One line of a menu.
@@ -142,22 +142,58 @@ impl Ui {
         Row::new().push(glyph).push(words).push(shut).spacing(gap::XL)
     }
 
-    /// A whole window that only asks something. It is held by its first lines.
+    /// A small window that only asks something. It is held by its first lines, and has a darker foot for what may be
+    /// left as it is.
     pub fn sheet<'a, M: Clone + 'a>(
         self,
-        head: Head<'a>,
+        head: Row<'a, M>,
+        (close_label, close): (&'a str, M),
         drag: M,
-        close: M,
-        content: Vec<Element<'a, M>>,
+        body: impl Into<Element<'a, M>>,
+        foot: impl Into<Element<'a, M>>,
     ) -> Element<'a, M> {
+        const SIDE: f32 = gap::CARD_WIDE;
         let t = self.t;
-        let head = mouse_area(self.head(head, close)).on_press(drag);
-        let body = Column::with_children(content).spacing(gap::PAGE);
-        container(column![head, body].spacing(gap::PAGE))
-            .padding(25)
+        let shut = self.icon_button(Button::Quiet, Icon::Close, close_label, dim::SMALL_CONTROL, Some(close));
+        let head = container(head.push(shut)).padding(Padding::from(SIDE).right(gap::XL));
+        let low = mix(t.sunk, 0.5, t.panel);
+        let foot = container(foot).padding([gap::PAGE, SIDE]).width(Length::Fill);
+        let all = column![
+            mouse_area(head).on_press(drag),
+            container(body).padding([0.0, SIDE]).height(Length::Fill),
+            self.rule(),
+            foot.style(move |_| container::background(low)),
+        ];
+        // Windows draws the edge and the round corners of a window itself.
+        let edge = if cfg!(windows) { 0.0 } else { 1.0 };
+        container(all)
+            .padding(edge)
             .width(Length::Fill)
             .height(Length::Fill)
-            .style(move |_| quad(t.panel, t.edge, 0.0))
+            .style(move |_| container::Style {
+                border: Border { color: t.edge, width: edge, radius: 0.0.into() },
+                ..container::background(t.panel)
+            })
+            .into()
+    }
+
+    /// What is, and what would come in its place.
+    pub fn instead<'a, M: 'a>(
+        self,
+        is: impl Into<Element<'a, M>>,
+        comes: impl Into<Element<'a, M>>,
+    ) -> Element<'a, M> {
+        let t = self.t;
+        let arrow = icon(if is_rtl() { Icon::ArrowLeft } else { Icon::Arrow }, 16.0, t.fg_3);
+        let line = row![
+            container(is).width(Length::FillPortion(7)),
+            arrow,
+            container(comes).width(Length::FillPortion(6))
+        ];
+        container(line.spacing(gap::XL).align_y(Alignment::Center))
+            .padding([0.0, gap::PAGE])
+            .center_y(dim::INSTEAD)
+            .style(move |_| quad(t.card, Color::TRANSPARENT, RADIUS))
             .into()
     }
 

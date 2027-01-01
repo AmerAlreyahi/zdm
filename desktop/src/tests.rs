@@ -685,10 +685,9 @@ fn z71_a_file_on_its_way_is_not_taken_twice() {
 
 #[test]
 fn z71_a_file_that_is_here_is_asked_about() {
-    // Enter takes the first answer, which changes nothing.
+    // Enter takes the filled button, which changes nothing here.
     let mut s = ask_about_krita();
     assert!(s.find(words::ALREADY_HERE()).is_some() && s.find(KRITA_FILE).is_some());
-    assert!(s.find("The new one becomes krita-6.0-x64 (2).appimage").is_some());
     let before = s.app.list.len();
     // Clicked again in the browser, it is still one question.
     from_browser(&mut s, KRITA, KRITA_FILE);
@@ -702,10 +701,9 @@ fn z71_a_file_that_is_here_is_asked_about() {
     assert_eq!(s.get(100).state, State::Running);
     assert_eq!(s.app.told.pop().unwrap().title, words::STARTED());
 
-    // Down twice, then the space bar.
+    // One to the right, then the space bar.
     let mut s = ask_about_krita();
-    s.key(Named::ArrowDown);
-    s.key(Named::ArrowDown);
+    s.key(Named::ArrowRight);
     s.key(Named::Space);
     assert!(s.app.list.len() == before + 1 && s.get(100).state == State::Done);
 
@@ -713,6 +711,33 @@ fn z71_a_file_that_is_here_is_asked_about() {
     let mut s = ask_about_krita();
     s.key(Named::Escape);
     assert!(s.app.repeats.window.is_none() && s.app.has_window() && s.app.list.len() == before);
+}
+
+#[test]
+fn z71_the_line_below_tells_what_the_button_does() {
+    const BOTH: &str = "The new one becomes krita-6.0-x64 (2).appimage";
+    let mut s = ask_about_krita();
+    // The three share a line, the harmless one first.
+    let at = [words::SKIP(), words::KEEP_BOTH(), words::REPLACE()].map(|w| s.find(w).unwrap().center());
+    assert!(at[0].x < at[1].x && at[1].x < at[2].x && at.iter().all(|p| (p.y - at[0].y).abs() < 1.0));
+    // First of the one that Enter takes, then of the one pointed at, and back.
+    assert!(s.find(words::SKIP_SUB()).is_some());
+    s.point(words::KEEP_BOTH());
+    assert!(s.find(BOTH).is_some() && s.find(words::SKIP_SUB()).is_none());
+    s.point(words::REPLACE());
+    assert!(s.find(words::REPLACE_SUB()).is_some() && s.find(BOTH).is_none());
+    s.point(words::ALREADY_HERE());
+    assert!(s.find(words::SKIP_SUB()).is_some());
+    s.key(Named::ArrowRight);
+    assert!(s.find(BOTH).is_some());
+    s.key(Named::ArrowLeft);
+    assert!(s.find(words::SKIP_SUB()).is_some());
+    // The boxes come after the buttons. After a tick it still waits for an answer.
+    s.key(Named::ArrowUp);
+    s.key(Named::Space);
+    assert!(s.app.repeats.window.is_some());
+    s.click(words::SKIP());
+    assert_eq!(s.app.prefs.repeats, crate::prefs::Repeats::Skip);
 }
 
 #[test]
@@ -742,6 +767,7 @@ fn z71_a_changed_file_offers_the_new_one_and_a_deleted_one_just_comes() {
     from_browser(&mut s, KRITA, KRITA_FILE);
     s.small = true;
     assert!(s.find(words::SITE_IS_NEWER()).is_some() && s.find("591 MB").is_some());
+    assert!(s.find(words::REPLACE_SUB()).is_some());
     s.key(Named::Enter);
     assert_eq!(s.get(100).state, State::Running);
 
