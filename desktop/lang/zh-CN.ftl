@@ -94,11 +94,8 @@ browser = 浏览器
 browser-sub = 扩展会将下载任务和链接交给 ZDM 处理。
 your-browsers = 你的浏览器
 browser-called = 该浏览器的扩展已连接 ZDM。
-browser-silent = 该浏览器的扩展尚未连接。
 extension = 浏览器扩展
-add-extension = 添加到浏览器
 add-extension-sub = 指南中附有每一步的操作说明。
-show-me = 查看指南
 downloads-sub = 新建下载时的默认选项。
 speed-title = 速度
 saving = 保存位置
@@ -244,7 +241,6 @@ new-link = 新链接
 go-on = 继续
 
 ## Settings
-mode = 模式
 light-or-dark = 浅色或深色
 light-or-dark-sub = 默认跟随系统，也可自行选择。
 automatic = 自动

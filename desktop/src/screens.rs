@@ -20,7 +20,7 @@ use crate::server_dialogs::Change;
 use crate::servers::{self, Link, Live, Part, Saved, Status, Way};
 use crate::updates::State;
 use crate::uploads::{Plan, Sending, Step};
-use crate::{console, health, look, many, sync};
+use crate::{console, health, look, many, server_switch, sync};
 
 pub fn app(sample: Sample, size: Size, light: bool) -> App {
     let mut app = App::new(Ok(Engine::Sample(Arc::new(sample))), None);
@@ -83,6 +83,8 @@ fn pictures() {
         draw(&main, &name("SidePieces"));
         tell(&mut main, Message::Tab(Tab::Connections));
         draw(&main, &name("SideConnections"));
+        tell(&mut main, Message::Go(Page::Queue(1)));
+        draw(&main, &name("OneQueue"));
 
         let mut several = app(Sample::new(), at(849.0), light);
         tell(&mut several, Message::Held(Modifiers::SHIFT));
@@ -221,6 +223,18 @@ fn pictures() {
         sending.way.sent.store(31_000_000, std::sync::atomic::Ordering::Relaxed);
         on.servers.sending.insert(1, sending);
         draw(&on, &name("ServerUpload"));
+        tell(&mut on, Message::Go(Page::Settings));
+        tell(&mut on, Message::Set(look::Change::Part(look::Part::Servers)));
+        draw(&on, &name("SwitchOn"));
+        tell(&mut on, Message::Switch(server_switch::Message::Off));
+        draw(&on, &name("SwitchAsk"));
+        tell(&mut on, Message::CloseDialog);
+        on.prefs.servers_ending = true;
+        draw(&on, &name("SwitchEnding"));
+        (on.prefs.servers_ending, on.prefs.servers) = (false, false);
+        draw(&on, &name("SwitchOff"));
+        on.prefs.servers = true;
+        tell(&mut on, Message::Go(Page::Server(1)));
         on.files_over = true;
         draw(&on, &name("ServerDrop"));
         on.files_over = false;

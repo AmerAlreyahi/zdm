@@ -102,14 +102,22 @@ browser = Browser
 browser-sub = The extension hands downloads and links to ZDM.
 your-browsers = Your browsers
 browser-called = Its extension has reached ZDM.
-browser-silent = Its extension has not called yet.
+your-browsers-sub = A download you press there opens in ZDM.
 extension = The extension
-add-extension = Add it to a browser
+extension-sub = It only hands downloads to ZDM.
+not-working = Something not working?
 add-extension-sub = The guide shows each step.
-show-me = Show me how
+open-guide = Open the guide
 downloads-sub = What a new download starts with.
 speed-title = Speed
+speed-title-sub = For every new download.
 saving = Saving
+saving-sub = Where finished files go.
+appearance-sub = How ZDM looks and moves.
+general-sub = How ZDM talks and moves.
+less-movement = Less movement
+less-movement-sub = Nothing slides or fades.
+themes = Themes
 connections-each = Connections for each link
 connections-sub = ZDM uses fewer when a site allows fewer.
 at-once-all = Downloads at the same time
@@ -124,6 +132,7 @@ sort-sub = Programs, Archives, Video and so on, each in a folder of its own.
 
 ## Rules for sites
 rules = Rules for a site
+rules-sub = What the files of a site always do.
 add-rule = Add a rule
 new-rule = New rule for a site
 edit-rule = Change the rule
@@ -148,6 +157,8 @@ newest = You have the newest version.
 look-now = Look now
 look-for-updates = Look for updates
 once-a-day = Once a day. Nothing about you is sent.
+every-day = Once a day.
+nothing-sent = Nothing about you is sent.
 open-zdm = Open ZDM
 add-copied = Add the copied link
 quit = Quit ZDM
@@ -252,7 +263,6 @@ new-link = New link
 go-on = Go on
 
 ## Settings
-mode = Mode
 light-or-dark = Light or dark
 light-or-dark-sub = Follows the computer unless you choose.
 automatic = Automatic
@@ -261,6 +271,38 @@ light = Light
 at-night = At night
 by-day = By day
 remove-arrived = It has just finished. It leaves the list, and the file stays where it is.
+
+## Servers and other PCs, on or off
+servers-tab-sub = Servers and other PCs, on or off.
+servers-and-pcs = Servers and other PCs
+turn-on = Turn on
+turn-off = Turn off
+keep-on = Keep on
+your-servers = Your servers
+your-servers-sub = Also a PC of yours that runs ZDM Server.
+servers-off-sub = ZDM is a download manager only. It connects to no server.
+when-on = What you get when it’s on
+on-open = Open your servers
+on-open-sub = See, send and get files over SFTP, FTPS, WebDAV and S3.
+on-sync = Keep folders the same
+on-sync-sub = Sync a folder here with one on a server.
+on-far = Download elsewhere
+on-far-sub = A PC with ZDM Server goes on while this one is off.
+servers-still-sub = They come back as you left them, with their passwords.
+servers-off-title = Turn off servers and other PCs?
+terminal-ends = A terminal is still open. It will be closed.
+finish-first = Finish them first
+finish-first-sub = Servers turn off by themselves after that.
+stop-now = Stop them now
+stops-downloads = Downloads keep what they have, and go on when you resume them.
+stops-uploads = What was being sent has to be sent again.
+stops-both = Downloads keep what they have. What was being sent has to be sent again.
+nothing-changed-there = Nothing on the servers is changed or deleted.
+sites-go-on = Downloads from websites go on as usual.
+off-when-done = Turn off when they finish
+servers-are-off = Turn servers on in the settings, and it goes on by itself.
+
+## Servers
 only-web = ZDM takes only links that begin with http:// or https:// from outside.
 servers = Servers
 add-server = Add a server
@@ -672,6 +714,34 @@ fastest = Fastest { $fast }, slowest { $slow }
 range = { $from } to { $to }
 on-average = { $speed } on average
 remove-title = Remove { $name }?
+add-to = Add to { $browser }
+store-page = Opens its store page: { $store }.
+servers-here = { $all } saved, { $open } connected. They have their place in the sidebar.
+servers-ending =
+    { $count ->
+        [one] Turns off when { $count } file has arrived.
+       *[other] Turns off when { $count } files have arrived.
+    }
+servers-still =
+    { $count ->
+        [one] { $count } server is still saved
+       *[other] { $count } servers are still saved
+    }
+servers-stay =
+    { $count ->
+        [one] Your server and its password stay saved on this PC.
+       *[other] Your { $count } servers and their passwords stay saved on this PC.
+    }
+still-moving =
+    { $count ->
+        [one] { $count } file is still moving with { $name }.
+       *[other] { $count } files are still moving with { $name }.
+    }
+still-moving-many =
+    { $count ->
+        [one] { $count } file is still moving with { $servers } servers.
+       *[other] { $count } files are still moving with { $servers } servers.
+    }
 themes-count = One look for the night, one for the day. { $count } to choose from.
 servers-saved = { $all } saved, { $open } open. Passwords stay in this computer’s own password store.
 connected-as = { $user } on { $host }

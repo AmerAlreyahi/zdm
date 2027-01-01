@@ -605,7 +605,8 @@ fn the_browser_hands_a_download_over() {
     assert!(s.app.prefs.browsers.contains("Firefox"));
     s.tell(Message::Go(Page::Settings));
     s.click(words::BROWSER());
-    assert!(s.find(words::CONNECTED()).is_some() && s.find(words::NOT_CONNECTED()).is_some());
+    assert!(s.find(words::CONNECTED()).is_some() && s.find("Add to Firefox").is_none());
+    assert!(s.find("Add to Chrome").is_some() && s.find("Add to Edge").is_some());
     let _ = s.begin(Message::Quit);
     assert!(matches!(ask(&mut s, add("https://a.example/2")), Answer::No { .. }), "the browser keeps it");
 }
@@ -1586,4 +1587,101 @@ fn z36_an_invitation_is_all_one_needs() {
     assert!(!format!("{:?}", s.app.servers.all).contains("bbbb"));
     drop(s.app.remove_server(2));
     assert!(!std::path::Path::new(file).exists());
+}
+
+/// The tab of the settings with the servers.
+fn servers_tab(s: &mut Stage) {
+    s.tell(Message::Go(Page::Settings));
+    s.tell(Message::Set(crate::look::Change::Part(crate::look::Part::Servers)));
+}
+
+fn on_the_server(s: &mut Stage, id: u64, state: State) {
+    s.sample.edit(Id(id), |d| {
+        d.url = "sftp://me@nas.example:22/a.iso".into();
+        (d.state, d.problem) = (state, None);
+    });
+    s.tell(Message::Tick);
+}
+
+#[test]
+fn z26_without_servers_zdm_is_a_download_manager_only() {
+    let (mut s, server) = with_a_server();
+    s.click(words::IT_MATCHES());
+    servers_tab(&mut s);
+    assert!(s.find("1 saved, 1 connected. They have their place in the sidebar.").is_some());
+    // Nothing moves, so nothing is asked.
+    s.click(words::TURN_OFF());
+    assert!(!s.app.prefs.servers && s.app.dialog.is_none() && !s.app.servers.is_open(1));
+    assert!(s.find(words::SERVERS_OFF_SUB()).is_some() && s.find("1 server is still saved").is_some());
+    // No way leads to them any more, and none is opened for a download that waits for one.
+    for page in [Page::Servers, Page::Server(1)] {
+        s.tell(Message::Go(page));
+        assert_eq!(s.app.page, Page::List(None));
+    }
+    server.heard.lock().unwrap().clear();
+    s.sample.edit(Id(1), |d| {
+        d.url = "sftp://me@nas.example:22/a.iso".into();
+        (d.state, d.problem) = (State::NeedsYou, Some(zdm_protocol::Problem::SignIn));
+    });
+    s.tell(Message::Tick);
+    s.tell(Message::Go(Page::One(Id(1))));
+    assert!(s.find(words::SERVERS_ARE_OFF()).is_some());
+    assert!(s.app.servers.live.is_empty() && server.heard.lock().unwrap().is_empty());
+    // On again, everything is as it was, and what waited goes on.
+    servers_tab(&mut s);
+    s.click(words::TURN_ON());
+    assert!(s.app.prefs.servers && s.app.servers.is_open(1));
+    assert_eq!(*server.heard.lock().unwrap(), ["right"], "the password was still there");
+    assert_ne!(s.get(1).state, State::NeedsYou);
+}
+
+#[test]
+fn z26_servers_go_off_when_the_last_file_has_arrived() {
+    let (mut s, _) = with_a_server();
+    s.click(words::IT_MATCHES());
+    on_the_server(&mut s, 1, State::Running);
+    servers_tab(&mut s);
+    s.click(words::TURN_OFF());
+    assert!(s.find("1 file is still moving with nas.example.").is_some());
+    s.click(words::OFF_WHEN_DONE());
+    assert!(s.app.prefs.servers && s.app.prefs.servers_ending && s.app.dialog.is_none());
+    assert!(s.find("Turns off when 1 file has arrived.").is_some());
+    // It can be taken back until then.
+    s.click(words::KEEP_ON());
+    assert!(s.app.prefs.servers && !s.app.prefs.servers_ending);
+    s.click(words::TURN_OFF());
+    s.click(words::OFF_WHEN_DONE());
+    on_the_server(&mut s, 1, State::Done);
+    assert!(!s.app.prefs.servers && !s.app.prefs.servers_ending && !s.app.servers.is_open(1));
+}
+
+#[test]
+fn z26_servers_go_off_at_once_when_somebody_says_so() {
+    let (mut s, _) = with_a_server();
+    s.click(words::IT_MATCHES());
+    on_the_server(&mut s, 1, State::Running);
+    let others: Vec<u64> = s.app.list.iter().filter(|d| d.state == State::Running).map(|d| d.id.0).collect();
+    servers_tab(&mut s);
+    s.click(words::TURN_OFF());
+    s.click(words::STOP_NOW());
+    assert!(s.app.prefs.servers, "only chosen yet");
+    s.tell(Message::Switch(crate::server_switch::Message::Sure));
+    s.tell(Message::Tick);
+    assert!(!s.app.prefs.servers && s.get(1).state == State::Paused);
+    for id in others.into_iter().filter(|id| *id != 1) {
+        assert_eq!(s.get(id).state, State::Running, "a website has nothing to do with it");
+    }
+}
+
+#[test]
+fn z26_an_open_terminal_is_said_before_it_ends() {
+    let (mut s, _) = with_a_server();
+    s.click(words::IT_MATCHES());
+    s.click(words::TERMINAL());
+    servers_tab(&mut s);
+    s.click(words::TURN_OFF());
+    assert!(s.app.prefs.servers && s.find(words::TERMINAL_ENDS()).is_some());
+    assert!(s.find(words::FINISH_FIRST()).is_none(), "there is nothing to wait for");
+    s.tell(Message::Switch(crate::server_switch::Message::Sure));
+    assert!(!s.app.prefs.servers && s.app.servers.consoles.is_empty());
 }

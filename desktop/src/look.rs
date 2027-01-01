@@ -1,36 +1,39 @@
 //! Settings: what a new download starts with, how the window looks, and updates.
-use iced::widget::{Column, Row, column, container, row};
-use iced::{Alignment, Element, Task};
-use zdm_ui_kit::{Button, Field, Icon, Kind, THEMES, Theme, Tone, dim, gap};
+use iced::widget::{Column, Row, Space, column, container, row};
+use iced::{Alignment, Element, Length, Task};
+use zdm_ui_kit::{Button, Field, Icon, Kind, THEMES, Theme, Tone, dim, gap, set_still};
 
 use crate::app::{App, Message};
 use crate::prefs::Mode;
-use crate::{lang, rules, updates, words};
+use crate::{lang, rules, server_switch, updates, words};
 
 const IN_A_ROW: usize = 3;
 
-fn section<'a>(app: &App, title: &'a str, body: Element<'a, Message>) -> Element<'a, Message> {
-    let title = container(app.ui.text(title, Kind::Title, app.ui.t.fg)).width(dim::SECTION);
-    row![title, body].spacing(gap::WIDE).into()
+/// What it is about at one side, and what can be changed at the other.
+pub fn section<'a>(
+    app: &App,
+    title: &'a str,
+    below: impl iced::widget::text::IntoFragment<'a>,
+    body: Element<'a, Message>,
+) -> Element<'a, Message> {
+    let ui = app.ui;
+    let says = column![ui.text(title, Kind::Title, ui.t.fg), ui.note(below, Kind::Small, ui.t.fg_3)];
+    row![container(says.spacing(gap::XS)).width(dim::SECTION), body].spacing(gap::WIDE).into()
 }
 
 fn themes(app: &App, light: bool) -> Element<'_, Message> {
     let ui = app.ui;
     let here = if light { &app.prefs.day } else { &app.prefs.night };
     let all: Vec<&'static Theme> = THEMES.iter().filter(|t| t.light == light).collect();
-    let swatch = |t: &&'static Theme| {
-        ui.swatch(
-            t,
-            words::theme(t.key),
-            words::APP(),
-            words::DOWNLOADS(),
-            t.key == here,
-            Message::Theme(t.key),
-        )
-    };
-    let rows =
-        all.chunks(IN_A_ROW).map(|some| Row::with_children(some.iter().map(swatch)).spacing(gap::M).into());
-    ui.card(Column::with_children(rows).spacing(gap::PAGE)).into()
+    let swatch = |t: &&'static Theme| ui.swatch(t, words::theme(t.key), t.key == here, Message::Theme(t.key));
+    let rows = all.chunks(IN_A_ROW).map(|some| {
+        // An empty place keeps the others in their columns.
+        let empty = (some.len()..IN_A_ROW).map(|_| Space::new().width(Length::Fill).into());
+        Row::with_children(some.iter().map(swatch).chain(empty)).spacing(gap::M).into()
+    });
+    let title = if light { words::BY_DAY() } else { words::AT_NIGHT() };
+    let rows = Column::with_children(rows).spacing(gap::M);
+    column![ui.text(title, Kind::SmallMedium, ui.t.fg_2), rows].spacing(gap::M).into()
 }
 
 /// The parts of the settings.
@@ -40,6 +43,7 @@ pub enum Part {
     Downloads,
     Appearance,
     Browser,
+    Servers,
     Updates,
 }
 
@@ -53,6 +57,7 @@ pub enum Change {
     Browsed(Option<String>),
     Sort(bool),
     Language(Option<&'static str>),
+    Still(bool),
 }
 
 const MB: f64 = 1_000_000.0;
@@ -88,6 +93,12 @@ pub fn update(app: &mut App, change: Change) -> Task<Message> {
             app.save_prefs();
             return Task::none();
         }
+        Change::Still(on) => {
+            app.prefs.still = on;
+            set_still(on);
+            app.save_prefs();
+            return Task::none();
+        }
         Change::Sort(on) => {
             app.prefs.sort = on;
             app.save_prefs();
@@ -119,7 +130,7 @@ pub fn update(app: &mut App, change: Change) -> Task<Message> {
     Task::none()
 }
 
-fn line<'a>(
+pub fn line<'a>(
     app: &App,
     title: &'a str,
     below: impl iced::widget::text::IntoFragment<'a>,
@@ -174,11 +185,16 @@ fn downloads(app: &App) -> Element<'_, Message> {
         ),
     ];
     column![
-        section(app, words::SPEED_TITLE(), ui.card(speed.spacing(gap::PAGE)).into()),
+        section(
+            app,
+            words::SPEED_TITLE(),
+            words::SPEED_TITLE_SUB(),
+            ui.card(speed.spacing(gap::PAGE)).into()
+        ),
         ui.rule(),
-        section(app, words::SAVING(), ui.card(saving.spacing(gap::PAGE)).into()),
+        section(app, words::SAVING(), words::SAVING_SUB(), ui.card(saving.spacing(gap::PAGE)).into()),
         ui.rule(),
-        section(app, words::RULES(), ui.card(rules::list(app)).into()),
+        section(app, words::RULES(), words::RULES_SUB(), ui.card(rules::list(app)).into()),
     ]
     .spacing(gap::PAGE)
     .into()
@@ -193,21 +209,12 @@ impl std::fmt::Display for Speaks {
     }
 }
 
-/// Nothing to choose while there is only one.
-fn language(app: &App) -> Option<Element<'_, Message>> {
+fn language(app: &App) -> Element<'_, Message> {
     let mut all = vec![Speaks(None, words::LANGUAGE_OF_COMPUTER())];
     all.extend(lang::ALL.iter().map(|l| Speaks(Some(l.code), l.name)));
     let now = all.iter().find(|s| s.0 == app.prefs.language.as_deref()).or(all.first()).cloned();
-    let several = lang::ALL.len() > 1;
-    several.then(|| {
-        let pick = app.ui.select(all, now, |s: Speaks| Message::Set(Change::Language(s.0)));
-        let pick = container(pick).width(dim::SETTING);
-        section(
-            app,
-            words::LANGUAGE(),
-            app.ui.card(line(app, words::LANGUAGE(), words::LANGUAGE_SUB(), pick)).into(),
-        )
-    })
+    let pick = app.ui.select(all, now, |s: Speaks| Message::Set(Change::Language(s.0)));
+    line(app, words::LANGUAGE(), words::LANGUAGE_SUB(), container(pick).width(dim::SETTING))
 }
 
 fn appearance(app: &App) -> Element<'_, Message> {
@@ -218,49 +225,77 @@ fn appearance(app: &App) -> Element<'_, Message> {
         mode(words::DARK(), Mode::Dark),
         mode(words::LIGHT(), Mode::Light),
     ]);
-    let speaks = language(app).map(|choice| column![choice, ui.rule()].spacing(gap::PAGE));
+    let still = ui.switch(app.prefs.still, Message::Set(Change::Still(!app.prefs.still)));
+    let general = column![
+        language(app),
+        ui.rule(),
+        line(app, words::LIGHT_OR_DARK(), words::LIGHT_OR_DARK_SUB(), modes),
+        ui.rule(),
+        line(app, words::LESS_MOVEMENT(), words::LESS_MOVEMENT_SUB(), still),
+    ];
+    let all = column![themes(app, false), themes(app, true)].spacing(gap::PAGE);
     column![
-        speaks,
-        section(
-            app,
-            words::MODE(),
-            ui.card(line(app, words::LIGHT_OR_DARK(), words::LIGHT_OR_DARK_SUB(), modes)).into()
-        ),
+        section(app, words::GENERAL(), words::GENERAL_SUB(), ui.card(general.spacing(gap::PAGE)).into()),
         ui.rule(),
-        section(app, words::AT_NIGHT(), themes(app, false)),
-        ui.rule(),
-        section(app, words::BY_DAY(), themes(app, true)),
+        section(app, words::THEMES(), words::themes(THEMES.len()), all.into()),
     ]
     .spacing(gap::PAGE)
     .into()
 }
 
-/// As the extension calls them.
-const BROWSERS: [&str; 3] = ["Chrome", "Edge", "Firefox"];
+/// A browser as the extension calls it, and where the extension for it lives.
+struct Browser {
+    name: &'static str,
+    whole: &'static str,
+    store: &'static str,
+    page: &'static str,
+}
+
+const BROWSERS: [Browser; 3] = [
+    Browser {
+        name: "Chrome",
+        whole: "Google Chrome",
+        store: "Chrome Web Store",
+        page: "https://chromewebstore.google.com/detail/gcpganeamoaamckajfnokpnfmdjmpepc",
+    },
+    Browser {
+        name: "Edge",
+        whole: "Microsoft Edge",
+        store: "Microsoft Edge Add-ons",
+        page: "https://microsoftedge.microsoft.com/addons/detail/zero-download-manager/fcbebdhoafdmehjcndagkhdlncocabaj",
+    },
+    Browser {
+        name: "Firefox",
+        whole: "Mozilla Firefox",
+        store: "Firefox Add-ons",
+        page: "https://addons.mozilla.org/en-US/firefox/addon/zero-download-manager/",
+    },
+];
 const HOW: &str = "https://github.com/AmerAlreyahi/zdm/blob/main/docs/GUIDE.md#the-browser-extension";
 
 fn browsers(app: &App) -> Element<'_, Message> {
     let ui = app.ui;
     let mut all = Column::new().spacing(gap::PAGE);
-    for (n, name) in BROWSERS.into_iter().enumerate() {
+    for (n, browser) in BROWSERS.iter().enumerate() {
         // An extension can't be seen from outside: ZDM only knows whether it has ever called.
-        let (says, state) = if app.prefs.browsers.contains(name) {
-            (words::BROWSER_CALLED(), ui.status(Icon::Check, words::CONNECTED(), Tone::Good))
+        let (says, state) = if app.prefs.browsers.contains(browser.name) {
+            let called = ui.status(Icon::Check, words::CONNECTED(), Tone::Good);
+            (words::BROWSER_CALLED().to_string(), called)
         } else {
-            (words::BROWSER_SILENT(), ui.text(words::NOT_CONNECTED(), Kind::Small, ui.t.fg_3))
+            let open = Some(Message::OpenPage(browser.page.into()));
+            let add = ui.button(Button::Plain, Some(Icon::Plus), words::add_to(browser.name), open);
+            (words::store_page(browser.store), add)
         };
-        all = all.push((n > 0).then(|| ui.rule())).push(line(app, name, says, state));
+        let one = row![ui.icon(Icon::Globe, dim::ICON, Tone::Plain), line(app, browser.whole, says, state)];
+        all = all.push((n > 0).then(|| ui.rule()));
+        all = all.push(one.spacing(gap::XL).align_y(Alignment::Center));
     }
-    let how =
-        ui.button(Button::Plain, Some(Icon::Link), words::SHOW_ME(), Some(Message::OpenPage(HOW.into())));
+    let guide = ui.button(Button::Plain, None, words::OPEN_GUIDE(), Some(Message::OpenPage(HOW.into())));
+    let guide = line(app, words::NOT_WORKING(), words::ADD_EXTENSION_SUB(), guide);
     column![
-        section(app, words::YOUR_BROWSERS(), ui.card(all).into()),
+        section(app, words::YOUR_BROWSERS(), words::YOUR_BROWSERS_SUB(), ui.card(all).into()),
         ui.rule(),
-        section(
-            app,
-            words::EXTENSION(),
-            ui.card(line(app, words::ADD_EXTENSION(), words::ADD_EXTENSION_SUB(), how)).into()
-        ),
+        section(app, words::EXTENSION(), words::EXTENSION_SUB(), ui.card(guide).into()),
     ]
     .spacing(gap::PAGE)
     .into()
@@ -269,11 +304,13 @@ fn browsers(app: &App) -> Element<'_, Message> {
 pub fn view(app: &App) -> Element<'_, Message> {
     let ui = app.ui;
     let (says, page) = match app.settings_part {
-        Part::Downloads => (words::DOWNLOADS_SUB().to_string(), downloads(app)),
-        Part::Appearance => (words::themes(THEMES.len()), appearance(app)),
-        Part::Browser => (words::BROWSER_SUB().to_string(), browsers(app)),
+        Part::Downloads => (words::DOWNLOADS_SUB(), downloads(app)),
+        Part::Appearance => (words::APPEARANCE_SUB(), appearance(app)),
+        Part::Browser => (words::BROWSER_SUB(), browsers(app)),
+        Part::Servers => (words::SERVERS_TAB_SUB(), server_switch::settings(app)),
         Part::Updates => {
-            (words::ONCE_A_DAY().to_string(), section(app, words::UPDATES(), updates::settings(app)))
+            let all = updates::settings(app);
+            (words::ONCE_A_DAY(), section(app, words::UPDATES(), words::NOTHING_SENT(), all))
         }
     };
     let part = |words, part| (words, app.settings_part == part, Message::Set(Change::Part(part)));
@@ -281,6 +318,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
         part(words::DOWNLOADS(), Part::Downloads),
         part(words::APPEARANCE(), Part::Appearance),
         part(words::BROWSER(), Part::Browser),
+        part(words::SERVERS(), Part::Servers),
         part(words::UPDATES(), Part::Updates),
     ]);
     let head =

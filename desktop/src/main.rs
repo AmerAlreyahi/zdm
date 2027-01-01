@@ -27,6 +27,7 @@ mod sample;
 #[cfg(test)]
 mod screens;
 mod server_dialogs;
+mod server_switch;
 mod server_view;
 mod servers;
 #[cfg(test)]

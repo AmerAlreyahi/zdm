@@ -94,11 +94,8 @@ browser = Navegador
 browser-sub = A extensão envia downloads e links para o ZDM.
 your-browsers = Seus navegadores
 browser-called = A extensão dele já se conectou ao ZDM.
-browser-silent = A extensão dele ainda não se conectou.
 extension = A extensão
-add-extension = Adicionar a um navegador
 add-extension-sub = O guia mostra cada passo.
-show-me = Mostrar como
 downloads-sub = Com o que um novo download começa.
 speed-title = Velocidade
 saving = Salvamento
@@ -244,7 +241,6 @@ new-link = Novo link
 go-on = Continuar
 
 ## Settings
-mode = Modo
 light-or-dark = Claro ou escuro
 light-or-dark-sub = Segue o computador, a menos que você escolha.
 automatic = Automático

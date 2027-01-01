@@ -94,11 +94,8 @@ browser = ブラウザ
 browser-sub = 拡張機能からダウンロードやリンクをZDMに引き渡します。
 your-browsers = お使いのブラウザ
 browser-called = 拡張機能からZDMへの接続を確認済みです。
-browser-silent = 拡張機能からの応答がまだありません。
 extension = 拡張機能
-add-extension = ブラウザに追加
 add-extension-sub = 手順はガイドで確認できます。
-show-me = 手順を見る
 downloads-sub = 新しいダウンロードの初期設定です。
 speed-title = 速度
 saving = 保存
@@ -244,7 +241,6 @@ new-link = 新しいリンク
 go-on = 続ける
 
 ## Settings
-mode = モード
 light-or-dark = ライト / ダーク
 light-or-dark-sub = 選ばない場合はコンピューターの設定に従います。
 automatic = 自動

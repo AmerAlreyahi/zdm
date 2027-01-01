@@ -94,11 +94,8 @@ browser = Browser
 browser-sub = Ekstensi meneruskan unduhan dan tautan ke ZDM.
 your-browsers = Browser Anda
 browser-called = Ekstensinya sudah terhubung ke ZDM.
-browser-silent = Ekstensinya belum terhubung.
 extension = Ekstensi
-add-extension = Tambahkan ke browser
 add-extension-sub = Panduan menampilkan tiap langkahnya.
-show-me = Tunjukkan caranya
 downloads-sub = Setelan awal untuk unduhan baru.
 speed-title = Kecepatan
 saving = Penyimpanan
@@ -244,7 +241,6 @@ new-link = Tautan baru
 go-on = Lanjutkan
 
 ## Settings
-mode = Mode
 light-or-dark = Terang atau gelap
 light-or-dark-sub = Mengikuti komputer kecuali Anda memilih sendiri.
 automatic = Otomatis

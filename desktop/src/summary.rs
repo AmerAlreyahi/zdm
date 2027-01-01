@@ -145,8 +145,8 @@ fn docks<'a>(ui: Ui, space: f32) -> Element<'a, Message> {
     .into()
 }
 
-fn warning<'a>(ui: Ui, d: &Download) -> Option<Element<'a, Message>> {
-    d.problem.as_ref().map(|p| ui.notice(words::problem(p), Tone::Warn))
+fn warning<'a>(app: &App, d: &Download) -> Option<Element<'a, Message>> {
+    d.problem.as_ref().map(|p| app.ui.notice(app.why(p), Tone::Warn))
 }
 
 /// The main button for one download.
@@ -167,7 +167,7 @@ pub fn side<'a>(app: &App, chosen: &[&'a Download]) -> Element<'a, Message> {
     let head = row![says, docks(ui, gap::NONE)].align_y(Alignment::Center);
     let tab: Element<'a, Message> = match app.tab {
         Tab::General => Column::new()
-            .push(warning(ui, one))
+            .push(warning(app, one))
             .push(Column::with_children(facts(ui, one).into_iter().flatten()))
             .spacing(gap::M)
             .into(),
@@ -214,13 +214,13 @@ pub fn bottom<'a>(app: &App, chosen: &[&'a Download]) -> Element<'a, Message> {
     let tab: Element<'a, Message> = match app.tab {
         // The page of the download has the rest.
         Tab::General if small => {
-            Column::new().push(numbers(ui, &[one], 2)).push(warning(ui, one)).spacing(gap::L).into()
+            Column::new().push(numbers(ui, &[one], 2)).push(warning(app, one)).spacing(gap::L).into()
         }
         Tab::General => {
             let [place, when] = facts(ui, one).map(|side| Column::with_children(side).width(Length::Fill));
             Column::new()
                 .push(numbers(ui, &[one], 4))
-                .push(warning(ui, one))
+                .push(warning(app, one))
                 .push(row![place, when].spacing(gap::WIDE))
                 .spacing(gap::L)
                 .into()

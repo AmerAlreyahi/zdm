@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use iced::widget::{Column, column, row};
-use iced::{Element, Task};
+use iced::{Alignment, Element, Task};
 use zdm_ui_kit::{Button, Icon, Kind, Tone, gap};
 use zdm_update::{Error, Kind as Installed, Ready, Release, Source};
 
@@ -185,12 +185,12 @@ pub fn settings(app: &App) -> Element<'_, app::Message> {
     ];
     let auto = column![
         ui.text(words::LOOK_FOR_UPDATES(), Kind::Body, ui.t.fg),
-        ui.text(words::ONCE_A_DAY(), Kind::Micro, ui.t.fg_3),
+        ui.text(words::EVERY_DAY(), Kind::Micro, ui.t.fg_3),
     ];
     let on = app.prefs.look_for_updates;
     let rows: Column<'_, _> = column![
         ui.between(
-            version,
+            row![ui.brand(), version].spacing(gap::XL).align_y(Alignment::Center),
             ui.button(Button::Plain, Some(Icon::Refresh), press.0, (!busy).then_some(say(press.1)))
         ),
         ui.rule(),

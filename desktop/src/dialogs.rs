@@ -16,7 +16,7 @@ use crate::queues::{self, Change, Draft};
 use crate::server_dialogs::Far;
 use crate::servers::Saved;
 use crate::uploads::Plan;
-use crate::{format, health, rules, server_dialogs, words};
+use crate::{format, health, rules, server_dialogs, server_switch, words};
 use zdm_terminal::Terminal;
 
 /// The field that gets the cursor when a dialog opens.
@@ -37,6 +37,10 @@ pub enum Dialog {
     Rule(rules::Draft),
     Server(Box<server_dialogs::Draft>),
     RemoveServer(u32),
+    /// Servers are to be turned off while something still moves: now, or when it has arrived?
+    ServersOff {
+        now: bool,
+    },
     /// A name for a new folder on a server, or a new one for what is at `from`.
     Name {
         id: u32,
@@ -256,7 +260,7 @@ impl Dialog {
     }
 
     /// It is about a server.
-    fn of_a_server(&self) -> bool {
+    pub fn of_a_server(&self) -> bool {
         matches!(
             self,
             Self::Server(_)
@@ -468,6 +472,7 @@ pub fn view<'a>(app: &'a App, dialog: &'a Dialog) -> Element<'a, AppMessage> {
         Dialog::Rule(draft) => rules::view(app, to, draft),
         Dialog::Server(draft) => server_dialogs::edit(app, to, draft),
         Dialog::RemoveServer(id) => server_dialogs::remove(app, to, *id),
+        Dialog::ServersOff { now } => server_switch::ask(app, *now),
         Dialog::Name { from, name, .. } => server_dialogs::name(app, to, from.as_deref(), name),
         Dialog::DeleteFiles { id, paths } => server_dialogs::delete(app, to, *id, paths),
         Dialog::StopContainer { id, name } => health::stop(app, *id, name),

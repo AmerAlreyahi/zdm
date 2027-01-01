@@ -94,11 +94,8 @@ browser = Браузер
 browser-sub = Расширение передаёт загрузки и ссылки в ZDM.
 your-browsers = Ваши браузеры
 browser-called = Расширение уже связалось с ZDM.
-browser-silent = Расширение пока не откликалось.
 extension = Расширение
-add-extension = Установить в браузер
 add-extension-sub = Подробная пошаговая инструкция.
-show-me = Показать как
 downloads-sub = С чего начинаются новые загрузки.
 speed-title = Скорость
 saving = Сохранение
@@ -244,7 +241,6 @@ new-link = Новая ссылка
 go-on = Продолжить
 
 ## Settings
-mode = Режим
 light-or-dark = Светлая или тёмная
 light-or-dark-sub = Как в системе, если вы не выбрали другую.
 automatic = Авто

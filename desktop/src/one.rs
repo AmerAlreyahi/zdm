@@ -178,7 +178,7 @@ pub fn view<'a>(app: &'a App, d: &'a Download) -> Element<'a, Message> {
     let page = Column::new()
         .push(ui.crumbs(words::DOWNLOADS(), Message::Go(Page::List(None)), d.name.clone()))
         .push(head.spacing(gap::PAGE).align_y(Alignment::Center))
-        .push(d.problem.as_ref().map(|p| ui.notice(words::problem(p), Tone::Warn)))
+        .push(d.problem.as_ref().map(|p| ui.notice(app.why(p), Tone::Warn)))
         .push(three_in_one(ui, d))
         .push(cards)
         .spacing(gap::PAGE);

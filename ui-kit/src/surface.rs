@@ -4,7 +4,7 @@ use iced::{Alignment, Border, Color, Element, Length, Padding, Point, Shadow, Si
 
 use crate::buttons::Button;
 use crate::glow::{Glow, Look};
-use crate::icons::{Icon, icon};
+use crate::icons::{Icon, icon, logo};
 use crate::mirror::{is_rtl, turned};
 use crate::press::{Press, Row as Line};
 use crate::tokens::{RADIUS, Tokens, dim, gap, inside, mix};
@@ -272,6 +272,11 @@ impl Ui {
             .width(Length::Fill)
             .style(move |_| quad(card, line, RADIUS))
             .into()
+    }
+
+    /// The mark of ZDM, as large as a picture beside two lines.
+    pub fn brand<'a, M: 'a>(self) -> Element<'a, M> {
+        logo(30.0)
     }
 
     /// One word about how something is.

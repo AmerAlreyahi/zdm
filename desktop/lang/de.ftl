@@ -94,11 +94,8 @@ browser = Browser
 browser-sub = Die Erweiterung übergibt Downloads und Links an ZDM.
 your-browsers = Deine Browser
 browser-called = Die Erweiterung hat ZDM erreicht.
-browser-silent = Die Erweiterung hat sich noch nicht gemeldet.
 extension = Die Erweiterung
-add-extension = Zum Browser hinzufügen
 add-extension-sub = Die Anleitung zeigt jeden Schritt.
-show-me = Zeigen, wie es geht
 downloads-sub = Womit ein neuer Download startet.
 speed-title = Tempo
 saving = Speichern
@@ -244,7 +241,6 @@ new-link = Neuer Link
 go-on = Weitermachen
 
 ## Settings
-mode = Modus
 light-or-dark = Hell oder dunkel
 light-or-dark-sub = Folgt dem Computer, sofern du nichts anderes wählst.
 automatic = Automatisch

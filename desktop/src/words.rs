@@ -205,15 +205,23 @@ words! {
     BROWSER,
     BROWSER_SUB,
     YOUR_BROWSERS,
+    YOUR_BROWSERS_SUB,
     BROWSER_CALLED,
-    BROWSER_SILENT,
     EXTENSION,
-    ADD_EXTENSION,
+    EXTENSION_SUB,
+    NOT_WORKING,
     ADD_EXTENSION_SUB,
-    SHOW_ME,
+    OPEN_GUIDE,
     DOWNLOADS_SUB,
     SPEED_TITLE,
+    SPEED_TITLE_SUB,
     SAVING,
+    SAVING_SUB,
+    APPEARANCE_SUB,
+    GENERAL_SUB,
+    LESS_MOVEMENT,
+    LESS_MOVEMENT_SUB,
+    THEMES,
     CONNECTIONS_EACH,
     CONNECTIONS_SUB,
     AT_ONCE_ALL,
@@ -227,6 +235,7 @@ words! {
     SORT_SUB,
     // Rules for sites
     RULES,
+    RULES_SUB,
     ADD_RULE,
     NEW_RULE,
     EDIT_RULE,
@@ -265,6 +274,8 @@ words! {
     LOOK_NOW,
     LOOK_FOR_UPDATES,
     ONCE_A_DAY,
+    EVERY_DAY,
+    NOTHING_SENT,
 }
 
 pub fn version(number: &str) -> String {
@@ -384,7 +395,6 @@ words! {
     NEW_LINK,
     GO_ON,
     // Settings
-    MODE,
     LIGHT_OR_DARK,
     LIGHT_OR_DARK_SUB,
     AUTOMATIC,
@@ -557,6 +567,14 @@ pub fn also_delete(files: usize, size: &str) -> String {
     say!("also-delete", files, size)
 }
 
+pub fn add_to(browser: &str) -> String {
+    say!("add-to", browser)
+}
+
+pub fn store_page(store: &str) -> String {
+    say!("store-page", store)
+}
+
 pub fn themes(count: usize) -> String {
     say!("themes-count", count)
 }
@@ -585,6 +603,63 @@ pub fn problem(problem: &Problem) -> String {
         Problem::SignIn => say!("sign-in-why"),
         Problem::Other { message } => engine(message),
     }
+}
+
+// Servers, on or off
+
+words! {
+    SERVERS_TAB_SUB,
+    SERVERS_AND_PCS,
+    TURN_ON,
+    TURN_OFF,
+    KEEP_ON,
+    YOUR_SERVERS,
+    YOUR_SERVERS_SUB,
+    SERVERS_OFF_SUB,
+    WHEN_ON,
+    ON_OPEN,
+    ON_OPEN_SUB,
+    ON_SYNC,
+    ON_SYNC_SUB,
+    ON_FAR,
+    ON_FAR_SUB,
+    SERVERS_STILL_SUB,
+    SERVERS_OFF_TITLE,
+    TERMINAL_ENDS,
+    FINISH_FIRST,
+    FINISH_FIRST_SUB,
+    STOP_NOW,
+    STOPS_DOWNLOADS,
+    STOPS_UPLOADS,
+    STOPS_BOTH,
+    NOTHING_CHANGED_THERE,
+    SITES_GO_ON,
+    OFF_WHEN_DONE,
+    SERVERS_ARE_OFF,
+}
+
+pub fn servers_here(all: usize, open: usize) -> String {
+    say!("servers-here", all, open)
+}
+
+pub fn servers_ending(count: usize) -> String {
+    say!("servers-ending", count)
+}
+
+pub fn servers_still(count: usize) -> String {
+    say!("servers-still", count)
+}
+
+pub fn servers_stay(count: usize) -> String {
+    say!("servers-stay", count)
+}
+
+pub fn still_moving(count: usize, name: &str) -> String {
+    say!("still-moving", count, name)
+}
+
+pub fn still_moving_many(count: usize, servers: usize) -> String {
+    say!("still-moving-many", count, servers)
 }
 
 // Servers

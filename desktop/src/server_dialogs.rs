@@ -99,10 +99,10 @@ impl std::fmt::Display for Target {
     }
 }
 
-/// Where a link is downloaded to. Nothing to choose without a ZDM Server.
+/// Where a link is downloaded to. Nothing to choose without a ZDM Server, or while servers are off.
 pub fn place<'a>(app: &'a App, to: Say, on: Option<u32>) -> Option<Element<'a, AppMessage>> {
     let mut all = vec![Target { id: None, name: words::THIS_COMPUTER().into() }];
-    let own = app.servers.all.iter().filter(|s| s.is_zdm());
+    let own = app.servers.all.iter().filter(|s| app.prefs.servers && s.is_zdm());
     all.extend(own.map(|s| Target { id: Some(s.id), name: s.name.clone() }));
     let now = all.iter().find(|p| p.id == on).cloned();
     let pick = move |p: Target| to.say(Message::On(p.id));

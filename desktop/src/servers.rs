@@ -85,7 +85,7 @@ impl Saved {
         }
     }
 
-    fn address(&self) -> Address {
+    pub fn address(&self) -> Address {
         Address {
             kind: self.kind,
             host: self.host.clone(),
@@ -101,7 +101,7 @@ impl Saved {
         self.only_files && self.is_known()
     }
 
-    fn is_known(&self) -> bool {
+    pub fn is_known(&self) -> bool {
         match self.kind {
             Protocol::Sftp => self.key.is_some(),
             Protocol::Dav | Protocol::S3 | Protocol::Ftps => true,
@@ -597,6 +597,15 @@ impl Servers {
         Task::future(self.shelf.clone().take(server.address())).discard()
     }
 
+    /// The whole part is turned off. What is saved stays, also what was typed in this run.
+    pub fn close_all(&mut self) -> Task<AppMessage> {
+        let ids: Vec<u32> = self.all.iter().map(|s| s.id).collect();
+        ids.into_iter().for_each(|id| self.end_work(id));
+        self.live.clear();
+        self.quiet.clear();
+        Task::batch(self.all.iter().map(|server| self.hang_up(server)))
+    }
+
     fn close(&mut self, id: u32, status: Status) {
         let turn = self.next(id).turn;
         self.live.insert(id, Live { status, turn, ..Live::default() });
@@ -775,6 +784,9 @@ impl App {
 
     /// Signs in where downloads wait for it, once after the start. A server that was closed by hand stays closed.
     pub fn connect_waiting(&mut self) -> Task<AppMessage> {
+        if !self.prefs.servers {
+            return Task::none();
+        }
         let waits = |s: &&Saved| {
             let to = s.address();
             let stuck = |d: &Download| d.problem == Some(Waiting::SignIn) && shelf::is_on(&d.url, &to);
@@ -798,6 +810,9 @@ impl App {
     }
 
     fn connect_server(&mut self, id: u32) -> Task<AppMessage> {
+        if !self.prefs.servers {
+            return Task::none();
+        }
         let Some(server) = self.servers.get(id).cloned() else { return Task::none() };
         let live = self.servers.next(id);
         live.status = Status::Opening;

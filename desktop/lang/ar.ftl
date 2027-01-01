@@ -98,11 +98,8 @@ browser = المتصفح
 browser-sub = ترسل الإضافة التنزيلات والروابط إلى ZDM.
 your-browsers = متصفحاتك
 browser-called = تواصلت إضافته مع ZDM.
-browser-silent = لم تتصل إضافته بعد.
 extension = الإضافة
-add-extension = أضفها إلى متصفح
 add-extension-sub = يوضّح الدليل كل خطوة.
-show-me = أرني كيف
 downloads-sub = ما يبدأ به كل تنزيل جديد.
 speed-title = السرعة
 saving = الحفظ
@@ -248,7 +245,6 @@ new-link = رابط جديد
 go-on = متابعة
 
 ## Settings
-mode = الوضع
 light-or-dark = فاتح أم داكن
 light-or-dark-sub = يتبع الجهاز ما لم تختر غير ذلك.
 automatic = تلقائي

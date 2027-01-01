@@ -22,7 +22,9 @@ use crate::prefs::{Branch, Dock, Mode, Prefs};
 use crate::queues::Draft;
 use crate::servers::{self, Servers};
 use crate::updates::{self, Updates};
-use crate::{console, format, health, look, prefs, rules, sync, system, tray, uploads, view, words};
+use crate::{
+    console, format, health, look, prefs, rules, server_switch, sync, system, tray, uploads, view, words,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
@@ -147,6 +149,8 @@ pub enum Message {
     AskQueue(Option<u32>),
     AskRule(Option<usize>),
     Servers(servers::Message),
+    /// The whole part with the servers, on or off.
+    Switch(server_switch::Message),
     Uploads(uploads::Message),
     Console(console::Message),
     Health(health::Message),
@@ -328,6 +332,7 @@ impl App {
             fixed_now: None,
         };
         app.chosen.step(true, How::Only, &app.shown_ids());
+        zdm_ui_kit::set_still(app.prefs.still);
         app.limit = look::limit_words(app.settings.down_limit);
         app
     }
@@ -675,6 +680,15 @@ impl App {
     }
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
+        let task = self.hear(message);
+        let task = Task::batch([task, self.end_servers()]);
+        if !self.prefs.servers && matches!(self.page, Page::Servers | Page::Server(_)) {
+            self.page = Page::List(None);
+        }
+        task
+    }
+
+    fn hear(&mut self, message: Message) -> Task<Message> {
         let beside_the_menu = matches!(
             message,
             Message::Tick
@@ -891,6 +905,7 @@ impl App {
                 return iced::widget::operation::focus(dialogs::FIRST);
             }
             Message::Servers(message) => return self.update_servers(message),
+            Message::Switch(message) => return self.switch_servers(message),
             Message::Uploads(message) => return self.update_uploads(message),
             Message::Console(message) => return self.update_console(message),
             Message::Health(message) => return self.update_health(message),

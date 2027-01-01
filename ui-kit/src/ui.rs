@@ -246,6 +246,15 @@ impl Ui {
             .into()
     }
 
+    /// How something is, where its name stands beside. What it means stands there in words too.
+    pub fn dot<'a, M: 'a>(self, tone: Tone) -> Element<'a, M> {
+        const SIDE: f32 = 6.0;
+        let ink = self.tone(tone);
+        container(Space::new().width(SIDE).height(SIDE))
+            .style(move |_| container::background(ink).border(Border::default().rounded(SIDE / 2.0)))
+            .into()
+    }
+
     // ---- layout ----
 
     /// The rows of a list. Each belongs to what it shows, not to its place: when one leaves, a finger that is

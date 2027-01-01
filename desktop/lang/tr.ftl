@@ -94,11 +94,8 @@ browser = Tarayıcı
 browser-sub = Eklenti, indirmeleri ve linkleri ZDM’ye aktarır.
 your-browsers = Tarayıcılarınız
 browser-called = Eklentisi ZDM’ye ulaştı.
-browser-silent = Eklentisi henüz bağlanmadı.
 extension = Eklenti
-add-extension = Tarayıcıya ekleyin
 add-extension-sub = Rehber her adımı gösterir.
-show-me = Adımları göster
 downloads-sub = Yeni bir indirme bu ayarlarla başlar.
 speed-title = Hız
 saving = Kaydetme
@@ -244,7 +241,6 @@ new-link = Yeni link
 go-on = Devam et
 
 ## Settings
-mode = Mod
 light-or-dark = Açık veya koyu
 light-or-dark-sub = Siz seçmezseniz bilgisayarı izler.
 automatic = Otomatik

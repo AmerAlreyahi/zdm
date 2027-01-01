@@ -159,12 +159,7 @@ impl Ui {
         let t = self.t;
         let (mark, about) = match twig.mark {
             Mark::Icon(glyph) => (icon(glyph, MARK, twig.on.then_some(t.accent)), None),
-            Mark::Dot(tone, about) => {
-                let ink = self.tone(tone);
-                let dot = container(Space::new()).width(6).height(6);
-                let dot = dot.style(move |_| container::background(ink).border(Border::default().rounded(3)));
-                (container(dot).center(MARK).into(), Some(about))
-            }
+            Mark::Dot(tone, about) => (container(self.dot(tone)).center(MARK).into(), Some(about)),
         };
         let kind = if twig.on { Kind::SmallMedium } else { Kind::Small };
         let line = row![mark, container(self.cut(twig.label, kind, None)).width(Length::Fill)]
