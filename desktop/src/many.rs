@@ -238,6 +238,9 @@ impl App {
             return Task::none();
         }
         self.close_dialog();
+        if new.iter().any(|new| self.engine.like(new).is_some()) {
+            return self.bring(new);
+        }
         let engine = self.engine.clone();
         let add = async move {
             let (mut failed, all) = (0, new.len());

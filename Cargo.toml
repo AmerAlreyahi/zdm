@@ -61,6 +61,11 @@ keyring = { version = "3", default-features = false, features = [
 ] }
 # The icon beside the clock.
 ksni = "0.4"
+# What is said beside it. ZDM's other libraries bring both of these along anyway.
+zbus = { version = "6.8", default-features = false, features = ["proxy", "tokio"] }
+windows = { version = "0.62", default-features = false, features = [
+  "std", "Data_Xml_Dom", "Foundation", "UI_Notifications",
+] }
 # The icons the system has for files.
 file_icon_provider = "1"
 tray-icon = { version = "0.29", default-features = false }

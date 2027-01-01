@@ -4,7 +4,7 @@ use iced::{Alignment, Element, Task};
 use zdm_ui_kit::{Button, Field, Icon, Kind, THEMES, Theme, Tone, dim, gap};
 
 use crate::app::{App, Message};
-use crate::prefs::Mode;
+use crate::prefs::{Mode, Repeats};
 use crate::{lang, rules, updates, words};
 
 const IN_A_ROW: usize = 3;
@@ -52,6 +52,8 @@ pub enum Change {
     Browse,
     Browsed(Option<String>),
     Sort(bool),
+    Repeats(Repeats),
+    Notices(bool),
     Language(Option<&'static str>),
 }
 
@@ -90,6 +92,16 @@ pub fn update(app: &mut App, change: Change) -> Task<Message> {
         }
         Change::Sort(on) => {
             app.prefs.sort = on;
+            app.save_prefs();
+            return Task::none();
+        }
+        Change::Repeats(what) => {
+            app.prefs.repeats = what;
+            app.save_prefs();
+            return Task::none();
+        }
+        Change::Notices(on) => {
+            app.prefs.notices = on;
             app.save_prefs();
             return Task::none();
         }
@@ -163,6 +175,9 @@ fn downloads(app: &App) -> Element<'_, Message> {
         line(app, words::SPEED_LIMIT(), limit_says, limit.spacing(gap::M).align_y(Alignment::Center)),
     ];
     let choose = ui.button(Button::Plain, Some(Icon::Folder), words::CHOOSE(), Some(say(Change::Browse)));
+    let does = [Repeats::Ask, Repeats::Skip, Repeats::Replace, Repeats::KeepBoth].map(Does);
+    let now = Does(app.prefs.repeats);
+    let repeats = ui.select(does.to_vec(), Some(now), move |does: Does| say(Change::Repeats(does.0)));
     let saving = column![
         line(app, words::FOLDER(), app.settings.folder.as_str(), choose),
         ui.rule(),
@@ -171,6 +186,15 @@ fn downloads(app: &App) -> Element<'_, Message> {
             words::SORT(),
             words::SORT_SUB(),
             ui.switch(app.prefs.sort, say(Change::Sort(!app.prefs.sort)))
+        ),
+        ui.rule(),
+        line(app, words::REPEATS(), words::REPEATS_SUB(), container(repeats).width(dim::SETTING)),
+        ui.rule(),
+        line(
+            app,
+            words::NOTICES(),
+            words::NOTICES_SUB(),
+            ui.switch(app.prefs.notices, say(Change::Notices(!app.prefs.notices)))
         ),
     ];
     column![
@@ -182,6 +206,20 @@ fn downloads(app: &App) -> Element<'_, Message> {
     ]
     .spacing(gap::PAGE)
     .into()
+}
+
+#[derive(Clone, PartialEq)]
+struct Does(Repeats);
+
+impl std::fmt::Display for Does {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self.0 {
+            Repeats::Ask => words::ASK_ME(),
+            Repeats::Skip => words::SKIP(),
+            Repeats::Replace => words::REPLACE(),
+            Repeats::KeepBoth => words::KEEP_BOTH(),
+        })
+    }
 }
 
 #[derive(Clone, PartialEq)]

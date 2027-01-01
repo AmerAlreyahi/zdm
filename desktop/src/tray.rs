@@ -11,8 +11,8 @@ use crate::words;
 
 static PRESSED: Mutex<Option<UnboundedSender<Message>>> = Mutex::new(None);
 
-/// Called by the thread of the icon.
-fn press(message: Message) {
+/// Called by the thread of the icon, and by a notice that was clicked.
+pub fn press(message: Message) {
     if let Some(window) = &*PRESSED.lock().unwrap_or_else(PoisonError::into_inner) {
         let _ = window.unbounded_send(message);
     }

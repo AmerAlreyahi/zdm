@@ -165,6 +165,56 @@ impl Ui {
             .into()
     }
 
+    /// An answer as high as two lines: what happens, and what comes of it. The window moves the mark with the arrow
+    /// keys, so it isn't reached with Tab like other buttons.
+    pub fn answer<'a, M: Clone + 'a>(
+        self,
+        glyph: Icon,
+        title: &'a str,
+        below: String,
+        marked: bool,
+        press: M,
+    ) -> Element<'a, M> {
+        let t = self.t;
+        let look = if marked { Button::Chosen } else { Button::Plain };
+        let says = iced::widget::column![
+            self.text(title, Kind::Strong, t.fg),
+            self.cut(below, Kind::Small, if marked { t.fg_2 } else { t.fg_3 })
+        ];
+        let inside = row![
+            icon(glyph, 18.0, if marked { t.accent } else { t.fg_2 }),
+            container(says).width(Length::Fill),
+            icon(if is_rtl() { Icon::ArrowLeft } else { Icon::Arrow }, dim::ICON, t.fg_3),
+        ];
+        button(container(inside.spacing(gap::PAGE).align_y(Alignment::Center)).center_y(Length::Fill))
+            .padding([0.0, gap::PAGE])
+            .width(Length::Fill)
+            .height(dim::ANSWER)
+            .on_press(press)
+            .style(self.button_style(look, RADIUS))
+            .into()
+    }
+
+    /// A switch below the answers, with its words beside it. The mark of the arrow keys comes here too.
+    pub fn also<'a, M: Clone + 'a>(
+        self,
+        words: impl Into<String>,
+        on: bool,
+        marked: bool,
+        press: M,
+    ) -> Element<'a, M> {
+        let t = self.t;
+        let words = self.cut(words, Kind::Body, if marked { t.fg } else { t.fg_2 });
+        let words = iced::widget::mouse_area(container(words).width(Length::Fill)).on_press(press.clone());
+        container(row![self.switch(on, press), words].spacing(gap::L).align_y(Alignment::Center))
+            .padding([0.0, gap::S])
+            .center_y(dim::CONTROL)
+            .style(move |_| {
+                quad(if marked { t.soft } else { Color::TRANSPARENT }, Color::TRANSPARENT, RADIUS)
+            })
+            .into()
+    }
+
     /// One of several, side by side.
     pub fn choice<'a, M: Clone + 'a>(self, parts: Vec<(String, bool, M)>) -> Element<'a, M> {
         let t = self.t;

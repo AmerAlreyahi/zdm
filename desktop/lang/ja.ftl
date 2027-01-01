@@ -64,6 +64,35 @@ not-understood = ZDMがリクエストを認識できませんでした。古い
 no-such-download = この番号のダウンロードはありません。
 not-running = ZDMは起動していません。
 
+## What came from the browser, and files that are here already
+show = 表示
+started = ダウンロードを開始しました
+was-added = リストに追加しました
+goes-on = ダウンロードを再開しました
+already-runs = すでにダウンロード中です
+already-waits = すでにリストにあります
+already-here = このファイルはすでにあります
+already-here-sub = もう一度ダウンロードしますか？
+site-is-newer = サイトに新しいファイルがあります
+site-is-newer-sub = このファイルは、ダウンロードした後に変更されています。
+yours = 手元のファイル
+on-the-site = サイト上
+newer = 新しい
+skip = スキップ
+skip-sub = 今あるファイルを残し、何もダウンロードしません
+replace-sub = 新しいファイルが完了するまで古いファイルは残ります
+keep-both = 両方残す
+always-this = 常にこの操作を行い、今後は確認しない
+repeats = すでにファイルがあるとき
+repeats-sub = ブラウザから届いたリンクと、自分で追加したリンクが対象です。
+ask-me = 確認する
+notices = ダウンロードの開始を知らせる
+notices-sub = ZDMが前面にないとき、時計のそばに短い通知を表示します。
+started-many = { $count }件のダウンロードを開始しました
+other-named = { $name } という名前の別のファイルがあります
+keep-both-sub = 新しいファイルは { $name } になります
+also-others = 残りの{ $count }件にも同じ操作を行う
+
 ## Many links
 add-many-short = まとめて追加
 add-many = 複数のリンクを追加
@@ -651,6 +680,7 @@ engine-connect-to-this-server-first = 先にこのサーバーへ接続してく
 engine-the-site-is-busy-try = サイトが混雑しています。しばらくしてからもう一度お試しください。
 engine-the-site-didnt-send-the = サイトがファイルを送信しませんでした。
 engine-the-file-couldnt-be-written = フォルダにファイルを書き込めませんでした。
+engine-the-old-file-couldnt-be = 古いファイルを置き換えられませんでした。ファイルを開いているプログラムを閉じてから、もう一度お試しください。
 engine-something-went-wrong-inside-zdm = ZDMの内部でエラーが発生しました。
 engine-this-link-isnt-valid = このリンクは無効です。
 engine-the-unfinished-file-was-moved = 未完了のファイルが移動または置き換えられたため、ZDMは使用しませんでした。

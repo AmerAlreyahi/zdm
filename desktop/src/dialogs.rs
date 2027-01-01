@@ -379,6 +379,10 @@ impl App {
                 Message::Checksum(sum) => add.checksum = sum,
                 Message::Send => {
                     if let Some(new) = add.ready() {
+                        if self.engine.like(&new).is_some() {
+                            self.finish_dialog(None);
+                            return self.bring(vec![new]);
+                        }
                         add.busy = true;
                         add.error = None;
                         return Task::perform(self.engine.clone().add(new), move |answer| {

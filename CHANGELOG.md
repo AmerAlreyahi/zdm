@@ -8,6 +8,9 @@ Newest first. Versions follow [semver](https://semver.org).
 - No window comes up any more when ZDM takes a download.
 - When ZDM is closed or not installed, the extension says so and offers one button to start or get it. Its icon has a mark until ZDM is reached.
 - A download from the browser starts ZDM beside the clock, without opening its window.
+- A short notice beside the clock says when a download has started, unless ZDM is in front. It can be switched off in Settings, Downloads.
+- ZDM notices when you download a file again. One on its way isn't taken twice, a paused one goes on, and for one you already have it asks:
+  skip it, replace it or keep both. It also tells you when the site has a newer one. The answer can hold for the next times.
 
 ## 0.2.0, 29 December 2026
 

@@ -17,10 +17,12 @@ mod lang;
 mod list;
 mod look;
 mod many;
+mod notices;
 mod one;
 mod parts;
 mod prefs;
 mod queues;
+mod repeat;
 mod rules;
 #[cfg(test)]
 mod sample;
@@ -82,7 +84,10 @@ fn boot() -> (App, Task<Message>) {
         door::live();
         let installed = app.updates.installed.clone();
         // Nobody has to wait for the browsers.
-        std::thread::spawn(move || browsers::tell(&installed));
+        std::thread::spawn(move || {
+            browsers::tell(&installed);
+            notices::introduce();
+        });
     }
     let tasks = [
         // What is broken is always said.
@@ -96,8 +101,12 @@ fn boot() -> (App, Task<Message>) {
     (app, Task::batch(tasks))
 }
 
-fn view(app: &App, _: iced::window::Id) -> iced::Element<'_, Message> {
-    view::view(app)
+fn view(app: &App, window: iced::window::Id) -> iced::Element<'_, Message> {
+    if app.repeats.window == Some(window) { repeat::view(app) } else { view::view(app) }
+}
+
+fn title(app: &App, window: iced::window::Id) -> String {
+    if app.repeats.window == Some(window) { words::ALREADY_HERE() } else { words::FULL_NAME() }.into()
 }
 
 fn subscription(app: &App) -> Subscription<Message> {
@@ -185,7 +194,7 @@ fn main() -> iced::Result {
     let mut settings = iced::Settings { default_font: SANS, ..iced::Settings::default() };
     settings.fonts.extend(FONTS.map(Into::into));
     iced::daemon(boot, App::update, view)
-        .title(|_: &App, _| words::FULL_NAME().into())
+        .title(title)
         .theme(|app: &App, _| base(app))
         .subscription(subscription)
         .settings(settings)

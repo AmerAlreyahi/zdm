@@ -23,6 +23,9 @@ pub(crate) struct Record {
     /// Its sign-in is left out when this is written.
     #[serde(default)]
     pub visit: Visit,
+    /// The finished file at its path makes room once the new one is complete.
+    #[serde(default)]
+    pub replace: bool,
 }
 
 /// Reads `dir/name`. A file that can't be understood is moved aside, never written over.

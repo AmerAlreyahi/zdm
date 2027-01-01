@@ -1,7 +1,7 @@
 //! The only place that knows who does the downloading. The window asks for the list and gives orders here.
 use std::sync::Arc;
 
-use zdm_protocol::{Download, Id, New, Probe, Settings};
+use zdm_protocol::{Download, Id, New, Probe, Settings, Twin};
 use zdm_servers::Shelf;
 
 #[cfg(test)]
@@ -54,6 +54,22 @@ impl Engine {
 
     pub async fn add(self, new: New) -> Result<Id, String> {
         each!(self, e => said(e.add(new).await), off())
+    }
+
+    pub fn like(&self, new: &New) -> Option<Id> {
+        each!(self, e => e.like(new), None)
+    }
+
+    pub async fn twin(self, new: New) -> Option<Twin> {
+        each!(self, e => e.twin(&new).await, None)
+    }
+
+    pub fn name_for(&self, new: &New) -> String {
+        each!(self, e => e.name_for(new), new.name.clone())
+    }
+
+    pub fn again(&self, id: Id, new: New) -> Result<(), String> {
+        each!(self, e => said(e.again(id, new)), off())
     }
 
     pub async fn new_link(self, id: Id, url: String) -> Result<(), String> {

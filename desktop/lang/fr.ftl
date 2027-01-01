@@ -64,6 +64,39 @@ not-understood = ZDM n’a pas compris cela. Est-ce une ancienne version ?
 no-such-download = Il n’y a aucun téléchargement avec ce numéro.
 not-running = ZDM n’est pas lancé.
 
+## What came from the browser, and files that are here already
+show = Afficher
+started = Téléchargement commencé
+was-added = Ajouté à la liste
+goes-on = Le téléchargement reprend
+already-runs = Déjà en cours de téléchargement
+already-waits = Déjà dans votre liste
+already-here = Vous avez déjà ce fichier
+already-here-sub = Voulez-vous le télécharger à nouveau ?
+site-is-newer = Le site en a un plus récent
+site-is-newer-sub = Ce fichier a changé depuis que vous l’avez téléchargé.
+yours = Le vôtre
+on-the-site = Sur le site
+newer = Plus récent
+skip = Ignorer
+skip-sub = Garder celui que vous avez, ne rien télécharger
+replace-sub = L’ancien fichier reste jusqu’à ce que le nouveau soit complet
+keep-both = Garder les deux
+always-this = Toujours faire ainsi, ne plus demander
+repeats = Quand vous avez déjà un fichier
+repeats-sub = Pour les liens qui viennent du navigateur ou que vous ajoutez.
+ask-me = Me demander
+notices = Signaler le début d’un téléchargement
+notices-sub = Un court message près de l’horloge quand ZDM n’est pas au premier plan.
+started-many = { $count } téléchargements commencés
+other-named = Vous avez un autre fichier nommé { $name }
+keep-both-sub = Le nouveau s’appellera { $name }
+also-others =
+    { $count ->
+        [one] Faire de même pour l’autre
+       *[other] Faire de même pour les { $count } autres
+    }
+
 ## Many links
 add-many-short = Ajouter plusieurs
 add-many = Ajouter plusieurs liens
@@ -858,6 +891,7 @@ engine-connect-to-this-server-first = Connectez-vous d’abord à ce serveur.
 engine-the-site-is-busy-try = Le site est occupé. Réessayez dans un instant.
 engine-the-site-didnt-send-the = Le site n’a pas envoyé le fichier.
 engine-the-file-couldnt-be-written = Le fichier n’a pas pu être écrit dans son dossier.
+engine-the-old-file-couldnt-be = L’ancien fichier n’a pas pu être remplacé. Fermez le programme qui l’utilise, puis réessayez.
 engine-something-went-wrong-inside-zdm = Quelque chose s’est mal passé dans ZDM.
 engine-this-link-isnt-valid = Ce lien n’est pas valide.
 engine-the-unfinished-file-was-moved = Le fichier inachevé a été déplacé ou remplacé, ZDM ne l’a donc pas utilisé.

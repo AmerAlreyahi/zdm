@@ -64,6 +64,35 @@ not-understood = ZDM 无法识别此请求，是旧版本吗？
 no-such-download = 没有该编号的下载。
 not-running = ZDM 未运行。
 
+## What came from the browser, and files that are here already
+show = 显示
+started = 下载已开始
+was-added = 已添加到列表
+goes-on = 下载继续进行
+already-runs = 正在下载中
+already-waits = 已在你的列表中
+already-here = 你已经有这个文件
+already-here-sub = 要重新下载吗？
+site-is-newer = 网站上有更新的文件
+site-is-newer-sub = 你下载之后，这个文件有了变化。
+yours = 你的文件
+on-the-site = 网站上
+newer = 较新
+skip = 跳过
+skip-sub = 保留现有文件，不下载
+replace-sub = 新文件完成之前，旧文件会保留
+keep-both = 两个都保留
+always-this = 始终这样做，不再询问
+repeats = 已有同一文件时
+repeats-sub = 适用于来自浏览器或由你添加的链接。
+ask-me = 询问我
+notices = 下载开始时通知
+notices-sub = ZDM 不在最前面时，在时钟旁显示简短通知。
+started-many = { $count } 个下载已开始
+other-named = 你有另一个名为 { $name } 的文件
+keep-both-sub = 新文件将命名为 { $name }
+also-others = 对其余 { $count } 个也这样做
+
 ## Many links
 add-many-short = 批量添加
 add-many = 批量添加链接
@@ -651,6 +680,7 @@ engine-connect-to-this-server-first = 请先连接到此服务器。
 engine-the-site-is-busy-try = 站点繁忙，请稍后再试。
 engine-the-site-didnt-send-the = 站点未发送文件。
 engine-the-file-couldnt-be-written = 无法将文件写入目标文件夹。
+engine-the-old-file-couldnt-be = 无法替换旧文件。请关闭正在使用它的程序，然后重试。
 engine-something-went-wrong-inside-zdm = ZDM 内部发生了错误。
 engine-this-link-isnt-valid = 此链接无效。
 engine-the-unfinished-file-was-moved = 未完成的文件已被移动或替换，ZDM 未使用它。

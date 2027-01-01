@@ -610,6 +610,183 @@ fn the_browser_hands_a_download_over() {
     assert!(matches!(ask(&mut s, add("https://a.example/2")), Answer::No { .. }), "the browser keeps it");
 }
 
+fn from_browser(s: &mut Stage, url: &str, name: &str) -> u64 {
+    use crate::door::Reply;
+    use zdm_protocol::door::{Answer, Ask};
+    let (reply, mut said) = Reply::new();
+    let add = Ask::Add {
+        url: url.into(),
+        name: Some(name.into()),
+        referrer: None,
+        cookies: None,
+        user_agent: None,
+        folder: None,
+        queue: None,
+    };
+    s.tell(Message::Asked(add, reply));
+    let Ok(Answer::Added { download }) = said.try_recv() else { panic!("the browser waits") };
+    download
+}
+
+const KRITA: &str = "https://archive.example.org/krita-6.0-x64.appimage";
+const KRITA_FILE: &str = "krita-6.0-x64.appimage";
+
+/// The browser hands over a file that is here already, and ZDM asks.
+fn ask_about_krita() -> Stage {
+    let mut s = stage();
+    let before = s.app.list.len();
+    assert_eq!(from_browser(&mut s, KRITA, KRITA_FILE), 100);
+    assert!(s.app.repeats.window.is_some() && s.app.list.len() == before);
+    s.small = true;
+    s
+}
+
+#[test]
+fn z71_a_download_that_starts_says_so_beside_the_clock() {
+    let mut s = stage();
+    let id = from_browser(&mut s, "https://a.example/trip.mp4", "trip.mp4");
+    let told = s.app.told.pop().expect("a notice");
+    assert_eq!(told.title, words::STARTED());
+    assert!(told.body.starts_with("trip.mp4\n") && told.body.contains("GB"), "{}", told.body);
+    s.tell(Message::Go(Page::Settings));
+    s.tell(told.press);
+    assert!(s.app.page == Page::List(None) && s.chosen() == [id]);
+
+    // Another file with the same name: both stay, and the notice tells why it is called something else.
+    s.sample.edit(Id(id), |d| d.name = "trip (2).mp4".into());
+    s.sample.edit(Id(5), |d| d.name = "trip.mp4".into());
+    s.tell(Message::Repeat(crate::repeat::Message::Started(vec![(Id(id), "trip.mp4".into())])));
+    assert!(s.app.told.pop().unwrap().body.ends_with(&words::other_named("trip.mp4")));
+
+    // Nobody needs it with the list before their eyes, and some never want it.
+    s.tell(Message::Focused);
+    from_browser(&mut s, "https://a.example/1.zip", "1.zip");
+    assert!(s.app.told.is_empty());
+    s.tell(Message::Left);
+    s.tell(Message::Go(Page::Settings));
+    s.tell(Message::Set(crate::look::Change::Notices(false)));
+    from_browser(&mut s, "https://a.example/2.zip", "2.zip");
+    assert!(s.app.told.is_empty());
+}
+
+#[test]
+fn z71_a_file_on_its_way_is_not_taken_twice() {
+    let mut s = stage();
+    let before = s.app.list.len();
+    let link = s.get(1).url.clone();
+    assert_eq!(from_browser(&mut s, &link, "ubuntu-26.04-desktop-amd64.iso"), 1);
+    assert_eq!(s.app.told.pop().unwrap().title, words::ALREADY_RUNS());
+    let link = s.get(5).url.clone();
+    assert_eq!(from_browser(&mut s, &link, NASA), 5);
+    assert_eq!(s.get(5).state, State::Running, "it goes on where it was");
+    assert_eq!(s.app.told.pop().unwrap().title, words::GOES_ON());
+    assert!(s.app.list.len() == before && s.app.repeats.window.is_none());
+}
+
+#[test]
+fn z71_a_file_that_is_here_is_asked_about() {
+    // Enter takes the first answer, which changes nothing.
+    let mut s = ask_about_krita();
+    assert!(s.find(words::ALREADY_HERE()).is_some() && s.find(KRITA_FILE).is_some());
+    assert!(s.find("The new one becomes krita-6.0-x64 (2).appimage").is_some());
+    let before = s.app.list.len();
+    // Clicked again in the browser, it is still one question.
+    from_browser(&mut s, KRITA, KRITA_FILE);
+    s.key(Named::Enter);
+    assert!(s.app.repeats.window.is_none() && s.app.list.len() == before);
+    assert_eq!(s.get(100).state, State::Done);
+
+    let mut s = ask_about_krita();
+    s.click(words::REPLACE());
+    assert!(s.app.repeats.window.is_none() && s.app.list.len() == before);
+    assert_eq!(s.get(100).state, State::Running);
+    assert_eq!(s.app.told.pop().unwrap().title, words::STARTED());
+
+    // Down twice, then the space bar.
+    let mut s = ask_about_krita();
+    s.key(Named::ArrowDown);
+    s.key(Named::ArrowDown);
+    s.key(Named::Space);
+    assert!(s.app.list.len() == before + 1 && s.get(100).state == State::Done);
+
+    // Closing it is a no. The large window is not touched by its keys.
+    let mut s = ask_about_krita();
+    s.key(Named::Escape);
+    assert!(s.app.repeats.window.is_none() && s.app.has_window() && s.app.list.len() == before);
+}
+
+#[test]
+fn z71_the_answer_can_hold_for_all_that_come() {
+    let mut s = ask_about_krita();
+    let before = s.app.list.len();
+    s.click(words::ALWAYS_THIS());
+    s.click(words::SKIP());
+    assert_eq!(s.app.prefs.repeats, crate::prefs::Repeats::Skip);
+    from_browser(&mut s, KRITA, KRITA_FILE);
+    assert!(s.app.repeats.window.is_none() && s.app.list.len() == before);
+    let told = s.app.told.pop().unwrap();
+    assert!(told.title == words::ALREADY_HERE() && told.body == KRITA_FILE);
+    // In the settings it can be taken back.
+    s.small = false;
+    s.tell(Message::Go(Page::Settings));
+    s.click(words::DOWNLOADS());
+    s.tell(Message::Set(crate::look::Change::Repeats(crate::prefs::Repeats::Ask)));
+    from_browser(&mut s, KRITA, KRITA_FILE);
+    assert!(s.app.repeats.window.is_some());
+}
+
+#[test]
+fn z71_a_changed_file_offers_the_new_one_and_a_deleted_one_just_comes() {
+    let mut s = stage();
+    s.sample.changed.lock().unwrap().push(Id(100));
+    from_browser(&mut s, KRITA, KRITA_FILE);
+    s.small = true;
+    assert!(s.find(words::SITE_IS_NEWER()).is_some() && s.find("591 MB").is_some());
+    s.key(Named::Enter);
+    assert_eq!(s.get(100).state, State::Running);
+
+    let mut s = stage();
+    s.sample.gone.lock().unwrap().push(Id(100));
+    from_browser(&mut s, KRITA, KRITA_FILE);
+    assert!(s.app.repeats.window.is_none());
+    assert_eq!(s.get(100).state, State::Running);
+}
+
+#[test]
+fn z71_many_at_once_make_one_question_and_one_notice() {
+    use crate::door::Reply;
+    use zdm_protocol::door::{Answer, Ask, Link};
+    let many = |s: &mut Stage| {
+        let link = |url: &str| Link { url: url.into(), name: None };
+        let inkscape = s.get(101).url.clone();
+        let links = vec![link(KRITA), link("https://a.example/a.zip"), link(&inkscape)];
+        let links = links.into_iter().chain([link("https://a.example/b.zip")]).collect();
+        let (reply, mut said) = Reply::new();
+        s.tell(Message::Asked(Ask::AddMany { links, page: None }, reply));
+        assert_eq!(said.try_recv(), Ok(Answer::Count { count: 4 }));
+        s.small = true;
+    };
+    let mut s = stage();
+    let before = s.app.list.len();
+    many(&mut s);
+    assert_eq!(s.app.list.len(), before + 2);
+    assert_eq!(s.app.told.pop().unwrap().title, "2 downloads started");
+    assert!(s.app.told.is_empty());
+    s.click("Do the same for the other one");
+    s.click(words::REPLACE());
+    assert!(s.app.repeats.window.is_none());
+    assert!([100, 101].iter().all(|id| s.get(*id).state == State::Running));
+
+    // Or one after the other.
+    let mut s = stage();
+    many(&mut s);
+    s.click(words::REPLACE());
+    assert!(s.app.repeats.window.is_some());
+    s.click(words::SKIP());
+    assert!(s.app.repeats.window.is_none());
+    assert_eq!([100, 101].map(|id| s.get(id).state), [State::Running, State::Done]);
+}
+
 #[test]
 fn a_queue_is_a_group_of_the_list() {
     let mut s = stage();

@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use zdm_core::{Download, Engine, Id, Moment, New, Problem, Settings, State, Tuning, Visit};
+use zdm_core::{Download, Engine, Id, Moment, New, Problem, Settings, State, Tuning, Twin, Visit};
 
 const MIB: usize = 1 << 20;
 
@@ -477,6 +477,125 @@ async fn z04_existing_files_are_never_overwritten() {
     assert_ne!(Path::new(&d.path), taken);
     assert_eq!(std::fs::read(&taken).unwrap(), b"theirs");
     assert_eq!(std::fs::read(&mine).unwrap(), b"mine");
+    engine.close().await;
+}
+
+/// What the browser hands over: a link and the name it would have given the file.
+fn named(temp: &Temp, url: String, name: &str) -> New {
+    New { name: name.into(), ..new(temp, url, 2) }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn z70_a_file_that_is_here_is_known_again() {
+    let (temp, server) = (Temp::new(), Server::start(MIB).await);
+    let engine = engine(&temp);
+    let same = named(&temp, server.url(), "big file.bin");
+    assert_eq!((engine.like(&same), engine.twin(&same).await), (None, None), "an empty list");
+    let id = engine.add(same.clone()).await.unwrap();
+    let d = ended(&engine, id).await;
+    let known = Twin { id, there: true, changed: false, size: Some(MIB as u64) };
+    assert_eq!((engine.like(&same), engine.twin(&same).await), (Some(id), Some(known)));
+    // The same file from another address, as sites that make a new link for every click do.
+    let other = server.url() + "?ticket=2";
+    assert_eq!(engine.twin(&named(&temp, other.clone(), "big file.bin")).await, Some(known));
+    assert_eq!(engine.twin(&named(&temp, other.clone(), "else.bin")).await, None);
+    // The same name, and another file.
+    server.site().file = Arc::new(server::data(MIB / 2));
+    server.site().etag = "\"two\"".into();
+    assert_eq!(engine.twin(&named(&temp, other, "big file.bin")).await, None);
+    let changed = Twin { changed: true, size: Some(MIB as u64 / 2), ..known };
+    assert_eq!(engine.twin(&same).await, Some(changed), "the same link, and another file");
+    std::fs::remove_file(&d.path).unwrap();
+    assert!(engine.twin(&same).await.is_some_and(|t| t.id == id && !t.there), "deleted since");
+    engine.remove(id, false);
+    assert_eq!(engine.like(&same), None, "nothing is known of what left the list");
+    engine.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn z70_replacing_keeps_the_old_file_until_the_new_one_is_complete() {
+    let (temp, server) = (Temp::new(), Server::start(2 * MIB).await);
+    let old = server.file();
+    let id = {
+        let engine = engine(&temp);
+        let id = engine.add(new(&temp, server.url(), 2)).await.unwrap();
+        ended(&engine, id).await;
+        server.site().file = Arc::new(server::data(3 * MIB));
+        (server.site().etag, server.site().slow) = ("\"two\"".into(), Some(Duration::from_millis(10)));
+        engine.again(id, new(&temp, server.url(), 2)).unwrap();
+        let d = until(&engine, id, |d| d.done > 0 && d.state == State::Running).await;
+        assert!(std::fs::read(&d.path).unwrap() == *old, "the old file is still whole");
+        engine.close().await;
+        id
+    };
+    // Closed in the middle: it goes on, and still knows what it is for.
+    let engine = engine(&temp);
+    assert!(std::fs::read(&get(&engine, id).path).unwrap() == *old);
+    server.site().slow = None;
+    engine.resume(id);
+    let d = ended(&engine, id).await;
+    identical(&d, &server);
+    assert_eq!(d.name, "big file.bin");
+    assert_eq!(engine.list().len(), 1);
+    assert_eq!(std::fs::read_dir(temp.files()).unwrap().count(), 1, "no second file");
+    engine.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn z70_a_replacement_that_fails_or_leaves_takes_nothing_with_it() {
+    let (temp, server) = (Temp::new(), Server::start(2 * MIB).await);
+    let engine = engine(&temp);
+    let id = engine.add(new(&temp, server.url(), 2)).await.unwrap();
+    let path = ended(&engine, id).await.path;
+    let old = server.file();
+    server.site().slow = Some(Duration::from_millis(10));
+    engine.again(id, new(&temp, server.url(), 2)).unwrap();
+    until(&engine, id, |d| d.done > 0).await;
+    // Changed while it came: it stops, and the old one stays.
+    server.site().etag = "\"two\"".into();
+    engine.pause(id);
+    engine.resume(id);
+    assert_eq!(ended(&engine, id).await.problem, Some(Problem::Changed));
+    assert!(std::fs::read(&path).unwrap() == *old);
+    engine.remove(id, true);
+    until_gone(&temp, 1).await;
+    assert!(std::fs::read(&path).unwrap() == *old, "only what was unfinished went");
+    engine.close().await;
+}
+
+/// Waits until the folder holds this many files.
+async fn until_gone(temp: &Temp, files: usize) {
+    let began = Instant::now();
+    while std::fs::read_dir(temp.files()).unwrap().count() != files {
+        assert!(began.elapsed() < Duration::from_secs(20), "still there");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn z70_an_unfinished_file_goes_on_instead_of_coming_twice() {
+    let (temp, server) = (Temp::new(), Server::start(4 * MIB).await);
+    server.site().slow = Some(Duration::from_millis(10));
+    let engine = engine(&temp);
+    let first = named(&temp, server.url(), "big file.bin");
+    let id = engine.add(first.clone()).await.unwrap();
+    until(&engine, id, |d| d.done > MIB as u64).await;
+    // It runs: nothing happens.
+    engine.again(id, first).unwrap();
+    assert_eq!(get(&engine, id).state, State::Running);
+    engine.pause(id);
+    let done = until(&engine, id, |d| d.speed == 0).await.done;
+    server.site().slow = None;
+    // The browser comes with a new link, and the old one has run out.
+    let fresh = named(&temp, server.url() + "?ticket=2", "big file.bin");
+    server.site().expired = Some("/files/big%20file.bin");
+    let twin = engine.twin(&fresh).await.expect("the same file");
+    assert_eq!((twin.id, twin.there), (id, false));
+    engine.again(id, fresh).unwrap();
+    let d = ended(&engine, id).await;
+    identical(&d, &server);
+    assert!(d.url.ends_with("ticket=2") && d.done >= done);
+    assert_eq!(engine.list().len(), 1);
     engine.close().await;
 }
 

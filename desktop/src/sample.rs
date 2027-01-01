@@ -2,7 +2,7 @@
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use chrono::{Local, TimeZone};
-use zdm_protocol::{Download, Id, New, Part, Probe, Problem, Settings, State};
+use zdm_protocol::{Download, Id, New, Part, Probe, Problem, Settings, State, Twin};
 
 /// Has the same functions as the real engine.
 pub struct Sample {
@@ -13,6 +13,11 @@ pub struct Sample {
     pub removed: Mutex<Vec<(Id, bool)>>,
     #[cfg(test)]
     stuck: std::sync::atomic::AtomicBool,
+    /// Finished files that were deleted, and those that the site has changed since.
+    #[cfg(test)]
+    pub gone: Mutex<Vec<Id>>,
+    #[cfg(test)]
+    pub changed: Mutex<Vec<Id>>,
 }
 
 const MB: u64 = 1_000_000;
@@ -187,6 +192,10 @@ impl Sample {
             removed: Mutex::default(),
             #[cfg(test)]
             stuck: Default::default(),
+            #[cfg(test)]
+            gone: Mutex::default(),
+            #[cfg(test)]
+            changed: Mutex::default(),
         }
     }
 
@@ -254,6 +263,37 @@ impl Sample {
             ..made
         });
         Ok(id)
+    }
+
+    pub fn like(&self, new: &New) -> Option<Id> {
+        let list = self.open();
+        let by = |same: &dyn Fn(&Download) -> bool| list.iter().rev().find(|d| same(d)).map(|d| d.id);
+        by(&|d| d.url == new.url).or_else(|| by(&|d| d.name == new.name))
+    }
+
+    /// Here only the link makes a file the same.
+    pub async fn twin(&self, new: &New) -> Option<Twin> {
+        let d = self.open().iter().rev().find(|d| d.url == new.url).cloned()?;
+        let (gone, changed) = (self.gone.lock().unwrap(), self.changed.lock().unwrap());
+        let (there, changed) = (d.state == State::Done && !gone.contains(&d.id), changed.contains(&d.id));
+        Some(Twin { id: d.id, there, changed, size: d.size.map(|s| if changed { s + 200 * MB } else { s }) })
+    }
+
+    pub fn name_for(&self, new: &New) -> String {
+        let (stem, end) = new.name.rsplit_once('.').unwrap_or((&new.name, ""));
+        format!("{stem} (2).{end}")
+    }
+
+    pub fn again(&self, id: Id, new: New) -> Result<(), String> {
+        let mut list = self.open();
+        let at = list.iter().position(|d| d.id == id).ok_or("gone")?;
+        let mut d = list.remove(at);
+        if d.state == State::Done {
+            (d.done, d.finished, d.queue) = (0, None, new.queue);
+        }
+        (d.url, d.state, d.problem) = (new.url, State::Running, None);
+        list.push(d);
+        Ok(())
     }
 
     pub async fn new_link(&self, id: Id, url: &str) -> Result<(), String> {

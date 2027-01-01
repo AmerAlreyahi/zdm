@@ -124,6 +124,10 @@ pub mod dim {
     pub const EDITOR: f32 = 88.0;
     pub const MANY: f32 = 262.0;
     pub const SMALL_DIALOG: f32 = 480.0;
+    /// A window that only asks something.
+    pub const QUESTION: f32 = 560.0;
+    /// One of its answers.
+    pub const ANSWER: f32 = 60.0;
     pub const CHART: f32 = 150.0;
     pub const TABLE_HEAD: f32 = 21.0;
     /// Places for figures at the end of a line.

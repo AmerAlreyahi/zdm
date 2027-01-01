@@ -14,6 +14,18 @@ pub struct Probe {
     pub resumable: bool,
 }
 
+/// A download in the list that a new link would only bring a second time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Twin {
+    pub id: Id,
+    /// The finished file is where it was put. Always false for an unfinished one.
+    pub there: bool,
+    /// What the site has now differs from the finished file.
+    pub changed: bool,
+    /// How big it is on the site, where the site says so.
+    pub size: Option<u64>,
+}
+
 /// A download to be added.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct New {

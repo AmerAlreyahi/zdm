@@ -64,6 +64,35 @@ not-understood = ZDM इसे समझ नहीं पाया। क्य�
 no-such-download = इस नंबर का कोई डाउनलोड नहीं है।
 not-running = ZDM नहीं चल रहा है।
 
+## What came from the browser, and files that are here already
+show = दिखाएँ
+started = डाउनलोड शुरू हुआ
+was-added = सूची में जोड़ा गया
+goes-on = डाउनलोड जारी है
+already-runs = पहले से डाउनलोड हो रहा है
+already-waits = पहले से आपकी सूची में है
+already-here = यह फ़ाइल आपके पास पहले से है
+already-here-sub = क्या आप इसे फिर से डाउनलोड करना चाहते हैं?
+site-is-newer = साइट पर नई फ़ाइल है
+site-is-newer-sub = आपके डाउनलोड करने के बाद यह फ़ाइल बदल गई है।
+yours = आपकी
+on-the-site = साइट पर
+newer = नई
+skip = छोड़ें
+skip-sub = जो आपके पास है वही रखें, कुछ डाउनलोड न करें
+replace-sub = नई फ़ाइल पूरी होने तक पुरानी बनी रहती है
+keep-both = दोनों रखें
+always-this = हमेशा यही करें, फिर न पूछें
+repeats = जब फ़ाइल आपके पास पहले से हो
+repeats-sub = ब्राउज़र से आए या आपके जोड़े गए लिंक के लिए।
+ask-me = मुझसे पूछें
+notices = डाउनलोड शुरू होने पर बताएँ
+notices-sub = जब ZDM सामने न हो, तब घड़ी के पास एक छोटी सूचना।
+started-many = { $count } डाउनलोड शुरू हुए
+other-named = आपके पास { $name } नाम की एक और फ़ाइल है
+keep-both-sub = नई फ़ाइल का नाम { $name } होगा
+also-others = बाकी { $count } के लिए भी यही करें
+
 ## Many links
 add-many-short = कई जोड़ें
 add-many = कई लिंक जोड़ें
@@ -863,6 +892,7 @@ engine-connect-to-this-server-first = पहले इस सर्वर से
 engine-the-site-is-busy-try = साइट व्यस्त है। थोड़ी देर में फिर कोशिश करें।
 engine-the-site-didnt-send-the = साइट ने फ़ाइल नहीं भेजी।
 engine-the-file-couldnt-be-written = फ़ाइल अपने फ़ोल्डर में लिखी नहीं जा सकी।
+engine-the-old-file-couldnt-be = पुरानी फ़ाइल बदली नहीं जा सकी। जिस प्रोग्राम में वह खुली है उसे बंद करें, फिर दोबारा कोशिश करें।
 engine-something-went-wrong-inside-zdm = ZDM के अंदर कुछ गड़बड़ हो गई।
 engine-this-link-isnt-valid = यह लिंक मान्य नहीं है।
 engine-the-unfinished-file-was-moved = अधूरी फ़ाइल हटाई या बदल दी गई थी, इसलिए ZDM ने उसका उपयोग नहीं किया।

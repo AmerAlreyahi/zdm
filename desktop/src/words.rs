@@ -127,6 +127,51 @@ words! {
     NO_SUCH_DOWNLOAD,
 }
 
+// What came from the browser, and files that are here already
+
+words! {
+    SHOW,
+    STARTED,
+    WAS_ADDED,
+    GOES_ON,
+    ALREADY_RUNS,
+    ALREADY_WAITS,
+    ALREADY_HERE,
+    ALREADY_HERE_SUB,
+    SITE_IS_NEWER,
+    SITE_IS_NEWER_SUB,
+    YOURS,
+    ON_THE_SITE,
+    NEWER,
+    SKIP,
+    SKIP_SUB,
+    REPLACE_SUB,
+    KEEP_BOTH,
+    ALWAYS_THIS,
+    REPEATS,
+    REPEATS_SUB,
+    ASK_ME,
+    NOTICES,
+    NOTICES_SUB,
+}
+
+pub fn started_many(count: usize) -> String {
+    say!("started-many", count)
+}
+
+pub fn other_named(name: &str) -> String {
+    say!("other-named", name)
+}
+
+pub fn keep_both_sub(name: &str) -> String {
+    say!("keep-both-sub", name)
+}
+
+/// "Do the same for the other 3"
+pub fn also_others(count: usize) -> String {
+    say!("also-others", count)
+}
+
 pub fn no_queue(name: &str) -> String {
     say!("no-queue-called", name)
 }

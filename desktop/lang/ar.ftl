@@ -68,6 +68,46 @@ not-understood = لم يفهم ZDM ذلك. هل هو إصدار أقدم؟
 no-such-download = لا يوجد تنزيل بهذا الرقم.
 not-running = ZDM لا يعمل الآن.
 
+## What came from the browser, and files that are here already
+show = عرض
+started = بدأ التنزيل
+was-added = أُضيف إلى القائمة
+goes-on = التنزيل مستمر
+already-runs = قيد التنزيل بالفعل
+already-waits = موجود في قائمتك بالفعل
+already-here = لديك هذا الملف بالفعل
+already-here-sub = هل تريد تنزيله مرة أخرى؟
+site-is-newer = يوجد ملف أحدث على الموقع
+site-is-newer-sub = تغيّر هذا الملف منذ أن نزّلته.
+yours = ملفك
+on-the-site = على الموقع
+newer = أحدث
+skip = تخطٍّ
+skip-sub = إبقاء الملف الموجود لديك دون تنزيل شيء
+replace-sub = يبقى الملف القديم حتى يكتمل الجديد
+keep-both = إبقاء الاثنين
+always-this = افعل هذا دائمًا ولا تسأل مرة أخرى
+repeats = عندما يكون الملف لديك بالفعل
+repeats-sub = للروابط التي تأتي من المتصفح أو التي تضيفها.
+ask-me = اسألني
+notices = التنبيه عند بدء التنزيل
+notices-sub = تنبيه قصير بجانب الساعة عندما لا تكون نافذة ZDM في المقدمة.
+started-many =
+    { $count ->
+        [one] بدأ تنزيل واحد
+        [two] بدأ تنزيلان
+        [few] بدأت { $count } تنزيلات
+       *[other] بدأ { $count } تنزيلًا
+    }
+other-named = لديك ملف آخر باسم { $name }
+keep-both-sub = سيصبح اسم الجديد { $name }
+also-others =
+    { $count ->
+        [one] افعل الشيء نفسه مع الملف الآخر
+        [two] افعل الشيء نفسه مع الملفين الآخرين
+       *[other] افعل الشيء نفسه مع البقية، وعددها { $count }
+    }
+
 ## Many links
 add-many-short = أضف روابط
 add-many = أضف عدة روابط
@@ -999,6 +1039,7 @@ engine-connect-to-this-server-first = اتصل بهذا الخادم أولًا.
 engine-the-site-is-busy-try = الموقع مشغول. حاول مجددًا بعد قليل.
 engine-the-site-didnt-send-the = لم يرسل الموقع الملف.
 engine-the-file-couldnt-be-written = تعذّرت كتابة الملف في مجلده.
+engine-the-old-file-couldnt-be = تعذّر استبدال الملف القديم. أغلق البرنامج الذي يفتحه ثم حاول مرة أخرى.
 engine-something-went-wrong-inside-zdm = حدث خطأ داخل ZDM.
 engine-this-link-isnt-valid = هذا الرابط غير صالح.
 engine-the-unfinished-file-was-moved = نُقل الملف غير المكتمل أو استُبدل، لذلك لم يستخدمه ZDM.

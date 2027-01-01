@@ -6,7 +6,7 @@ use crate::parts::UNKNOWN;
 use crate::queue::{self, Moment};
 use crate::remote::Remote;
 use crate::store::{self, DOWNLOADS, Record, SETTINGS};
-use crate::{Download, Error, Id, New, Probe, Problem, Settings, State, Visit, link, run};
+use crate::{Download, Error, Id, New, Probe, Problem, Settings, State, Twin, Visit, link, run};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
@@ -20,6 +20,8 @@ use tokio::time::Instant;
 /// How long speeds are smoothed over, in seconds.
 const SMOOTH: f64 = 3.0;
 const TICK: Duration = Duration::from_millis(200);
+/// How long a site may take to say whether a file is still the same.
+const ASK_FOR: Duration = Duration::from_secs(10);
 
 type FreeSpace = Arc<dyn Fn(&Path) -> io::Result<u64> + Send + Sync>;
 
@@ -398,8 +400,15 @@ impl Engine {
                 finished: None,
                 sha256,
             };
-            let mut job =
-                Job::new(Record { d, connections, validator: None, ran_ms: 0, fetched: 0, visit: new.visit });
+            let mut job = Job::new(Record {
+                d,
+                connections,
+                validator: None,
+                ran_ms: 0,
+                fetched: 0,
+                visit: new.visit,
+                replace: false,
+            });
             job.queue();
             list.jobs.push(job);
             list.dirty = true;
@@ -409,6 +418,100 @@ impl Engine {
         let id = added.map_err(|_| Error::new("The download couldn't be added."))??;
         self.shared.wake.notify_one();
         Ok(id)
+    }
+
+    /// The download this could be the same as, newest first: by its link, else by its name. Asks nobody.
+    pub fn like(&self, new: &New) -> Option<Id> {
+        let url: String = web(&new.url).ok()?.into();
+        let list = self.shared.list();
+        let here = || list.jobs.iter().rev().filter(|j| j.gone.is_none()).map(|j| &j.rec.d);
+        let named = |d: &&Download| {
+            !new.name.trim().is_empty()
+                && d.size.is_some()
+                && names::is_or_follows(&d.name, &names::safe(&new.name))
+        };
+        here().find(|d| d.url == url).or_else(|| here().find(named)).map(|d| d.id)
+    }
+
+    /// The same as [`Engine::like`], but sure of it: where it takes a question to the site, that is asked.
+    pub async fn twin(&self, new: &New) -> Option<Twin> {
+        let id = self.like(new)?;
+        let (d, validator) = {
+            let mut list = self.shared.list();
+            let rec = &list.job(id)?.rec;
+            (rec.d.clone(), rec.validator.clone())
+        };
+        let linked = web(&new.url).is_ok_and(|url| url.as_str() == d.url);
+        let twin = Twin { id, there: false, changed: false, size: d.size };
+        if linked && d.state != State::Done {
+            return Some(twin);
+        }
+        let path = d.path.clone();
+        let there = d.state == State::Done
+            && tokio::task::spawn_blocking(move || fs::metadata(path).is_ok_and(|m| m.is_file()))
+                .await
+                .unwrap_or(false);
+        if d.state == State::Done && !there {
+            return linked.then_some(twin);
+        }
+        // A site that takes its time must not keep a download from starting.
+        let asked = tokio::time::timeout(ASK_FOR, self.info(&new.url, &new.visit)).await;
+        let Some(info) = asked.ok().and_then(Result::ok) else {
+            return linked.then_some(Twin { there, ..twin });
+        };
+        let other_size = info.size.is_some() && d.size.is_some() && info.size != d.size;
+        let other_tag = info.validator.is_some() && validator.is_some() && info.validator != validator;
+        if linked {
+            return Some(Twin { there, changed: other_size || other_tag, size: info.size, ..twin });
+        }
+        // Another link: the same size says enough of a whole file, but what is unfinished may not be mixed.
+        let same = info.size.is_some() && info.size == d.size && (there || !other_tag);
+        same.then_some(Twin { there, ..twin })
+    }
+
+    /// What the file would be called if it were added now.
+    pub fn name_for(&self, new: &New) -> String {
+        let list = self.shared.list();
+        let folder = if new.folder.is_empty() { list.settings.folder.clone() } else { new.folder.clone() };
+        let taken: Vec<PathBuf> = list.jobs.iter().map(|j| PathBuf::from(&j.rec.d.path)).collect();
+        // The disk may be slow.
+        drop(list);
+        names::unique(Path::new(&folder), &names::safe(&new.name), |p| taken.iter().any(|t| key(t) == key(p)))
+    }
+
+    /// Downloads this one once more in its own place, or goes on with it where it stopped. The finished file stays
+    /// until the new one is complete.
+    pub fn again(&self, id: Id, new: New) -> Result<(), Error> {
+        let url: String = web(&new.url)?.into();
+        let mut list = self.shared.list();
+        let at = list.jobs.iter().position(|j| j.rec.d.id == id && j.gone.is_none());
+        let at = at.ok_or_else(|| Error::new("That download is no longer in the list."))?;
+        match list.jobs[at].rec.d.state {
+            // It is on its way.
+            State::Running | State::Waiting | State::Scheduled => return Ok(()),
+            State::Done => {
+                let mut job = list.jobs.remove(at);
+                job.restart();
+                let d = &mut job.rec.d;
+                // What was known of the old file isn't true of the new one.
+                (d.size, d.sha256, d.finished) = (None, None, None);
+                (d.start_at, d.queue, d.added) = (new.start_at, new.queue, now());
+                (d.url, job.rec.visit, job.rec.replace) = (url, new.visit, true);
+                job.queue();
+                // As new as any other.
+                list.jobs.push(job);
+            }
+            State::Paused | State::NeedsYou => {
+                let job = &mut list.jobs[at];
+                // The old link or its sign-in may have run out.
+                (job.rec.d.url, job.rec.visit) = (url, new.visit);
+                resume(job);
+            }
+        }
+        list.dirty = true;
+        drop(list);
+        self.shared.wake.notify_one();
+        Ok(())
     }
 
     /// The downloads, newest last.

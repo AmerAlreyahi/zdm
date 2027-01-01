@@ -11,6 +11,17 @@ paused. Then choose:
 
 If the site doesn't answer you can add the link anyway; ZDM tries again several times.
 
+### When you download a file again
+
+ZDM knows a file by its link, or by its name and size.
+
+- One that is still on its way isn't taken twice, and a paused one goes on where it was.
+- For one you already have, ZDM asks. **Skip** keeps yours, **Replace** puts the new one in its place once it is complete, **Keep both** gives the
+  new one another name. If the site has a newer one, ZDM says so.
+- If you have deleted the file, it is simply downloaded again.
+
+**Always do this, don't ask again** keeps your answer. **Settings**, **Downloads**, **When you already have a file** changes it.
+
 ## Add many links
 
 Copy several links and press `Ctrl` `V`, or press **Add many**. For files that are numbered, write `[01-20]` where the number stands:
@@ -121,6 +132,7 @@ when it closes: it only keeps what its own store has signed.
 Then press the icon of ZDM in the browser and allow it to see downloads. **Settings**, **Browser** in ZDM shows which browsers have reached it.
 
 - A download that ZDM can't take goes on in the browser. Nothing is lost.
+- When ZDM takes one, a short notice beside the clock says so, unless ZDM is in front. Click it to see the download in the list.
 - Press its icon for two switches: one for every download, one for the site in front.
 - **!** on the icon means that ZDM is closed or not installed. Press it to start or get ZDM.
 - Right-click a link for **Download with ZDM**, **Download with ZDM to…** and **Download all links**.
@@ -159,7 +171,8 @@ The `.deb` puts it in your path. On Windows it lies in `%LOCALAPPDATA%\Programs\
 ## Settings
 
 Under **Downloads**: how many connections and downloads at once, a speed limit for everything together (in MB a second, empty for none), the
-folder, and whether each kind of file gets a folder of its own. A change counts from the next download on; the limit counts at once.
+folder, whether each kind of file gets a folder of its own, what happens with a file you already have, and whether ZDM says when a download
+starts. A change counts from the next download on; the limit counts at once.
 
 **Rules for a site**: the files of a site can always go to the same folder, use fewer connections, or wait in a queue. A rule for `nasa.gov` also
 counts for `images.nasa.gov`, unless that has one of its own. What you choose while adding a link counts more than a rule.

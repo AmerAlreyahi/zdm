@@ -67,6 +67,39 @@ not-understood = ZDM didn’t understand that. Is it an older version?
 no-such-download = There is no download with this number.
 not-running = ZDM isn’t running.
 
+## What came from the browser, and files that are here already
+show = Show
+started = Download started
+was-added = Added to the list
+goes-on = The download goes on
+already-runs = Already downloading
+already-waits = Already in your list
+already-here = You already have this file
+already-here-sub = Do you want to download it again?
+site-is-newer = The site has a newer one
+site-is-newer-sub = This file changed since you downloaded it.
+yours = Yours
+on-the-site = On the site
+newer = Newer
+skip = Skip
+skip-sub = Keep the one you have, download nothing
+replace-sub = The old file stays until the new one is complete
+keep-both = Keep both
+always-this = Always do this, don’t ask again
+repeats = When you already have a file
+repeats-sub = For links that come from the browser or that you add.
+ask-me = Ask me
+notices = Say when a download starts
+notices-sub = A short notice beside the clock while ZDM isn’t in front.
+started-many = { $count } downloads started
+other-named = You have another file called { $name }
+keep-both-sub = The new one becomes { $name }
+also-others =
+    { $count ->
+        [one] Do the same for the other one
+       *[other] Do the same for the other { $count }
+    }
+
 ## Many links
 add-many-short = Add many
 add-many = Add many links
@@ -796,6 +829,7 @@ engine-connect-to-this-server-first = Connect to this server first.
 engine-the-site-is-busy-try = The site is busy. Try again in a moment.
 engine-the-site-didnt-send-the = The site didn’t send the file.
 engine-the-file-couldnt-be-written = The file couldn’t be written to its folder.
+engine-the-old-file-couldnt-be = The old file couldn’t be replaced. Close the program that has it open, then try again.
 engine-something-went-wrong-inside-zdm = Something went wrong inside ZDM.
 engine-this-link-isnt-valid = This link isn’t valid.
 engine-the-unfinished-file-was-moved = The unfinished file was moved or replaced, so ZDM didn’t use it.

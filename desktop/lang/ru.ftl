@@ -64,6 +64,40 @@ not-understood = ZDM не понял запрос. Возможно, это ст
 no-such-download = Загрузки с таким номером нет.
 not-running = ZDM не запущен.
 
+## What came from the browser, and files that are here already
+show = Показать
+started = Загрузка началась
+was-added = Добавлено в список
+goes-on = Загрузка продолжается
+already-runs = Уже загружается
+already-waits = Уже в вашем списке
+already-here = У вас уже есть этот файл
+already-here-sub = Скачать его ещё раз?
+site-is-newer = На сайте есть версия новее
+site-is-newer-sub = Этот файл изменился с тех пор, как вы его скачали.
+yours = У вас
+on-the-site = На сайте
+newer = Новее
+skip = Пропустить
+skip-sub = Оставить ваш файл и ничего не скачивать
+replace-sub = Старый файл останется, пока новый не загрузится полностью
+keep-both = Оставить оба
+always-this = Всегда делать так и больше не спрашивать
+repeats = Если файл у вас уже есть
+repeats-sub = Для ссылок из браузера и тех, что вы добавляете сами.
+ask-me = Спрашивать
+notices = Сообщать о начале загрузки
+notices-sub = Короткое уведомление рядом с часами, пока окно ZDM не на переднем плане.
+started-many =
+    { $count ->
+        [one] Началась { $count } загрузка
+        [few] Начались { $count } загрузки
+       *[many] Началось { $count } загрузок
+    }
+other-named = У вас есть другой файл с именем { $name }
+keep-both-sub = Новый получит имя { $name }
+also-others = Сделать то же с остальными ({ $count })
+
 ## Many links
 add-many-short = Добавить списком
 add-many = Добавить много ссылок
@@ -927,6 +961,7 @@ engine-connect-to-this-server-first = Сначала подключитесь к
 engine-the-site-is-busy-try = Сайт занят. Попробуйте чуть позже.
 engine-the-site-didnt-send-the = Сайт не отправил файл.
 engine-the-file-couldnt-be-written = Не удалось записать файл в его папку.
+engine-the-old-file-couldnt-be = Не удалось заменить старый файл. Закройте программу, в которой он открыт, и попробуйте ещё раз.
 engine-something-went-wrong-inside-zdm = Внутри ZDM что-то пошло не так.
 engine-this-link-isnt-valid = Эта ссылка недействительна.
 engine-the-unfinished-file-was-moved = Незавершённый файл переместили или заменили, поэтому ZDM не стал его использовать.

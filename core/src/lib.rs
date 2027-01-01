@@ -23,7 +23,7 @@ pub use mark::from_the_internet;
 pub use names::safe as safe_name;
 #[doc(hidden)]
 pub use queue::Moment;
-pub use zdm_protocol::{Download, Id, New, Part, Probe, Problem, Queue, Settings, State, Visit};
+pub use zdm_protocol::{Download, Id, New, Part, Probe, Problem, Queue, Settings, State, Twin, Visit};
 
 /// Why something couldn't be done, in words for a person.
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -64,6 +64,35 @@ not-understood = ZDM tidak memahami perintah itu. Apakah ini versi lama?
 no-such-download = Tidak ada unduhan dengan nomor ini.
 not-running = ZDM tidak sedang berjalan.
 
+## What came from the browser, and files that are here already
+show = Tampilkan
+started = Unduhan dimulai
+was-added = Ditambahkan ke daftar
+goes-on = Unduhan dilanjutkan
+already-runs = Sudah sedang diunduh
+already-waits = Sudah ada di daftar Anda
+already-here = Anda sudah punya file ini
+already-here-sub = Ingin mengunduhnya lagi?
+site-is-newer = Situs punya yang lebih baru
+site-is-newer-sub = File ini berubah sejak Anda mengunduhnya.
+yours = Milik Anda
+on-the-site = Di situs
+newer = Lebih baru
+skip = Lewati
+skip-sub = Simpan yang sudah ada, tidak mengunduh apa pun
+replace-sub = File lama tetap ada sampai yang baru selesai
+keep-both = Simpan keduanya
+always-this = Selalu lakukan ini, jangan tanya lagi
+repeats = Saat Anda sudah punya filenya
+repeats-sub = Untuk tautan dari browser atau yang Anda tambahkan.
+ask-me = Tanya saya
+notices = Beri tahu saat unduhan dimulai
+notices-sub = Pemberitahuan singkat di dekat jam saat ZDM tidak di depan.
+started-many = { $count } unduhan dimulai
+other-named = Anda punya file lain bernama { $name }
+keep-both-sub = Yang baru akan bernama { $name }
+also-others = Lakukan yang sama untuk { $count } lainnya
+
 ## Many links
 add-many-short = Tambah banyak
 add-many = Tambahkan banyak tautan
@@ -651,6 +680,7 @@ engine-connect-to-this-server-first = Hubungkan ke server ini terlebih dahulu.
 engine-the-site-is-busy-try = Situs sedang sibuk. Coba lagi sebentar lagi.
 engine-the-site-didnt-send-the = Situs tidak mengirim file.
 engine-the-file-couldnt-be-written = File tidak dapat ditulis ke foldernya.
+engine-the-old-file-couldnt-be = File lama tidak bisa diganti. Tutup program yang sedang membukanya, lalu coba lagi.
 engine-something-went-wrong-inside-zdm = Terjadi kesalahan di dalam ZDM.
 engine-this-link-isnt-valid = Tautan ini tidak valid.
 engine-the-unfinished-file-was-moved = File yang belum selesai dipindahkan atau diganti, jadi ZDM tidak memakainya.

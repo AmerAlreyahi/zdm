@@ -30,7 +30,8 @@ pub struct Stage {
     pointer: Point,
     held: Modifiers,
     clock: tokio::runtime::Runtime,
-    window: window::Id,
+    /// Look at the small window instead of the large one.
+    pub small: bool,
 }
 
 /// What the window shows, where only the changed places are painted anew.
@@ -65,9 +66,9 @@ impl Stage {
             pointer: Point::ORIGIN,
             held: Modifiers::empty(),
             clock,
-            window: window::Id::unique(),
+            small: false,
         };
-        stage.tell(Message::Opened(stage.window));
+        stage.tell(Message::Opened(window::Id::unique()));
         stage.tell(Message::Resized(Size::new(1440.0, 956.0)));
         stage.asked.clear();
         stage
@@ -76,7 +77,13 @@ impl Stage {
     /// Work with the window as it is now, and keep what its parts remember.
     fn with<T>(&mut self, work: impl FnOnce(&mut Ui<'_>, &mut Renderer) -> T) -> T {
         let cache = self.cache.take().unwrap();
-        let mut ui = UserInterface::build(view(&self.app), self.app.size, cache, &mut self.renderer);
+        let small = self.app.repeats.window.filter(|_| self.small).is_some();
+        let (view, size) = if small {
+            (crate::repeat::view(&self.app), self.app.repeats.size())
+        } else {
+            (view(&self.app), self.app.size)
+        };
+        let mut ui = UserInterface::build(view, size, cache, &mut self.renderer);
         let answer = work(&mut ui, &mut self.renderer);
         self.cache = Some(ui.into_cache());
         answer
@@ -91,7 +98,8 @@ impl Stage {
             let (_, status) = ui.update(&events, pointer, renderer, &mut clipboard::Null, &mut messages);
             (messages, status[0])
         });
-        messages.extend(heard(event, status, self.window));
+        let window = if self.small { self.app.repeats.window } else { self.app.window() };
+        messages.extend(window.and_then(|window| heard(event, status, window)));
         messages.into_iter().for_each(|m| self.tell(m));
         // The window is built again after every answer.
         self.with(|_, _| ());

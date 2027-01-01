@@ -22,7 +22,7 @@ use crate::prefs::{Dock, Mode, Prefs};
 use crate::queues::Draft;
 use crate::servers::{self, Servers};
 use crate::updates::{self, Updates};
-use crate::{console, format, health, look, prefs, rules, sync, system, tray, uploads, view, words};
+use crate::{console, format, health, look, prefs, repeat, rules, sync, system, tray, uploads, view, words};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
@@ -67,6 +67,8 @@ pub enum Tab {
 #[derive(Debug, Clone)]
 pub enum Message {
     Tick,
+    /// From one of the windows.
+    Heard(window::Id, Box<Message>),
     // The window itself
     Opened(window::Id),
     Resized(Size),
@@ -83,6 +85,8 @@ pub enum Message {
     Closed,
     Show,
     ShowPage(Page),
+    /// The window, with this download in the list.
+    ShowDownload(Id),
     AddCopied,
     /// Put the icon beside the clock, and whether that worked.
     OpenTray,
@@ -91,10 +95,14 @@ pub enum Message {
     Icons(icons::Found),
     /// Somebody came back to the window: are the finished files still there?
     Focused,
+    /// Somebody went to another window.
+    Left,
     Missing(Vec<Id>),
     /// Through the private door.
     Asked(Ask, Reply),
-    Taken(Reply, Result<Id, String>),
+    /// With the name it was to have.
+    Taken(Reply, String, Result<Id, String>),
+    Repeat(repeat::Message),
     /// Which of Ctrl, Shift and the others are held.
     Held(Modifiers),
     Key(Stroke),
@@ -154,10 +162,10 @@ pub enum Message {
 /// A key that was pressed.
 #[derive(Debug, Clone)]
 pub struct Stroke {
-    key: Key,
+    pub key: Key,
     /// The Latin letter in this place of the keyboard, for shortcuts on any layout.
     letter: Option<char>,
-    held: Modifiers,
+    pub held: Modifiers,
     /// A field or button has already used it.
     taken: bool,
 }
@@ -242,6 +250,13 @@ pub struct App {
     pub missing: HashSet<Id>,
     pub size: Size,
     window: Option<window::Id>,
+    /// Files that are here already, and the small window that asks about them.
+    pub repeats: repeat::Question,
+    /// The large window is the one somebody works in.
+    pub in_front: bool,
+    /// What would have been said beside the clock.
+    #[cfg(test)]
+    pub told: Vec<crate::notices::Notice>,
     held: Modifiers,
     closing: bool,
     /// There is an icon beside the clock to come back from.
@@ -311,6 +326,10 @@ impl App {
             missing: HashSet::new(),
             size: Size::new(dim::WINDOW.0, dim::WINDOW.1),
             window: None,
+            repeats: repeat::Question::default(),
+            in_front: false,
+            #[cfg(test)]
+            told: Vec::new(),
             held: Modifiers::empty(),
             closing: false,
             tray: false,
@@ -399,7 +418,7 @@ impl App {
         matches!(d.state, State::Running | State::Waiting)
     }
 
-    fn refresh(&mut self) {
+    pub fn refresh(&mut self) {
         let before = std::mem::replace(&mut self.list, self.engine.list());
         self.settings = self.engine.settings();
         let mut open = Vec::new();
@@ -502,6 +521,11 @@ impl App {
         self.window.is_some()
     }
 
+    #[cfg(test)]
+    pub fn window(&self) -> Option<window::Id> {
+        self.window
+    }
+
     /// A question from a second start, an installer or the browser.
     fn asked(&mut self, what: Ask, reply: &Reply) -> Task<Message> {
         if self.closing {
@@ -570,8 +594,7 @@ impl App {
                     };
                     new.queue = Some(queue.id);
                 }
-                let (engine, reply) = (self.engine.clone(), reply.clone());
-                Task::perform(engine.add(new), move |taken| Message::Taken(reply.clone(), taken))
+                self.take_in(new, reply)
             }
             Ask::Choose { url } => {
                 if link(&url).is_none() {
@@ -600,13 +623,7 @@ impl App {
                     .collect();
                 // The browser doesn't wait for a thousand files to be made.
                 reply.say(Answer::Count { count: new.len() });
-                let engine = self.engine.clone();
-                let add = async move {
-                    for new in new {
-                        let _ = engine.clone().add(new).await;
-                    }
-                };
-                Task::perform(add, |()| Message::Tick)
+                self.bring(new)
             }
         }
     }
@@ -646,13 +663,14 @@ impl App {
     pub fn leave(&mut self) -> (Task<Message>, impl Future<Output = ()> + Send + 'static) {
         self.closing = true;
         let hide = self.on_window(|id| window::set_mode(id, window::Mode::Hidden));
+        let question = self.repeats.window.take().map_or_else(Task::none, window::close);
         let engine = self.engine.clone();
         let uploads = self.stop_uploads();
         let end = async {
             uploads.await;
             engine.close().await;
         };
-        (hide, async { tokio::time::timeout(PATIENCE, end).await.unwrap_or(()) })
+        (Task::batch([hide, question]), async { tokio::time::timeout(PATIENCE, end).await.unwrap_or(()) })
     }
 
     fn on_window(&self, act: impl FnOnce(window::Id) -> Task<Message>) -> Task<Message> {
@@ -663,6 +681,10 @@ impl App {
         let beside_the_menu = matches!(
             message,
             Message::Tick
+                | Message::Heard(..)
+                | Message::Repeat(_)
+                | Message::Taken(..)
+                | Message::Left
                 | Message::Opened(_)
                 | Message::Resized(_)
                 | Message::Scaled(_)
@@ -687,7 +709,26 @@ impl App {
                 return Task::batch([self.connect_waiting(), self.icons.look(&self.list)]);
             }
             Message::Icons(found) => self.icons.found(found),
+            // One that has just closed may still have something to say.
+            Message::Heard(id, what) if self.window == Some(id) => return self.update(*what),
+            Message::Heard(id, what) if self.repeats.window == Some(id) => match *what {
+                Message::Close => return self.update_repeat(repeat::Message::Close),
+                Message::Scaled(_) if self.window.is_none() => return self.update(*what),
+                Message::Key(stroke) => {
+                    let named = if let Key::Named(named) = stroke.key { Some(named) } else { None };
+                    return self.key_in_question(named, stroke.held.shift());
+                }
+                _ => {}
+            },
+            Message::Heard(..) => {}
+            Message::Repeat(message) => return self.update_repeat(message),
+            Message::Left => {
+                self.in_front = false;
+                // Keys that are let go in another window are never heard here.
+                self.held = Modifiers::empty();
+            }
             Message::Focused => {
+                self.in_front = true;
                 let done = self.list.iter().rev().filter(|d| d.state == State::Done);
                 let done: Vec<_> = done.take(icons::MOST).map(|d| (d.id, d.path.clone())).collect();
                 // A drive may be slow or asleep.
@@ -713,6 +754,7 @@ impl App {
             Message::Maximise => return self.on_window(window::toggle_maximize),
             Message::Close if self.tray && !self.closing => {
                 self.dialog = None;
+                self.in_front = false;
                 return self.window.take().map_or_else(Task::none, window::close);
             }
             Message::OpenTray => return tray::open(),
@@ -726,16 +768,23 @@ impl App {
             }
             Message::Update(message) => return updates::update(self, message),
             Message::Asked(what, reply) => return self.asked(what, &reply),
-            Message::Taken(reply, taken) => {
-                reply.say(match taken {
-                    Ok(id) => Answer::Added { download: id.0 },
-                    Err(why) => Answer::no("refused", why),
-                });
+            Message::Taken(reply, name, taken) => {
                 self.refresh();
+                match taken {
+                    Ok(id) => {
+                        reply.say(Answer::Added { download: id.0 });
+                        return self.soon(vec![(id, name)]);
+                    }
+                    Err(why) => reply.say(Answer::no("refused", why)),
+                }
             }
             Message::Show => return self.show(),
             Message::ShowPage(page) => {
                 self.page = page;
+                return self.show();
+            }
+            Message::ShowDownload(id) => {
+                self.point_to(id);
                 return self.show();
             }
             Message::AddCopied => return self.show().chain(iced::clipboard::read().map(Message::Pasted)),
@@ -947,12 +996,18 @@ impl App {
         self.close_dialog();
         self.refresh();
         if let Some(id) = added {
-            self.page = Page::List(None);
-            self.filter = Filter::All;
-            self.search.clear();
-            self.find.clear();
-            self.chosen.only(id);
+            self.point_to(id);
         }
+    }
+
+    /// The list with this one chosen.
+    fn point_to(&mut self, id: Id) {
+        let done = self.get(id).is_some_and(|d| d.state == State::Done);
+        self.page = Page::List(None);
+        self.filter = if done { Filter::Finished } else { Filter::All };
+        self.search.clear();
+        self.find.clear();
+        self.chosen.only(id);
     }
 
     /// The list may have changed behind the back of the window.
@@ -1074,6 +1129,10 @@ impl App {
 
 /// What the window hears besides its own buttons and fields.
 pub fn heard(event: Event, status: event::Status, id: window::Id) -> Option<Message> {
+    means(event, status, id).map(|what| Message::Heard(id, Box::new(what)))
+}
+
+fn means(event: Event, status: event::Status, id: window::Id) -> Option<Message> {
     match event {
         Event::Window(window::Event::Opened { .. }) => Some(Message::Opened(id)),
         Event::Window(window::Event::Resized(size)) => Some(Message::Resized(size)),
@@ -1087,8 +1146,7 @@ pub fn heard(event: Event, status: event::Status, id: window::Id) -> Option<Mess
         }
         Event::Window(window::Event::CloseRequested) => Some(Message::Close),
         Event::Window(window::Event::Focused) => Some(Message::Focused),
-        // Keys that are let go in another window are never heard here.
-        Event::Window(window::Event::Unfocused) => Some(Message::Held(Modifiers::empty())),
+        Event::Window(window::Event::Unfocused) => Some(Message::Left),
         Event::Keyboard(keyboard::Event::ModifiersChanged(held)) => Some(Message::Held(held)),
         Event::Keyboard(keyboard::Event::KeyPressed { key, physical_key, modifiers, .. }) => {
             let ours = matches!(
@@ -1097,6 +1155,7 @@ pub fn heard(event: Event, status: event::Status, id: window::Id) -> Option<Mess
                     Named::Tab
                         | Named::Escape
                         | Named::Enter
+                        | Named::Space
                         | Named::Delete
                         | Named::ArrowUp
                         | Named::ArrowDown

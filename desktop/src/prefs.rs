@@ -26,6 +26,17 @@ pub enum Dock {
     Off,
 }
 
+/// What happens when a file is downloaded that is here already.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Repeats {
+    #[default]
+    Ask,
+    Skip,
+    Replace,
+    KeepBoth,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Prefs {
@@ -39,6 +50,9 @@ pub struct Prefs {
     pub look_for_updates: bool,
     /// Each kind of file has a folder of its own.
     pub sort: bool,
+    pub repeats: Repeats,
+    /// Say it beside the clock when a download has started.
+    pub notices: bool,
     /// When it last asked, in seconds since 1970.
     pub looked: i64,
     /// The code of the language somebody chose. None is that of the computer.
@@ -60,6 +74,8 @@ impl Default for Prefs {
             open_folder: BTreeSet::new(),
             look_for_updates: true,
             sort: true,
+            repeats: Repeats::default(),
+            notices: true,
             looked: 0,
             language: None,
             browsers: BTreeSet::new(),

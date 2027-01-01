@@ -76,6 +76,14 @@ pub(crate) fn unique(folder: &Path, name: &str, taken: impl Fn(&Path) -> bool) -
     }
 }
 
+/// Whether `name` is `wanted`, or what [`unique`] made of it: `name (2)`.
+pub(crate) fn is_or_follows(name: &str, wanted: &str) -> bool {
+    let (name, wanted) = (name.to_lowercase(), wanted.to_lowercase());
+    // Only the numbers in the name can be the one that was added.
+    let numbers = name.split(" (").skip(1).filter_map(|piece| piece.split_once(')')?.0.parse::<u64>().ok());
+    name == wanted || numbers.filter(|n| *n > 1).any(|n| with_suffix(&wanted, &format!(" ({n})")) == name)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -122,5 +130,22 @@ mod tests {
             assert_eq!(with_suffix(name, " (2)"), second);
         }
         assert!(safe(&("é".repeat(300) + ".iso")).ends_with(".iso"));
+    }
+
+    #[test]
+    fn z70_a_second_copy_is_known_by_its_name() {
+        for (name, wanted, is) in [
+            ("a.iso", "a.iso", true),
+            ("A.ISO", "a.iso", true),
+            ("a (2).iso", "a.iso", true),
+            ("a (12).tar.gz", "a.tar.gz", true),
+            ("a (2) (3).iso", "a (2).iso", true),
+            ("a (1).iso", "a.iso", false),
+            ("a (x).iso", "a.iso", false),
+            ("a (2).iso", "b.iso", false),
+            ("a.iso", "a (2).iso", false),
+        ] {
+            assert_eq!(is_or_follows(name, wanted), is, "{name} {wanted}");
+        }
     }
 }

@@ -429,6 +429,19 @@ fn rename(shared: &Shared, id: Id, part: &Path, written: Arc<fs::File>) -> io::R
     };
     let mut target = PathBuf::from(path);
     (shared.tuning.before_create)(&target);
+    // Somebody said that the new one takes the place of the old one. A link or a folder there is none of ours.
+    let replace = with(shared, id, |job| job.rec.replace).unwrap_or(false);
+    if replace && target.symlink_metadata().is_ok_and(|m| m.is_file()) {
+        move_over(shared, id, part, written, &target).map_err(|e| match e.kind() {
+            // Windows doesn't let go of a file that a program has open.
+            io::ErrorKind::PermissionDenied | io::ErrorKind::ResourceBusy => io::Error::other(
+                "The old file couldn't be replaced. Close the program that has it open, then try again.",
+            ),
+            _ => e,
+        })?;
+        with(shared, id, |job| job.rec.replace = false);
+        return Ok(true);
+    }
     let mut held = Vec::new();
     let made = loop {
         // create_new takes the name only if nobody has it: nothing is ever overwritten.

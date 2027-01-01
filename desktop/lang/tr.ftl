@@ -64,6 +64,35 @@ not-understood = ZDM bunu anlayamadı. Eski bir sürüm mü?
 no-such-download = Bu numarada bir indirme yok.
 not-running = ZDM çalışmıyor.
 
+## What came from the browser, and files that are here already
+show = Göster
+started = İndirme başladı
+was-added = Listeye eklendi
+goes-on = İndirme devam ediyor
+already-runs = Zaten indiriliyor
+already-waits = Zaten listende
+already-here = Bu dosya sende zaten var
+already-here-sub = Yeniden indirmek ister misin?
+site-is-newer = Sitede daha yenisi var
+site-is-newer-sub = Bu dosya, sen indirdikten sonra değişti.
+yours = Sendeki
+on-the-site = Sitedeki
+newer = Daha yeni
+skip = Atla
+skip-sub = Sendeki kalsın, hiçbir şey indirilmesin
+replace-sub = Yenisi tamamlanana kadar eski dosya kalır
+keep-both = İkisini de tut
+always-this = Hep böyle yap, bir daha sorma
+repeats = Bir dosya sende zaten varsa
+repeats-sub = Tarayıcıdan gelen veya senin eklediğin bağlantılar için.
+ask-me = Bana sor
+notices = İndirme başlayınca haber ver
+notices-sub = ZDM önde değilken saatin yanında kısa bir bildirim.
+started-many = { $count } indirme başladı
+other-named = { $name } adlı başka bir dosyan var
+keep-both-sub = Yenisinin adı { $name } olur
+also-others = Diğer { $count } dosya için de aynısını yap
+
 ## Many links
 add-many-short = Çoklu ekle
 add-many = Çoklu link ekle
@@ -795,6 +824,7 @@ engine-connect-to-this-server-first = Önce bu sunucuya bağlanın.
 engine-the-site-is-busy-try = Site meşgul. Birazdan tekrar deneyin.
 engine-the-site-didnt-send-the = Site dosyayı göndermedi.
 engine-the-file-couldnt-be-written = Dosya klasörüne yazılamadı.
+engine-the-old-file-couldnt-be = Eski dosya değiştirilemedi. Onu açık tutan programı kapatıp yeniden dene.
 engine-something-went-wrong-inside-zdm = ZDM içinde bir sorun oluştu.
 engine-this-link-isnt-valid = Bu link geçerli değil.
 engine-the-unfinished-file-was-moved = Bitmemiş dosya taşınmış veya değiştirilmiş, bu yüzden ZDM onu kullanmadı.

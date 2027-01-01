@@ -64,6 +64,39 @@ not-understood = O ZDM não entendeu isso. Será uma versão antiga?
 no-such-download = Não há nenhum download com esse número.
 not-running = O ZDM não está em execução.
 
+## What came from the browser, and files that are here already
+show = Mostrar
+started = Download iniciado
+was-added = Adicionado à lista
+goes-on = O download continua
+already-runs = Já está sendo baixado
+already-waits = Já está na sua lista
+already-here = Você já tem este arquivo
+already-here-sub = Quer baixar de novo?
+site-is-newer = O site tem um mais novo
+site-is-newer-sub = Este arquivo mudou desde que você o baixou.
+yours = O seu
+on-the-site = No site
+newer = Mais novo
+skip = Pular
+skip-sub = Manter o que você tem, sem baixar nada
+replace-sub = O arquivo antigo fica até o novo estar completo
+keep-both = Manter os dois
+always-this = Sempre fazer isso, não perguntar de novo
+repeats = Quando você já tem um arquivo
+repeats-sub = Para links que vêm do navegador ou que você adiciona.
+ask-me = Perguntar
+notices = Avisar quando um download começar
+notices-sub = Um aviso curto ao lado do relógio enquanto o ZDM não está em primeiro plano.
+started-many = { $count } downloads iniciados
+other-named = Você tem outro arquivo chamado { $name }
+keep-both-sub = O novo vai se chamar { $name }
+also-others =
+    { $count ->
+        [one] Fazer o mesmo com o outro
+       *[other] Fazer o mesmo com os outros { $count }
+    }
+
 ## Many links
 add-many-short = Adicionar vários
 add-many = Adicionar vários links
@@ -855,6 +888,7 @@ engine-connect-to-this-server-first = Conecte-se a este servidor primeiro.
 engine-the-site-is-busy-try = O site está ocupado. Tente de novo em um instante.
 engine-the-site-didnt-send-the = O site não enviou o arquivo.
 engine-the-file-couldnt-be-written = Não foi possível gravar o arquivo na pasta.
+engine-the-old-file-couldnt-be = Não foi possível substituir o arquivo antigo. Feche o programa que está com ele aberto e tente de novo.
 engine-something-went-wrong-inside-zdm = Algo deu errado dentro do ZDM.
 engine-this-link-isnt-valid = Este link não é válido.
 engine-the-unfinished-file-was-moved = O arquivo incompleto foi movido ou substituído, então o ZDM não o usou.

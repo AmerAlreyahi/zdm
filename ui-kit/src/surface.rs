@@ -130,6 +130,37 @@ impl Ui {
             .into()
     }
 
+    fn head<'a, M: Clone + 'a>(self, head: Head<'a>, close: M) -> Row<'a, M> {
+        let t = self.t;
+        let Head { icon, title, sub, close: close_label } = head;
+        let words = Column::new()
+            .push(self.note(title, Kind::DialogTitle, t.fg))
+            .push(sub.map(|sub| self.note(sub, Kind::Body, t.fg_2)))
+            .spacing(gap::S);
+        let glyph = icon.map(|(g, tone)| container(self.icon(g, 20.0, tone)).padding(Padding::ZERO.top(4)));
+        let shut = self.icon_button(Button::Quiet, Icon::Close, close_label, dim::SMALL_CONTROL, Some(close));
+        Row::new().push(glyph).push(words).push(shut).spacing(gap::XL)
+    }
+
+    /// A whole window that only asks something. It is held by its first lines.
+    pub fn sheet<'a, M: Clone + 'a>(
+        self,
+        head: Head<'a>,
+        drag: M,
+        close: M,
+        content: Vec<Element<'a, M>>,
+    ) -> Element<'a, M> {
+        let t = self.t;
+        let head = mouse_area(self.head(head, close)).on_press(drag);
+        let body = Column::with_children(content).spacing(gap::PAGE);
+        container(column![head, body].spacing(gap::PAGE))
+            .padding(25)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .style(move |_| quad(t.panel, t.edge, 0.0))
+            .into()
+    }
+
     /// A dialog over a page that is out of reach until it closes.
     pub fn dialog<'a, M: Clone + 'a>(
         self,
@@ -139,20 +170,7 @@ impl Ui {
         content: Vec<Element<'a, M>>,
     ) -> Element<'a, M> {
         let t = self.t;
-        let Head { icon, title, sub, close: close_label } = head;
-        let words = Column::new()
-            .push(self.note(title, Kind::DialogTitle, t.fg))
-            .push(sub.map(|sub| self.note(sub, Kind::Body, t.fg_2)))
-            .spacing(gap::S);
-        let glyph = icon.map(|(g, tone)| container(self.icon(g, 20.0, tone)).padding(Padding::ZERO.top(4)));
-        let shut = self.icon_button(
-            Button::Quiet,
-            Icon::Close,
-            close_label,
-            dim::SMALL_CONTROL,
-            Some(close.clone()),
-        );
-        let head = Row::new().push(glyph).push(words).push(shut).spacing(gap::XL);
+        let head = self.head(head, close);
         let body = Column::with_children(content).spacing(gap::PAGE);
         let sheet = container(column![head, body].spacing(gap::PAGE))
             .padding(25)

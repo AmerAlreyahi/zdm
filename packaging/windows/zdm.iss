@@ -49,6 +49,8 @@ Root: HKCU; Subkey: "Software\Microsoft\Edge\NativeMessagingHosts\io.github.amer
 Root: HKCU; Subkey: "Software\Chromium\NativeMessagingHosts\io.github.ameralreyahi.zdm"; Flags: dontcreatekey uninsdeletekey
 Root: HKCU; Subkey: "Software\BraveSoftware\Brave-Browser\NativeMessagingHosts\io.github.ameralreyahi.zdm"; Flags: dontcreatekey uninsdeletekey
 Root: HKCU; Subkey: "Software\Mozilla\NativeMessagingHosts\io.github.ameralreyahi.zdm"; Flags: dontcreatekey uninsdeletekey
+; The name and picture of its notices.
+Root: HKCU; Subkey: "Software\Classes\AppUserModelId\io.github.ameralreyahi.zdm"; Flags: dontcreatekey uninsdeletekey
 
 [Run]
 Filename: "{app}\{#Exe}"; Description: "{cm:LaunchProgram,{#Name}}"; Flags: nowait postinstall skipifsilent

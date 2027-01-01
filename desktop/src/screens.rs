@@ -42,6 +42,9 @@ fn tell(app: &mut App, message: Message) {
 fn open(app: &App) -> iced_test::Simulator<'_, Message> {
     let mut settings = iced::Settings { default_font: SANS, ..iced::Settings::default() };
     settings.fonts.extend(FONTS.map(Into::into));
+    if app.repeats.window.is_some() {
+        return iced_test::Simulator::with_size(settings, app.repeats.size(), crate::repeat::view(app));
+    }
     iced_test::Simulator::with_size(settings, app.size, crate::view::view(app))
 }
 
@@ -83,6 +86,14 @@ fn pictures() {
         draw(&main, &name("SidePieces"));
         tell(&mut main, Message::Tab(Tab::Connections));
         draw(&main, &name("SideConnections"));
+
+        for (changed, others, page) in
+            [(false, false, "Here"), (true, false, "HereNewer"), (false, true, "HereMany")]
+        {
+            let mut asks = app(Sample::new(), at(956.0), light);
+            asks.sample_question(changed, others);
+            draw(&asks, &name(page));
+        }
 
         let mut several = app(Sample::new(), at(849.0), light);
         tell(&mut several, Message::Held(Modifiers::SHIFT));
