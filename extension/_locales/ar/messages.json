@@ -16,31 +16,16 @@
   "message": "متصل بـ ZDM $1"
  },
  "notRunning": {
-  "message": "لا يعمل"
+  "message": "ZDM مغلق"
  },
  "notFound": {
-  "message": "غير موجود"
+  "message": "لم يُعثر على ZDM"
  },
  "options": {
-  "message": "الخيارات"
- },
- "catchHere": {
-  "message": "التقاط التنزيلات هنا"
- },
- "leftToBrowser": {
-  "message": "متروك للمتصفح"
- },
- "catchSite": {
-  "message": "التقاط التنزيلات من هذا الموقع"
- },
- "nothingTitle": {
-  "message": "لا يُلتقط شيء هنا"
- },
- "nothingText": {
-  "message": "انقر الرابط بالزر الأيمن واختر «تنزيل بواسطة ZDM» لإرسال ذلك الرابط وحده."
+  "message": "الإعدادات"
  },
  "accessTitle": {
-  "message": "الالتقاط متوقف"
+  "message": "بقيت خطوة واحدة"
  },
  "accessText": {
   "message": "يحتاج ZDM إلى إذنك ليرى التنزيلات الناتجة عن النماذج فيتركها للمتصفح، وليمرّر تسجيل دخولك إلى الموقع."
@@ -48,32 +33,20 @@
  "allow": {
   "message": "السماح"
  },
- "allLinks": {
-  "message": "كل الروابط"
- },
- "openZdm": {
-  "message": "فتح ZDM"
- },
- "notRunningTitle": {
-  "message": "ZDM لا يعمل"
- },
  "notRunningText": {
-  "message": "يواصل متصفحك التنزيل بنفسه إلى أن يعود ZDM."
+  "message": "يعمل تلقائيًا مع التنزيل التالي، أو شغّله الآن."
  },
  "startZdm": {
   "message": "تشغيل ZDM"
  },
  "installTitle": {
-  "message": "ثبّت ZDM أولًا"
+  "message": "احصل على تطبيق ZDM"
  },
  "installText": {
-  "message": "تقتصر الإضافة على تسليم التنزيلات، والبرنامج على جهازك هو الذي يقوم بالعمل."
+  "message": "ترسل الإضافة تنزيلاتك إليه، وتتصل هذه اللوحة به تلقائيًا."
  },
  "getZdm": {
-  "message": "احصل على ZDM"
- },
- "back": {
-  "message": "رجوع"
+  "message": "تنزيل ZDM"
  },
  "linkCount": {
   "message": "الروابط: $1، المختارة: $2"
@@ -108,14 +81,8 @@
  "notTaken": {
   "message": "لم يستلمه ZDM"
  },
- "zdmHasIt": {
-  "message": "استلمه ZDM"
- },
  "useBrowser": {
   "message": "استخدام المتصفح"
- },
- "open": {
-  "message": "فتح"
  },
  "menuOne": {
   "message": "تنزيل بواسطة ZDM"
@@ -126,35 +93,23 @@
  "menuAll": {
   "message": "تنزيل كل الروابط"
  },
- "unitKB": {
-  "message": "ك.ب"
- },
  "unitMB": {
   "message": "م.ب"
  },
- "unitGB": {
-  "message": "غ.ب"
- },
  "optionsTitle": {
-  "message": "خيارات الإضافة"
- },
- "optionsSub": {
-  "message": "تُضبط الحدود والمجلدات في ZDM نفسه."
- },
- "whatToCatch": {
-  "message": "ما الذي يُلتقط"
+  "message": "الإعدادات"
  },
  "downloads": {
   "message": "التنزيلات"
  },
  "downloadsHint": {
-  "message": "تسليمها إلى ZDM بدلًا من المتصفح."
+  "message": "بدلًا من المتصفح"
  },
  "largerThan": {
   "message": "الملفات الأكبر من هذا الحجم فقط"
  },
  "sitesTitle": {
-  "message": "مواقع تُترك وشأنها"
+  "message": "مواقع تُترك للمتصفح"
  },
  "addSite": {
   "message": "إضافة موقع"
@@ -172,25 +127,19 @@
   "message": "الخصوصية"
  },
  "signIn": {
-  "message": "تمرير تسجيل الدخول مع التنزيل"
+  "message": "تمرير تسجيل دخولك"
  },
  "signInHint": {
-  "message": "للملف الذي تنزّله فقط، وإلى ZDM على هذا الجهاز فقط."
+  "message": "للملف الذي تنزّله فقط، وإلى ZDM على هذا الجهاز فقط"
  },
  "private": {
   "message": "النوافذ الخاصة"
  },
  "privateHint": {
-  "message": "متوقف ما لم تسمح به من المتصفح."
+  "message": "متوقف ما لم تسمح به من المتصفح أيضًا"
  },
  "leaves": {
-  "message": "ما الذي يغادر هذا الجهاز"
- },
- "leavesHint": {
-  "message": "لا شيء. لا يوجد حساب ولا تتبّع."
- },
- "nothing": {
-  "message": "لا شيء"
+  "message": "لا شيء يغادر هذا الجهاز. لا حساب ولا تتبّع."
  },
  "welcomeReady": {
   "message": "جاهز. نزّل كالمعتاد."
@@ -202,10 +151,10 @@
   "message": "أجاب ZDM على هذا الجهاز. يذهب إليه الملف التالي الأكبر من $1 م.ب تلقائيًا."
  },
  "welcomeAllow": {
-  "message": "أجاب ZDM على هذا الجهاز. اسمح بالالتقاط لتذهب إليه الملفات الأكبر من $1 م.ب تلقائيًا."
+  "message": "أجاب ZDM على هذا الجهاز. اسمح له برؤية التنزيلات لتذهب إليه الملفات الأكبر من $1 م.ب تلقائيًا."
  },
  "welcomeNotRunning": {
-  "message": "ZDM لا يعمل. يواصل متصفحك التنزيل بنفسه إلى أن يعمل."
+  "message": "ZDM مغلق. يعمل تلقائيًا مع التنزيل التالي."
  },
  "welcomeNotFound": {
   "message": "ZDM غير مثبّت على هذا الجهاز بعد. يواصل متصفحك التنزيل بنفسه."
@@ -214,12 +163,48 @@
   "message": "اضغط تنزيل"
  },
  "cardDownloadText": {
-  "message": "تفتح الملفات الكبيرة في ZDM."
+  "message": "تذهب الملفات الكبيرة إلى ZDM."
  },
  "cardMenu": {
   "message": "انقر رابطًا بالزر الأيمن"
  },
  "cardMenuText": {
   "message": "لإرسال ذلك الرابط وحده."
+ },
+ "goes": {
+  "message": "تذهب التنزيلات مباشرة إلى ZDM"
+ },
+ "stays": {
+  "message": "تبقى التنزيلات في المتصفح"
+ },
+ "staysHere": {
+  "message": "تبقى تنزيلات هذا الموقع في المتصفح"
+ },
+ "send": {
+  "message": "إرسال التنزيلات إلى ZDM"
+ },
+ "sendOn": {
+  "message": "مفعّل لكل المواقع"
+ },
+ "sendOff": {
+  "message": "متوقف لكل المواقع"
+ },
+ "siteOn": {
+  "message": "مفعّل لهذا الموقع"
+ },
+ "siteOff": {
+  "message": "متوقف لهذا الموقع"
+ },
+ "safe": {
+  "message": "لا يضيع شيء"
+ },
+ "safeClosed": {
+  "message": "إن لم يعمل، ينزّل المتصفح الملف"
+ },
+ "safeMissing": {
+  "message": "يواصل المتصفح التنزيل كالمعتاد حتى ذلك الحين"
+ },
+ "smaller": {
+  "message": "تبقى الملفات الأصغر في المتصفح"
  }
 }

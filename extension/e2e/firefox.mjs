@@ -148,7 +148,7 @@ try {
   await picture(page, 'firefox-welcome');
   await run(page, `location.href = 'popup.html'`);
   await sleep(1500);
-  assert.equal(await run(page, `!document.getElementById('connected').hidden`), true);
+  assert.equal(await run(page, `document.getElementById('panel').dataset.state`), 'connected');
   await picture(page, 'firefox-popup');
   ok('the welcome page and the popup open and reach the bridge');
 } catch (e) {

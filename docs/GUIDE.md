@@ -121,6 +121,8 @@ when it closes: it only keeps what its own store has signed.
 Then press the icon of ZDM in the browser and allow it to see downloads. **Settings**, **Browser** in ZDM shows which browsers have reached it.
 
 - A download that ZDM can't take goes on in the browser. Nothing is lost.
+- Press its icon for two switches: one for every download, one for the site in front.
+- **!** on the icon means that ZDM is closed or not installed. Press it to start or get ZDM.
 - Right-click a link for **Download with ZDM**, **Download with ZDM to…** and **Download all links**.
 
 ## On the command line

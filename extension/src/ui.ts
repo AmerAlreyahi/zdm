@@ -3,13 +3,13 @@ import { ACCESS, api, t } from './api.ts';
 
 export const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
 
-export function translate(): void {
+export function translate(part: ParentNode = document): void {
   const root = document.documentElement;
   root.dir = api.i18n.getMessage('@@bidi_dir') || 'ltr';
   root.lang = api.i18n.getUILanguage();
-  for (const e of document.querySelectorAll<HTMLElement>('[data-i18n]')) e.textContent = t(e.dataset.i18n!);
-  for (const e of document.querySelectorAll<HTMLElement>('[data-i18n-label]')) e.setAttribute('aria-label', t(e.dataset.i18nLabel!));
-  for (const e of document.querySelectorAll<HTMLInputElement>('[data-i18n-ph]')) e.placeholder = t(e.dataset.i18nPh!);
+  for (const e of part.querySelectorAll<HTMLElement>('[data-i18n]')) e.textContent = t(e.dataset.i18n!);
+  for (const e of part.querySelectorAll<HTMLElement>('[data-i18n-label]')) e.setAttribute('aria-label', t(e.dataset.i18nLabel!));
+  for (const e of part.querySelectorAll<HTMLInputElement>('[data-i18n-ph]')) e.placeholder = t(e.dataset.i18nPh!);
 }
 
 export function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = ''): HTMLElementTagNameMap[K] {
@@ -19,9 +19,9 @@ export function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text
   return e;
 }
 
-export function sizeText(bytes: number): string {
-  const [n, unit] = bytes >= 1e9 ? [bytes / 1e9, t('unitGB')] : bytes >= 1e6 ? [bytes / 1e6, t('unitMB')] : [bytes / 1e3, t('unitKB')];
-  return `${n >= 10 ? Math.round(n) : Math.round(n * 10) / 10} ${unit}`;
+/** Every two seconds while the page can be seen. */
+export function again(look: () => void): void {
+  setInterval(() => { if (!document.hidden) look(); }, 2000);
 }
 
 /** A button that asks the browser for the access catching needs. Must be asked straight from the click. */

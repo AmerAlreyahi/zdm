@@ -1,40 +1,44 @@
 import { api, hasAccess, hello, loadSettings, saveSettings, SIGN_IN, t } from './api.ts';
 import { status } from './protocol.ts';
 import { normalizeSite } from './rules.ts';
-import { $, allowButton, el, translate } from './ui.ts';
+import { $, again, allowButton, translate } from './ui.ts';
 
 const box = (id: string) => $<HTMLInputElement>(id);
 
 async function sites(): Promise<void> {
   const { off } = await loadSettings();
   $('sites').replaceChildren(...off.map((s) => {
-    const remove = el('button', 'btn q ic', '✕');
-    remove.type = 'button';
+    const row = $<HTMLTemplateElement>('siteRow').content.cloneNode(true) as DocumentFragment;
+    translate(row);
+    row.querySelector('.name')!.textContent = s;
+    const remove = row.querySelector('button')!;
     remove.setAttribute('aria-label', t('removeSite', s));
     remove.addEventListener('click', () => void (async () => {
       await saveSettings({ off: (await loadSettings()).off.filter((x) => x !== s) });
       await sites();
     })());
-    const row = el('div', 'li set');
-    const name = el('span', 'x', s);
-    name.dir = 'ltr';
-    row.append(name, remove);
     return row;
   }));
 }
 
 async function main(): Promise<void> {
   translate();
-  document.title = t('optionsTitle');
-  void hello().then((r) => {
+  document.title = `ZDM: ${t('optionsTitle')}`;
+  const look = async () => {
+    const r = await hello();
     const state = status(r);
-    $('state').className = `st ${state === 'connected' ? 'good' : state === 'not-running' ? 'warn' : 'bad'}`;
+    $('state').dataset.state = state;
     $('state').textContent = r.ok ? t('connectedTo', r.app ?? '') : t(state === 'not-running' ? 'notRunning' : 'notFound');
-  });
+    $('state').hidden = false;
+  };
+  void look();
+  again(() => ($('state').dataset.state === 'connected' ? undefined : look()));
 
   const s = await loadSettings();
+  const sub = () => { $('sub').textContent = t(box('enabled').checked ? 'goes' : 'stays'); };
   box('enabled').checked = s.enabled;
-  box('enabled').addEventListener('change', () => void saveSettings({ enabled: box('enabled').checked }));
+  sub();
+  box('enabled').addEventListener('change', () => { sub(); void saveSettings({ enabled: box('enabled').checked }); });
   box('min').value = String(s.minMB);
   box('min').addEventListener('change', () => {
     const n = box('min').valueAsNumber;

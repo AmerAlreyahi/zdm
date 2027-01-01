@@ -66,6 +66,11 @@ fn hourly() -> Message {
     Message::Update(updates::Message::Hourly)
 }
 
+/// Whether a download woke ZDM, and not a person.
+fn quietly() -> bool {
+    std::env::args().skip(1).any(|arg| arg == bridge::QUIETLY)
+}
+
 fn boot() -> (App, Task<Message>) {
     // Runs inside of tokio, which the engine needs.
     let shelf = zdm_servers::Shelf::default();
@@ -80,7 +85,8 @@ fn boot() -> (App, Task<Message>) {
         std::thread::spawn(move || browsers::tell(&installed));
     }
     let tasks = [
-        app.show(),
+        // What is broken is always said.
+        if alone && quietly() { Task::none() } else { app.show() },
         iced::system::theme().map(Message::System),
         if alone { Task::done(Message::OpenTray) } else { Task::none() },
         Task::done(hourly()),
@@ -161,7 +167,9 @@ fn main() -> iced::Result {
     if args.iter().any(|arg| arg == "--quit") {
         std::process::exit(i32::from(!door::end_the_open_one()));
     }
-    if door::show_the_open_one() {
+    // Another one may have come up meanwhile. Woken by a download, it isn't brought to the front.
+    let another = if quietly() { door::is_open() } else { door::show_the_open_one() };
+    if another {
         return Ok(());
     }
     if draws_better_alone()

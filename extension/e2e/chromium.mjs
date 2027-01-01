@@ -68,7 +68,6 @@ async function browser(name, ext, { lang, installed = true } = {}) {
   const sw = () => context.serviceWorkers()[0];
   const own = async (path, o = {}) => {
     const p = await context.newPage();
-    await p.emulateMedia({ colorScheme: o.scheme ?? 'dark' });
     await p.setViewportSize({ width: o.width ?? 380, height: o.height ?? 600 });
     // Opened as a tab, the popup would see itself as the current tab: show it the website instead.
     if (o.over) await p.addInitScript((over) => { chrome.tabs.query = async () => [over]; }, o.over);
@@ -85,12 +84,10 @@ const arrived = async (b, name, what) => { await until(() => b.files().includes(
 const adds = (log) => log.filter((m) => m.type === 'add');
 
 async function shoot(b, path, file, o = {}) {
-  for (const scheme of ['dark', 'light']) {
-    const p = await b.own(path, { ...o, scheme });
-    await sleep(600);
-    await p.screenshot({ path: join(shots, `${file}-${scheme === 'dark' ? 'iris' : 'mist'}.png`) });
-    await p.close();
-  }
+  const p = await b.own(path, o);
+  await sleep(600);
+  await p.screenshot({ path: join(shots, `${file}.png`) });
+  await p.close();
 }
 
 const errors = [];
@@ -104,7 +101,7 @@ const errors = [];
   ok('without the permission nothing is caught and the browser finishes');
   const tab = await b.sw().evaluate(async () => (await chrome.tabs.query({})).at(-1));
   const p = await b.own('popup.html', { over: { id: tab.id, url: web.url } });
-  await p.locator('#access').waitFor({ state: 'visible' });
+  await p.locator('#allow').waitFor({ state: 'visible' });
   await p.close();
   await shoot(b, 'popup.html', 'popup-access', { over: { id: tab.id, url: web.url } });
 
@@ -143,11 +140,9 @@ const granted = build(true);
   const inList = () => b.sw().evaluate(async () => (await chrome.downloads.search({})).map((d) => `${d.filename.split('/').pop()}:${d.state}`));
   const reset = async () => { await b.sw().evaluate(() => chrome.downloads.erase({})); b.clear(); bridge.take(); };
 
-  const noteWindow = b.context.waitForEvent('page', (p) => p.url().includes('caught.html'));
+  const notes = () => b.context.pages().filter((p) => p.url().includes('caught.html'));
   await b.page.click('#big');
-  const note = await noteWindow;
-  await note.locator('#name', { hasText: 'big.zip' }).waitFor();
-  const [sent] = adds(bridge.take());
+  const sent = await until(() => adds(bridge.take())[0], 'add');
   assert.equal(sent.v, 1);
   assert.equal(sent.url, `${web.url}/f/big.zip`);
   assert.equal(sent.name, 'big.zip');
@@ -158,13 +153,8 @@ const granted = build(true);
   await sleep(500);
   assert.deepEqual(await inList(), []);
   assert.deepEqual(b.files(), []);
+  assert.equal(notes().length, 0);
   ok('Z-13.1 caught: ZDM got address, name, size, referrer and sign-in; the browser download is gone');
-
-  await note.locator('#browser').click();
-  await arrived(b, 'big.zip', 'use the browser');
-  assert.equal(adds(bridge.take()).length, 0);
-  ok('Z-13.8 "Use the browser" downloads it again in the browser, and it is not caught again');
-  await reset();
 
   bridge.mode('refuse');
   await b.page.click('#big');
@@ -219,16 +209,17 @@ const granted = build(true);
   const over = { id: tab.id, url: tab.url };
   await shoot(b, 'popup.html', 'popup-connected', { over });
   let pop = await b.own('popup.html', { over });
-  await pop.locator('#catch').click();
-  await pop.locator('#nothing').waitFor({ state: 'visible' });
+  await pop.locator('#site').click();
+  await pop.locator('#panel.off').waitFor();
   await pop.close();
-  await shoot(b, 'popup.html', 'popup-site-off', { over, height: 340 });
+  await shoot(b, 'popup.html', 'popup-site-off', { over });
   await b.page.click('#big');
   await arrived(b, 'big.zip', 'site off');
   assert.equal(adds(bridge.take()).length, 0);
   ok('Z-13.6 switched off for the site: the browser keeps it');
   pop = await b.own('popup.html', { over });
-  await pop.locator('#catch').click();
+  await pop.locator('#site').click();
+  await pop.locator('#panel:not(.off)').waitFor();
   await pop.close();
   await reset();
 
@@ -244,6 +235,7 @@ const granted = build(true);
   await b.sw().evaluate(async ([u, t]) => {
     chrome.contextMenus.onClicked.dispatch({ menuItemId: 'choose', linkUrl: `${u}/f/clip.mp4`, pageUrl: `${u}/` }, t);
   }, [web.url, tab]);
+  assert.equal(notes().length, 0);
   const chosen = await until(() => bridge.take().find((m) => m.type === 'choose'), 'menu choose');
   assert.deepEqual([chosen.url, 'cookies' in chosen], [`${web.url}/f/clip.mp4`, false]);
   ok('Z-36 "Download with ZDM to…" sends only the link (handler called from the test, not the real menu)');
@@ -254,11 +246,9 @@ const granted = build(true);
   await list.locator('#every').check();
   assert.equal(await list.locator('#list .li').count(), 2);
   assert.match(await list.locator('#count').textContent(), /links, 2 chosen/);
-  await list.screenshot({ path: join(shots, 'popup-links-iris.png') });
-  await list.emulateMedia({ colorScheme: 'light' });
-  await list.screenshot({ path: join(shots, 'popup-links-mist.png') });
+  await list.screenshot({ path: join(shots, 'popup-links.png') });
   const closed = list.waitForEvent('close');
-  await list.locator('#send').click();
+  await list.locator('#sendAll').click();
   await closed;
   const many = bridge.take().find((m) => m.type === 'addMany');
   assert.deepEqual(many.links.map((l) => l.name), ['frame-01.tif', 'frame-02.tif']);
@@ -266,12 +256,30 @@ const granted = build(true);
   ok('Z-13.7 the link list reads the page, filters and sends the chosen ones');
 
   bridge.mode('notrunning');
-  await shoot(b, 'popup.html', 'popup-not-running', { over, height: 400 });
+  await shoot(b, 'popup.html', 'popup-not-running', { over });
   await reset();
   await b.page.click('#big');
   await arrived(b, 'big.zip', 'not running');
-  ok('Z-13.5 ZDM not running: popup says so and the browser keeps downloading');
+  const badge = () => b.sw().evaluate(() => chrome.action.getBadgeText({}));
+  assert.equal(await badge(), '!');
+  ok('Z-13.5 ZDM not running: popup says so, the icon is marked and the browser keeps downloading');
+  await reset();
+
+  const noteWindow = b.context.waitForEvent('page', (p) => p.url().includes('caught.html'));
+  await b.sw().evaluate(async ([u, t]) => {
+    chrome.contextMenus.onClicked.dispatch({ menuItemId: 'one', linkUrl: `${u}/f/big.zip`, pageUrl: `${u}/` }, t);
+  }, [web.url, tab]);
+  const note = await noteWindow;
+  await note.locator('#name', { hasText: 'ZDM is closed' }).waitFor();
+  await note.screenshot({ path: join(shots, 'caught.png') });
   bridge.mode('ok');
+  bridge.take();
+  await note.locator('#useBrowser').click();
+  await arrived(b, 'big.zip', 'use the browser');
+  assert.equal(adds(bridge.take()).length, 0);
+  ok('Z-13.8 a right-click ZDM did not take is told, and "Use the browser" downloads it there, not caught again');
+  await shoot(b, 'popup.html', 'popup-connected-again', { over });
+  await until(async () => (await badge()) === '', 'mark gone');
 
   await shoot(b, 'options.html', 'options', { width: 1100, height: 900 });
   await shoot(b, 'welcome.html', 'welcome', { width: 1100, height: 680 });
@@ -281,15 +289,6 @@ const granted = build(true);
   await opts.locator('#sites', { hasText: 'mail.example.com' }).waitFor();
   await opts.screenshot({ path: join(shots, 'options-site-added.png') });
   await opts.close();
-
-  bridge.mode('ok');
-  for (const scheme of ['dark', 'light']) {
-    await b.sw().evaluate(() => chrome.storage.session.set({ 'note:x': { ok: true, name: 'earth-frames.zip', size: 640e6, url: 'https://example.com/f', download: 1 } }));
-    const n = await b.own('caught.html?k=note:x', { width: 520, height: 150, scheme });
-    await n.locator('#name', { hasText: 'earth' }).waitFor();
-    await n.screenshot({ path: join(shots, `caught-${scheme === 'dark' ? 'iris' : 'mist'}.png`) });
-    await n.close();
-  }
   await b.context.close();
 }
 
@@ -299,9 +298,9 @@ const granted = build(true);
   await b.page.goto(web.url);
   await b.page.click('#big');
   await arrived(b, 'big.zip', 'not installed');
-  await shoot(b, 'popup.html', 'popup-not-installed', { height: 400 });
+  await shoot(b, 'popup.html', 'popup-not-installed');
   const p = await b.own('popup.html');
-  await p.locator('#not-installed').waitFor({ state: 'visible' });
+  await p.locator('#get').waitFor({ state: 'visible' });
   ok('Z-13.5 not installed: popup offers the link and the browser keeps downloading');
   await b.context.close();
 }

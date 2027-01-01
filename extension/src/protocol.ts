@@ -54,3 +54,5 @@ export async function send(message: Request, transport: Transport, ms = WAIT_MS)
 
 export const status = (r: Reply): Status =>
   r.ok ? 'connected' : r.reason === 'not-installed' ? 'not-installed' : 'not-running';
+/** ZDM was not reached at all. It saying no is something else. */
+export const unreached = (r: Reply): boolean => !r.ok && ['not-installed', 'not-running', 'timeout'].includes(r.reason);

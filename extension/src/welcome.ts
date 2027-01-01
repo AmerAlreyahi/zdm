@@ -1,9 +1,10 @@
-import { api, hasAccess, hello, loadSettings, t } from './api.ts';
+import { api, hasAccess, hello, loadSettings, t, ZDM_PAGE } from './api.ts';
 import { status } from './protocol.ts';
-import { $, allowButton, translate } from './ui.ts';
+import { $, again, allowButton, translate } from './ui.ts';
 
+let state = '';
 async function paint(): Promise<void> {
-  const state = status(await hello());
+  state = status(await hello());
   const access = await hasAccess();
   $('access').hidden = access;
   $('title').textContent = t(state === 'connected' && access ? 'welcomeReady' : 'welcomeAlmost');
@@ -16,5 +17,8 @@ async function paint(): Promise<void> {
 translate();
 document.title = t('extName');
 allowButton('allow', () => void paint());
+$('get').addEventListener('click', () => void api.tabs.create({ url: ZDM_PAGE }));
 $('options').addEventListener('click', () => void api.runtime.openOptionsPage());
 void paint();
+// ZDM may be installed or started while this is open.
+again(() => (state === 'connected' ? undefined : void paint()));
