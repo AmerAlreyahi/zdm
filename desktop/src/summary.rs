@@ -230,7 +230,7 @@ pub fn bottom<'a>(app: &App, chosen: &[&'a Download]) -> Element<'a, Message> {
         Tab::Connections if small => connections(ui, one, 1),
         Tab::Connections => connections(ui, one, 2),
     };
-    let tab = if small { ui.scroll(tab).height(dim::LOW_TAB).into() } else { tab };
+    let tab = if small { ui.scroll_clear(tab).height(dim::LOW_TAB).into() } else { tab };
     let head = ui.between(tabs(app), docks(ui, gap::M));
     let left = container(left).width(dim::SUMMARY_HEAD);
     let body = row![left, container(tab).width(Length::Fill)].spacing(gap::WIDE);
@@ -275,6 +275,7 @@ fn several<'a>(app: &App, all: &[&'a Download], side: bool) -> Element<'a, Messa
         return ui.tall_card(above, each, buttons).into();
     }
     let left = column![head, progress(app, all, gap::XL)].spacing(gap::XL);
-    let right = column![numbers(ui, all, 2), ui.scroll(each).height(Length::Fill), buttons].spacing(gap::L);
+    let right =
+        column![numbers(ui, all, 2), ui.scroll_clear(each).height(Length::Fill), buttons].spacing(gap::L);
     ui.card(Level::new(gap::WIDE).card(dim::SUMMARY_HEAD, left).card(Length::Fill, right)).into()
 }

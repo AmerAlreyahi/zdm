@@ -25,6 +25,7 @@ mod window;
 
 pub use buttons::Button;
 pub use crisp::set_scale;
+pub use cut::Shortened;
 pub use draw::Line;
 pub use field::{EDITOR, Field, SEARCH};
 pub use focus::{Focus, Inert};

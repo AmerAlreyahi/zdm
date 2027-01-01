@@ -172,9 +172,9 @@ pub fn view<'a>(app: &'a App, d: &'a Download) -> Element<'a, Message> {
         Column::with_children(facts(ui, d).into_iter().flatten())
     ];
     let cards = Level::new(gap::PAGE)
-        .card(Length::FillPortion(12), speed(app, d))
+        .card(Length::FillPortion(11), speed(app, d))
         .card(Length::FillPortion(11), ui.card(details.spacing(gap::L)).height(Length::Fill))
-        .card(Length::FillPortion(9), arrival(app, d));
+        .card(Length::FillPortion(10), arrival(app, d));
     let page = Column::new()
         .push(ui.crumbs(words::DOWNLOADS(), Message::Go(Page::List(None)), d.name.clone()))
         .push(head.spacing(gap::PAGE).align_y(Alignment::Center))

@@ -1,5 +1,6 @@
 //! Makes a folder here and one on a server alike. First ZDM looks and shows what it would do; nothing is touched before
 //! somebody presses Sync.
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -350,7 +351,7 @@ fn cells<'a>(all: [Element<'a, AppMessage>; 6]) -> Row<'a, AppMessage> {
 fn table<'a>(app: &'a App, id: u32, sync: &'a Sync, found: &'a Found) -> Element<'a, AppMessage> {
     let ui = app.ui;
     let t = ui.t;
-    let label = |words: &'static str| ui.text(words, Kind::Column, t.fg_3);
+    let label = |words| ui.column(words);
     let now = if found.down { words::HERE_NOW() } else { words::THERE_NOW() };
     let head = cells([
         label(""),
@@ -380,10 +381,10 @@ fn table<'a>(app: &'a App, id: u32, sync: &'a Sync, found: &'a Found) -> Element
         let row = cells([
             switch.unwrap_or_else(|| label("")),
             ui.cut(change.path.as_str(), Kind::Name, t.fg),
-            ui.status(icon, why, tone),
+            ui.state(icon, why, tone),
             ui.text(size(change.to), Kind::Plain, t.fg_2),
             ui.text(size(after), Kind::Plain, t.fg_2),
-            ui.text(act, Kind::Plain, if change.act == Act::Delete { t.bad } else { t.fg_2 }),
+            ui.cut(act, Kind::Plain, if change.act == Act::Delete { t.bad } else { t.fg_2 }),
         ]);
         (place, container(row).height(dim::CONTROL).align_y(Alignment::Center).into())
     };
@@ -421,11 +422,16 @@ fn folders<'a>(app: &'a App, server: &'a Saved, sync: &'a Sync) -> Element<'a, A
         (words::FROM_SERVER().into(), pair.down, say(Message::Down(id, true))),
     ]);
     let there = field(&pair.there, words::SYNC_THERE_HINT(), Icon::Server, Message::There);
-    let places = row![
-        container(ui.labelled(words::THIS_COMPUTER(), here.spacing(gap::S), None)).width(Length::Fill),
-        ui.labelled(words::DIRECTION(), ways, None),
-        container(ui.labelled(server.name.as_str(), there, None)).width(Length::Fill),
-    ];
+    let here = ui.labelled(words::THIS_COMPUTER(), here.spacing(gap::S), None);
+    let there = column![ui.cut(server.name.as_str(), Kind::Small, ui.t.fg_2), there].spacing(gap::S);
+    let there = there.width(Length::Fill);
+    let ways = column![ui.text(words::DIRECTION(), Kind::Small, ui.t.fg_2), ways].spacing(gap::S);
+    // In a narrow window the folders keep their room, and the direction stands below them.
+    let places: Element<'a, AppMessage> = if app.size.width < dim::NARROW {
+        column![row![here, there].spacing(gap::XL), ways].spacing(gap::XL).into()
+    } else {
+        row![here, ways, there].spacing(gap::XL).into()
+    };
     let switch = |on, words: &'static str, change| {
         row![ui.switch(on, say(change)), ui.text(words, Kind::Small, ui.t.fg_2)]
             .spacing(gap::M)
@@ -443,31 +449,48 @@ fn folders<'a>(app: &'a App, server: &'a Saved, sync: &'a Sync) -> Element<'a, A
         .push(switch(pair.by_size, words::BY_SIZE(), Message::BySize(id)))
         .push(switch(!pair.all, words::LEAVE_OUT(), Message::All(id)))
         .spacing(gap::PAGE)
-        .align_y(Alignment::Center);
+        .align_y(Alignment::Center)
+        .wrap()
+        .vertical_spacing(gap::M);
     let options = ui.between(options, ui.button(kind, Some(icon), words, look));
-    ui.card(column![places.spacing(gap::XL), options].spacing(gap::XL)).into()
+    ui.card(column![places, options].spacing(gap::XL)).into()
 }
 
 pub fn view<'a>(app: &'a App, server: &'a Saved) -> Element<'a, AppMessage> {
     let ui = app.ui;
     let id = server.id;
     let Some(sync) = app.servers.sync.get(&id) else { return Column::new().into() };
+    let (rest, end) = rest(app, id, sync);
     let page = Column::new().push(folders(app, server, sync)).spacing(gap::PAGE);
+    if app.size.height < dim::LOW {
+        let page = page.push(container(rest).height(dim::LOW_TABLE)).push(end);
+        return ui.scroll_clear(page).height(Length::Fill).into();
+    }
+    page.push(rest).push(end).into()
+}
+
+/// What stands below the two folders, and the card at the end.
+fn rest<'a>(
+    app: &'a App,
+    id: u32,
+    sync: &'a Sync,
+) -> (Element<'a, AppMessage>, Option<Element<'a, AppMessage>>) {
+    let ui = app.ui;
+    let empty = |icon, title, says: Cow<'a, str>| (ui.empty(icon, title, says, Vec::new()), None);
     if let Some(sending) = app.servers.sending.get(&id) {
-        return page.push(crate::server_view::uploading(app, id, sending)).into();
+        return (crate::server_view::uploading(app, id, sending), None);
     }
     if sync.looking {
-        return page.push(ui.empty(Icon::Search, words::COMPARING(), "", Vec::new())).into();
+        return empty(Icon::Search, words::COMPARING(), "".into());
     }
     if let Some(why) = &sync.trouble {
-        return page.push(ui.empty(Icon::Warn, words::NOT_COMPARED(), why.as_str(), Vec::new())).into();
+        return empty(Icon::Warn, words::NOT_COMPARED(), why.as_str().into());
     }
     let Some(found) = &sync.found else {
-        return page.push(ui.empty(Icon::Refresh, words::SYNC(), words::SYNC_SUB(), Vec::new())).into();
+        return empty(Icon::Refresh, words::SYNC(), words::SYNC_SUB().into());
     };
     if found.changes.is_empty() {
-        let says = words::same_files(found.same);
-        return page.push(ui.empty(Icon::Check, words::BOTH_SAME(), says, Vec::new())).into();
+        return empty(Icon::Check, words::BOTH_SAME(), words::same_files(found.same).into());
     }
     let (send, delete, keep) = (found.count(Act::Send), found.count(Act::Delete), found.count(Act::Keep));
     let says = column![
@@ -480,7 +503,7 @@ pub fn view<'a>(app: &'a App, server: &'a Saved) -> Element<'a, AppMessage> {
     ];
     let go = (send + delete > 0).then(|| say(Message::Go(id)));
     let end = ui.between(says, ui.button(Button::Main, Some(Icon::Refresh), words::SYNC(), go));
-    page.push(table(app, id, sync, found)).push(ui.card(end)).into()
+    (table(app, id, sync, found), Some(ui.card(end).into()))
 }
 
 /// Before something is deleted.

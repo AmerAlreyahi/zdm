@@ -109,12 +109,15 @@ pub fn start(app: &App, id: u32) -> Option<AppMessage> {
 }
 
 /// The line above the downloads of a queue.
+/// A longer name ends in dots, so that the hours have room beside it.
+const NAME: f32 = 300.0;
+
 pub fn group<'a>(app: &App, queue: &Queue) -> Element<'a, AppMessage> {
     let ui = app.ui;
     let id = queue.id;
     let hours = hours(queue);
-    let title =
-        row![ui.text(queue.name.clone(), Kind::Title, ui.t.fg), ui.text(hours, Kind::Plain, ui.t.fg_3)];
+    let name = container(ui.cut(queue.name.as_str(), Kind::Title, ui.t.fg)).max_width(NAME);
+    let title = row![name, ui.cut(hours, Kind::Plain, ui.t.fg_3)];
     let edit = ui.icon_button(
         Button::Quiet,
         Icon::Edit,

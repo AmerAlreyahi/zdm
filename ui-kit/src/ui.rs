@@ -6,7 +6,7 @@ use iced::{Alignment, Background, Border, Color, Element, Font, Length, Padding}
 
 use crate::cut::Cut;
 use crate::icons::{Icon, icon};
-use crate::mirror::{is_rtl, turned, wider};
+use crate::mirror::{is_rtl, longer, turned, wider};
 use crate::tokens::{RADIUS, Tokens, dim, gap};
 use crate::{SANS, SERIF, sans};
 
@@ -86,21 +86,27 @@ impl Kind {
 const BAR: f32 = 14.0;
 
 /// Something that scrolls. The bar can only stand at the right. Where writing begins there, it stands outside of the content.
-pub struct Scroll<'a, M>(scrollable::Scrollable<'a, M>);
+pub struct Scroll<'a, M>(scrollable::Scrollable<'a, M>, bool);
 
 impl<M> Scroll<'_, M> {
     pub fn id(self, id: impl Into<iced::widget::Id>) -> Self {
-        Self(self.0.id(id))
+        Self(self.0.id(id), self.1)
     }
 
     pub fn height(self, height: impl Into<Length>) -> Self {
-        Self(self.0.height(height))
+        Self(self.0.height(height), self.1)
     }
 }
 
 impl<'a, M: 'a> From<Scroll<'a, M>> for Element<'a, M> {
     fn from(scroll: Scroll<'a, M>) -> Self {
-        if is_rtl() { wider(scroll.0, BAR) } else { scroll.0.into() }
+        if is_rtl() {
+            wider(scroll.0, BAR)
+        } else if scroll.1 {
+            longer(scroll.0, BAR)
+        } else {
+            scroll.0.into()
+        }
     }
 }
 
@@ -117,17 +123,31 @@ impl Ui {
 
     // ---- text ----
 
-    /// One line that keeps its own width. Without a colour it takes the one of what it lies in.
+    // Nothing reaches out of its box: words either go on in the next line or end in dots.
+
+    /// As wide as its words, and more than one line where that is too wide. Without a colour it takes the one of what
+    /// it lies in.
     pub fn text<'a, M: 'a>(
         self,
         words: impl IntoFragment<'a>,
         kind: Kind,
         color: impl Into<Option<Color>>,
     ) -> Element<'a, M> {
-        self.words(words, kind, color).wrapping(Wrapping::None).into()
+        self.words(words, kind, color).into()
     }
 
-    /// Words that may take more than one line.
+    /// Words of ZDM in a place that is one line high, like a button. The place must be wide enough for them in every
+    /// language: a test says where it isn't.
+    pub fn line<'a, M: 'a>(
+        self,
+        words: impl IntoFragment<'a>,
+        kind: Kind,
+        color: impl Into<Option<Color>>,
+    ) -> Element<'a, M> {
+        Cut::new(words.into_fragment().into_owned(), kind, color, self.t).whole().into()
+    }
+
+    /// Words that take the whole width, in as many lines as they need.
     pub fn note<'a, M: 'a>(self, words: impl IntoFragment<'a>, kind: Kind, color: Color) -> Element<'a, M> {
         // Not aligned here: Iced moves a line from right to left twice then. The box is turned with everything else.
         container(self.words(words, kind, color)).width(Length::Fill).into()
@@ -144,17 +164,19 @@ impl Ui {
             .font(font)
             .size(px)
             .line_height(LineHeight::Absolute(line.into()))
+            .wrapping(Wrapping::WordOrGlyph)
             .color_maybe(color.into())
     }
 
-    /// One line that ends in an ellipsis when there is too little room.
+    /// A name, a path or another thing that somebody else has written. One line that ends in dots when there is too
+    /// little room, and shows all of it when the pointer rests there.
     pub fn cut<'a, M: 'a>(
         self,
         words: impl Into<String>,
         kind: Kind,
         color: impl Into<Option<Color>>,
     ) -> Element<'a, M> {
-        Cut::new(words.into(), kind, color).into()
+        Cut::new(words.into(), kind, color, self.t).into()
     }
 
     /// A figure with its unit on the same line of writing.
@@ -216,8 +238,8 @@ impl Ui {
         value: impl IntoFragment<'a>,
         unit: impl IntoFragment<'a>,
     ) -> Element<'a, M> {
-        let value = self.text(value, Kind::Body, self.t.fg);
-        row![value, self.text(unit, Kind::Plain, self.t.fg_3)]
+        let value = self.line(value, Kind::Body, self.t.fg);
+        row![value, self.line(unit, Kind::Plain, self.t.fg_3)]
             .spacing(gap::XS)
             .align_y(Alignment::Center)
             .into()
@@ -229,8 +251,8 @@ impl Ui {
         value: impl IntoFragment<'a>,
         unit: impl IntoFragment<'a>,
     ) -> Element<'a, M> {
-        let value = self.text(value, Kind::Name, self.t.fg);
-        row![value, self.text(unit, Kind::Micro, self.t.fg_3)].spacing(3.0).align_y(Alignment::Center).into()
+        let value = self.line(value, Kind::Name, self.t.fg);
+        row![value, self.line(unit, Kind::Micro, self.t.fg_3)].spacing(3.0).align_y(Alignment::Center).into()
     }
 
     pub fn icon<'a, M: 'a>(self, glyph: Icon, px: f32, tone: Tone) -> Element<'a, M> {
@@ -240,10 +262,24 @@ impl Ui {
     /// Icon and word that say how something is.
     pub fn status<'a, M: 'a>(self, glyph: Icon, words: impl IntoFragment<'a>, tone: Tone) -> Element<'a, M> {
         let ink = self.tone(tone);
-        row![icon(glyph, dim::ICON_S, ink), self.text(words, Kind::Small, ink)]
+        let (_, _, line) = Kind::Small.face();
+        // Beside the first line when there are more.
+        let glyph = container(icon(glyph, dim::ICON_S, ink)).center_y(line);
+        row![glyph, self.text(words, Kind::Small, ink)].spacing(gap::S).into()
+    }
+
+    /// The same in the row of a table, which is one line high.
+    pub fn state<'a, M: 'a>(self, glyph: Icon, words: impl Into<String>, tone: Tone) -> Element<'a, M> {
+        let ink = self.tone(tone);
+        row![icon(glyph, dim::ICON_S, ink), self.cut(words, Kind::Small, ink)]
             .spacing(gap::S)
             .align_y(Alignment::Center)
             .into()
+    }
+
+    /// What stands in the column below.
+    pub fn column<'a, M: 'a>(self, words: &str) -> Element<'a, M> {
+        self.cut(words, Kind::Column, self.t.fg_3)
     }
 
     /// How something is, where its name stands beside. What it means stands there in words too.
@@ -280,6 +316,12 @@ impl Ui {
             .into()
     }
 
+    /// What something is called, and what it is, at both ends of a line.
+    pub fn fact<'a, M: 'a>(self, label: &'a str, value: impl Into<String>) -> Element<'a, M> {
+        let value = container(self.cut(value, Kind::Small, self.t.fg_2)).align_right(Length::Fill);
+        row![self.line(label, Kind::Small, self.t.fg_3), value].spacing(gap::M).into()
+    }
+
     pub fn rule<'a, M: 'a>(self) -> Element<'a, M> {
         let line = self.t.line;
         container(Space::new())
@@ -292,6 +334,12 @@ impl Ui {
     /// Fill what is left between two things.
     pub fn spring<'a, M: 'a>(self) -> Element<'a, M> {
         Space::new().width(Length::Fill).height(Length::Fill).into()
+    }
+
+    /// Scrolls with the bar outside of the content, in the space that a card or the sheet leaves at its edge.
+    pub fn scroll_clear<'a, M: 'a>(self, content: impl Into<Element<'a, M>>) -> Scroll<'a, M> {
+        let aside = if is_rtl() { 0.0 } else { BAR };
+        Scroll(self.scroll(container(content).padding(Padding::ZERO.right(aside))).0, true)
     }
 
     pub fn scroll<'a, M: 'a>(self, content: impl Into<Element<'a, M>>) -> Scroll<'a, M> {
@@ -327,7 +375,7 @@ impl Ui {
                     },
                 }
             });
-        Scroll(list)
+        Scroll(list, false)
     }
 
     /// A page that scrolls as a whole. The bar stands in the space at the right of the sheet.

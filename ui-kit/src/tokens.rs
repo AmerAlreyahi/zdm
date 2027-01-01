@@ -119,6 +119,7 @@ pub mod dim {
     pub const SUMMARY_HEAD: f32 = 330.0;
     pub const RING: f32 = 228.0;
     pub const FIND: f32 = 230.0;
+    pub const FIND_SMALL: f32 = 150.0;
     pub const CONTROL: f32 = 34.0;
     pub const SMALL_CONTROL: f32 = 30.0;
     pub const ROW: f32 = 58.0;
@@ -159,6 +160,9 @@ pub mod dim {
     pub const FILE_XL: f32 = 56.0;
     /// Below this the summary can't stand beside the list.
     pub const NARROW: f32 = 1060.0;
+    /// In a lower window than this a full page scrolls as a whole, with a list of this height in it.
+    pub const LOW: f32 = 720.0;
+    pub const LOW_TABLE: f32 = 260.0;
     pub const WINDOW: (f32, f32) = (1280.0, 820.0);
     pub const LEAST_WINDOW: (f32, f32) = (980.0, 600.0);
 }
@@ -178,6 +182,16 @@ mod tests {
                 }
             }
             assert!(contrast(t.on_primary, t.primary) >= 4.5, "{}", theme.key);
+            // Where the soft gradient is strongest.
+            for part in crate::window::run(t.light) {
+                for ink in [t.fg, t.fg_2, t.fg_3] {
+                    assert!(
+                        contrast(ink, mix(t.accent, part, t.bg)) >= 4.5,
+                        "{}: {ink:?} at {part}",
+                        theme.key
+                    );
+                }
+            }
         }
     }
 }

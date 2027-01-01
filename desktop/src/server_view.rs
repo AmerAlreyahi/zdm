@@ -49,9 +49,6 @@ fn card<'a>(app: &'a App, server: &'a Saved) -> Element<'a, AppMessage> {
     let edit = Some(say(Message::Ask(Some(server.id))));
     let edit = ui.icon_button(Button::Quiet, Icon::Edit, words::EDIT_SERVER(), dim::CONTROL, edit);
     let head = row![ui.tile(Icon::Server, false, false), names.width(Length::Fill), edit];
-    let fact = |label, value: String| {
-        ui.between(ui.text(label, Kind::Small, ui.t.fg_3), ui.text(value, Kind::Small, ui.t.fg_2))
-    };
     let open = Some(AppMessage::Go(Page::Server(server.id)));
     let press = match live.map(|l| &l.status) {
         Some(Status::Open(_)) => ui.button_grow(Button::Main, Icon::Folder, words::OPEN_FILES().into(), open),
@@ -65,8 +62,8 @@ fn card<'a>(app: &'a App, server: &'a Saved) -> Element<'a, AppMessage> {
         head.spacing(gap::L).align_y(Alignment::Center),
         standing(app, live),
         column![
-            fact(words::KIND(), words::kind_of(server.kind).into()),
-            fact(words::SIGNS_IN_AS(), server.user.clone())
+            ui.fact(words::KIND(), words::kind_of(server.kind)),
+            ui.fact(words::SIGNS_IN_AS(), server.user.as_str())
         ]
         .spacing(gap::S),
         row![press],
@@ -164,7 +161,7 @@ fn table<'a>(app: &'a App, id: u32, live: &'a Live) -> Element<'a, AppMessage> {
         }
         return ui.empty(Icon::Folder, words::EMPTY_FOLDER(), words::EMPTY_FOLDER_SUB(), Vec::new());
     }
-    let label = |words: &'static str| ui.text(words, Kind::Column, ui.t.fg_3);
+    let label = |words| ui.column(words);
     let all = (0..live.entries.len()).all(|i| live.chosen.has(Id(i as u64)));
     let name = row![ui.checkbox(all, say(Message::CheckAll(id))), label(words::NAME())].spacing(gap::L);
     let head = cells([
@@ -220,10 +217,9 @@ pub fn let_go<'a>(app: &'a App, folder: &str) -> Element<'a, AppMessage> {
 }
 
 /// A long way without its middle: where one is matters more than how one came there.
-fn short(mut steps: Vec<(String, String)>) -> Vec<(String, String)> {
-    const ENDS: usize = 3;
-    if steps.len() > ENDS + 2 {
-        let left_out = steps.len() - ENDS;
+fn short(mut steps: Vec<(String, String)>, ends: usize) -> Vec<(String, String)> {
+    if steps.len() > ends + 2 {
+        let left_out = steps.len() - ends;
         // It leads to the folder before the ones that are shown.
         steps[left_out - 1].0 = "…".into();
         steps.drain(1..left_out - 1);
@@ -236,7 +232,8 @@ fn way<'a>(app: &'a App, id: u32, live: &'a Live) -> Element<'a, AppMessage> {
     let up = above(&live.folder).map(|f| say(Message::Look(id, Some(f))));
     let up = ui.icon_button(Button::Plain, Icon::Up, words::FOLDER_ABOVE(), dim::CONTROL, up);
     let mut crumbs = Row::new().spacing(gap::S).align_y(Alignment::Center);
-    let steps = short(way_to(&live.folder));
+    let narrow = app.size.width < dim::NARROW;
+    let steps = short(way_to(&live.folder), if narrow { 2 } else { 3 });
     let last = steps.len() - 1;
     for (i, (name, path)) in steps.into_iter().enumerate() {
         if i > 0 {
@@ -245,7 +242,9 @@ fn way<'a>(app: &'a App, id: u32, live: &'a Live) -> Element<'a, AppMessage> {
         crumbs = crumbs.push(if i == last {
             ui.cut(name, Kind::SmallStrong, ui.t.fg)
         } else {
-            ui.link(name, say(Message::Look(id, Some(path))))
+            // A long name leaves room for the one of the folder that is open.
+            let link = ui.link(name, say(Message::Look(id, Some(path))));
+            container(link).max_width(if narrow { 90.0 } else { 130.0 }).into()
         });
     }
     let again = Some(say(Message::Look(id, Some(live.folder.clone()))));
@@ -376,7 +375,7 @@ mod tests {
     #[test]
     fn z23_a_long_way_keeps_its_end() {
         let names = |folder: &str| {
-            let steps = short(way_to(folder));
+            let steps = short(way_to(folder), 3);
             steps.into_iter().map(|(name, path)| format!("{name}={path}")).collect::<Vec<_>>().join(" ")
         };
         assert_eq!(names("/a/b/c/d"), "/=/ a=/a b=/a/b c=/a/b/c d=/a/b/c/d");

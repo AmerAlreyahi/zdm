@@ -158,7 +158,7 @@ pub fn ask(app: &App) -> Option<Element<'_, app::Message>> {
         ui.text(words::update_ready(&release.version), Kind::Strong, ui.t.fg),
         ui.words(sub, Kind::Micro, ui.t.fg_3),
     ];
-    Some(column![says.spacing(gap::HAIR), buttons.spacing(gap::S)].spacing(gap::M).into())
+    Some(column![says.spacing(gap::HAIR), buttons.spacing(gap::S).wrap()].spacing(gap::M).into())
 }
 
 /// The part of the settings.

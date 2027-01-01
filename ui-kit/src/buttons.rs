@@ -1,10 +1,9 @@
 //! Everything that is pressed: buttons, one of several, tabs.
-use std::time::Duration;
-
 use iced::widget::text::IntoFragment;
 use iced::widget::{Row, button, column, container, row, tooltip};
 use iced::{Alignment, Color, Element, Length, Padding};
 
+use crate::cut::REST;
 use crate::focus::{Focus, is_press};
 use crate::glow::{Glow, Look};
 use crate::icons::{Icon, icon};
@@ -90,7 +89,7 @@ impl Ui {
         press: M,
     ) -> Element<'a, M> {
         let t = self.t;
-        let face = container(self.text(words, Kind::SmallMedium, None)).padding([0, 12]).center_y(height);
+        let face = container(self.line(words, Kind::SmallMedium, None)).padding([0, 12]).center_y(height);
         let look = if on {
             Look { rest: t.raised, line: t.edge, radius, ..Look::quiet(t.raised, [t.fg, t.fg]) }
         } else {
@@ -109,7 +108,7 @@ impl Ui {
     ) -> Element<'a, M> {
         let inside = Row::new()
             .push(glyph.map(|g| icon(g, dim::ICON, None)))
-            .push(self.text(words, Kind::Control, None))
+            .push(self.line(words, Kind::Control, None))
             .spacing(8)
             .align_y(Alignment::Center);
         let face = container(inside).padding([0.0, side + 1.0]).center_x(width).center_y(height);
@@ -163,12 +162,16 @@ impl Ui {
         self.hint(self.pressable(face, press), label)
     }
 
-    pub(crate) fn hint<'a, M: 'a>(self, content: Element<'a, M>, label: &'a str) -> Element<'a, M> {
+    pub(crate) fn hint<'a, M: 'a>(
+        self,
+        content: Element<'a, M>,
+        label: impl IntoFragment<'a>,
+    ) -> Element<'a, M> {
         let t = self.t;
-        let words = container(self.text(label, Kind::Micro, t.fg)).padding([5, 9]);
+        let words = container(self.text(label, Kind::Micro, t.fg)).padding([5, 9]).max_width(460);
         tooltip(content, words.style(move |_| quad(t.raised, t.edge, RADIUS)), tooltip::Position::Bottom)
             .gap(6)
-            .delay(Duration::from_millis(500))
+            .delay(REST)
             .into()
     }
 
@@ -177,7 +180,7 @@ impl Ui {
         let t = self.t;
         let parts =
             parts.into_iter().map(|(words, on, press)| self.part(words, on, (28.0, inside(3.0)), press));
-        container(Row::with_children(parts).spacing(gap::HAIR))
+        container(Row::with_children(parts).spacing(gap::HAIR).wrap())
             .padding(3)
             .style(move |_| quad(t.sunk, t.line, RADIUS))
             .into()
@@ -187,7 +190,7 @@ impl Ui {
     pub fn page_tabs<'a, M: Clone + 'a>(self, parts: Vec<(&'a str, bool, M)>) -> Element<'a, M> {
         let t = self.t;
         let parts = parts.into_iter().map(|(words, on, press)| {
-            let words = container(self.text(words, Kind::SmallMedium, None))
+            let words = container(self.line(words, Kind::SmallMedium, None))
                 .padding(Padding::from([0, 13]).bottom(4));
             let look = Look::quiet(t.hover, [t.fg_2, t.fg]);
             let tab = Glow::new(words.center_y(38), look, Some(press.clone())).tab(t.accent, on);
@@ -209,7 +212,7 @@ impl Ui {
     /// The way back: pages before this one, and this one.
     pub fn crumbs<'a, M: Clone + 'a>(self, before: &'a str, press: M, here: String) -> Element<'a, M> {
         let t = self.t;
-        let back = button(self.text(before, Kind::Small, t.fg_2))
+        let back = button(self.line(before, Kind::Small, t.fg_2))
             .padding(0)
             .on_press(press.clone())
             .style(|_, _| button::Style::default());

@@ -22,7 +22,7 @@ pub(crate) fn is_rtl() -> bool {
 pub fn turned<'a, M: 'a, T: 'a, R: iced::advanced::Renderer + 'a>(
     content: impl Into<Element<'a, M, T, R>>,
 ) -> Element<'a, M, T, R> {
-    Element::new(Mirror { content: content.into(), turns: true, out: 0.0 })
+    Element::new(Mirror { content: content.into(), turns: true, out: 0.0, shift: 0.0 })
 }
 
 /// Reaches this far out of its place, on the side where writing begins.
@@ -30,13 +30,22 @@ pub(crate) fn wider<'a, M: 'a, T: 'a, R: iced::advanced::Renderer + 'a>(
     content: impl Into<Element<'a, M, T, R>>,
     out: f32,
 ) -> Element<'a, M, T, R> {
-    Element::new(Mirror { content: content.into(), turns: false, out })
+    Element::new(Mirror { content: content.into(), turns: false, out, shift: out })
+}
+
+/// Reaches this far out of its place at the right.
+pub(crate) fn longer<'a, M: 'a, T: 'a, R: iced::advanced::Renderer + 'a>(
+    content: impl Into<Element<'a, M, T, R>>,
+    out: f32,
+) -> Element<'a, M, T, R> {
+    Element::new(Mirror { content: content.into(), turns: false, out, shift: 0.0 })
 }
 
 struct Mirror<'a, M, T, R> {
     content: Element<'a, M, T, R>,
     turns: bool,
     out: f32,
+    shift: f32,
 }
 
 fn flip(node: &Node) -> Node {
@@ -70,7 +79,7 @@ impl<M, T, R: iced::advanced::Renderer> Widget<M, T, R> for Mirror<'_, M, T, R> 
         let limits = Limits::with_compression(limits.min(), limits.max() + out, limits.compression());
         let child = self.content.as_widget_mut().layout(&mut tree.children[0], renderer, &limits);
         let child = if self.turns && is_rtl() { flip(&child) } else { child };
-        Node::with_children(child.size() - out, vec![child.move_to(Point::new(-self.out, 0.0))])
+        Node::with_children(child.size() - out, vec![child.move_to(Point::new(-self.shift, 0.0))])
     }
 
     fn operate(&mut self, tree: &mut Tree, layout: Layout<'_>, renderer: &R, operation: &mut dyn Operation) {

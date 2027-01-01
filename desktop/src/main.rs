@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 //! The ZDM window.
 mod app;
+#[cfg(test)]
+mod bounds;
 mod bridge;
 mod browsers;
 mod choose;

@@ -58,6 +58,8 @@ pub struct Prefs {
     pub servers: bool,
     /// They turn off by themselves once nothing moves any more.
     pub servers_ending: bool,
+    /// The colour of the theme runs softly around the page.
+    pub gradient: bool,
     /// Nothing slides or fades.
     pub still: bool,
     /// Parts of the sidebar that are closed.
@@ -82,6 +84,7 @@ impl Default for Prefs {
             browsers: BTreeSet::new(),
             servers: true,
             servers_ending: false,
+            gradient: false,
             still: false,
             folded: BTreeSet::new(),
         }
@@ -174,6 +177,8 @@ mod tests {
         let mut prefs = Prefs { night: "gone".into(), ..Prefs::default() };
         assert_eq!(prefs.theme(true).key, "iris", "a theme that no longer exists");
         assert_eq!(prefs.theme(false).key, "mist");
+        prefs.night = "station".into();
+        assert_eq!(prefs.theme(true).key, "graphite", "the nearest to one that ZDM had before");
         prefs.mode = Mode::Light;
         assert_eq!(prefs.theme(true).key, "mist");
     }

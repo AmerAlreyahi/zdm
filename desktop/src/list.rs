@@ -71,7 +71,7 @@ fn standing<'a>(app: &App, d: &Download) -> Element<'a, Message> {
         State::Done if d.sha256.is_some() => (Icon::Check, words::CHECKED().into(), Tone::Good),
         State::Done => (Icon::Check, words::HERE().into(), Tone::Good),
     };
-    app.ui.status(icon, says, tone)
+    app.ui.state(icon, says, tone)
 }
 
 /// The one thing most people want to do with this row.
@@ -175,7 +175,7 @@ fn table(app: &App, files: bool) -> Element<'_, Message> {
         }
         return ui.empty(Icon::Search, words::NONE_FOUND(), words::NONE_FOUND_SUB(), Vec::new());
     }
-    let label = |words: &'static str| ui.text(words, Kind::Column, ui.t.fg_3);
+    let label = |words| ui.column(words);
     let all = shown.iter().all(|d| app.chosen.has(d.id));
     let name = row![ui.checkbox(all, Message::CheckAll), label(words::NAME())].spacing(gap::L);
     let name = name.align_y(Alignment::Center).into();
@@ -272,7 +272,8 @@ fn filters(app: &App) -> Element<'_, Message> {
         let press = Some(Message::Dock(Dock::Side));
         ui.icon_button(Button::Plain, Icon::DockSide, words::SHOW_SUMMARY(), dim::CONTROL, press)
     });
-    let end = Row::new().push(container(ui.field(find)).width(dim::FIND)).push(show).spacing(gap::M);
+    let find_wide = if app.size.width < dim::NARROW { dim::FIND_SMALL } else { dim::FIND };
+    let end = Row::new().push(container(ui.field(find)).width(find_wide)).push(show).spacing(gap::M);
     ui.between(ui.choice(parts.into()), end)
 }
 

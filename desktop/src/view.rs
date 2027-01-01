@@ -146,6 +146,7 @@ fn frame(app: &App) -> Shell<'_, Message> {
         ],
         on_resize: Message::Edge,
         width: app.size.width,
+        gradient: app.prefs.gradient,
     }
 }
 

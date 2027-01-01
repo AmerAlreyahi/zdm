@@ -169,7 +169,8 @@ counts for `images.nasa.gov`, unless that has one of its own. What you choose wh
 **Servers**: switch servers and other PCs off, and everything about them leaves the window. Downloads from websites go on. Files still on their
 way can finish first, or stop now. Your servers stay saved and come back when you switch them on.
 
-**Less movement**, under **Appearance**, keeps everything still.
+Under **Appearance**: the language, light or dark, one of six themes for the night and one of three for the day. **Soft gradient** lays a quiet run
+of the theme's colour around the page, and **Less movement** keeps everything still.
 
 ## New versions
 

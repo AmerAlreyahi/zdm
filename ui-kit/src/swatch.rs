@@ -44,7 +44,7 @@ impl Ui {
     ) -> Element<'a, M> {
         const SPACE: f32 = 9.0;
         let t = self.t;
-        let words = column![self.text(theme.name, Kind::Control, t.fg), self.cut(about, Kind::Micro, t.fg_3)];
+        let words = column![self.cut(theme.name, Kind::Control, t.fg), self.cut(about, Kind::Micro, t.fg_3)];
         let mark = on.then(|| icon(Icon::Check, dim::ICON_S, t.accent));
         let face = row![picture(Tokens::from(theme), 6.0), words.width(Length::Fill)]
             .push(mark)

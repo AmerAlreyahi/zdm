@@ -27,7 +27,11 @@ See `ARCHITECTURE.md`. Parts: `core`, `protocol`, `service`, `ui-kit`, `desktop`
 - **Open source**, all of it, under the MIT licence, and free until 1.0. Only parts whose licence allows MIT come in: no GPL code.
 - **Browsers:** Chrome, Edge and Firefox. Never Safari.
 - **Search:** "Find" stays beside the filters and also finds finished downloads.
-- **Look:** 18 themes, simple motion, no glass.
+- **Look:** nine themes, six dark (Iris, Sapphire, Emerald, Graphite, Copper, Rose) and three light (Mist, Sand, Mint), in exactly these
+  colours: no pictures in them, no second colour. A soft gradient behind the page is a choice, off at first (1 January 2027). Simple motion, no
+  glass.
+- **Nothing runs over its edge:** no text leaves its card, button, tab or window, in any language, in the smallest window, with names and errors as
+  long as people have them (1 January 2027). `bounds.rs` looks at every page; a new page or dialog belongs into `screens.rs` so that it is seen.
 - **Downloads:** the app opens on them; queues are groups in the list. Choose by click, Ctrl, Shift or a drawn box, then right-click. Chosen
   rows are rounded. The summary sits on the side or at the bottom, percentage first.
 - **One download:** one card with 8 parts, the percentage in the exact centre and the whole file, both sides the same size, no lines between.

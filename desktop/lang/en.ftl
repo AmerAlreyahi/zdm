@@ -117,6 +117,8 @@ appearance-sub = How ZDM looks and moves.
 general-sub = How ZDM talks and moves.
 less-movement = Less movement
 less-movement-sub = Nothing slides or fades.
+gradient = Soft gradient
+gradient-sub = A quiet run of the theme’s colour around the page.
 themes = Themes
 connections-each = Connections for each link
 connections-sub = ZDM uses fewer when a site allows fewer.
@@ -832,22 +834,13 @@ weekday-7 = Sun
 # What the looks are like, a few words each.
 theme-iris = ZDM’s own
 theme-sapphire = Deep blue
-theme-station = Black and gold
 theme-emerald = Dark green
-theme-violet = Ink and lilac
-theme-black = For OLED screens
 theme-graphite = No colour at all
 theme-copper = Warm and dark
-theme-fjord = Cold blue grey
 theme-rose = Night and pink
-theme-lagoon = Deep teal
-theme-cocoa = Brown and cream
 theme-mist = ZDM’s own
-theme-daylight = White and blue
 theme-sand = Warm and rust
-theme-paper = Grey and bronze
 theme-mint = Fresh green
-theme-blush = Soft pink
 
 # What the engine says. ZDM finds them by the English text: change it there and here together.
 engine-zdm-cant-use-the-folder = ZDM can’t use the folder where it keeps its list.

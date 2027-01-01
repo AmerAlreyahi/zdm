@@ -100,7 +100,7 @@ impl Ui {
             let mut line = Row::new().height(55);
             for (i, (label, value)) in cells.by_ref().take(columns).enumerate() {
                 line = line.push((i > 0).then(|| self.upright()));
-                let cell = column![self.text(label, Kind::Micro, t.fg_3), value];
+                let cell = column![self.line(label, Kind::Micro, t.fg_3), value];
                 line = line.push(container(cell).padding([9, 12]).width(Length::Fill));
             }
             rows = rows.push(line).push(cells.peek().map(|_| self.rule()));
@@ -155,8 +155,8 @@ impl Ui {
         );
         let head = Row::new().push(glyph).push(words).push(shut).spacing(gap::XL);
         let body = Column::with_children(content).spacing(gap::PAGE);
-        let sheet = container(column![head, body].spacing(gap::PAGE))
-            .padding(25)
+        // In a low window the sheet scrolls, so that the answers can be reached.
+        let sheet = container(self.scroll(container(column![head, body].spacing(gap::PAGE)).padding(25)))
             .max_width(width)
             .style(move |_| container::Style { shadow: float(t), ..quad(t.panel, t.edge, RADIUS) });
         let veil = t.sunk.scale_alpha(0.72);
@@ -170,7 +170,7 @@ impl Ui {
 
     /// The last line of a dialog.
     pub fn answers<'a, M: 'a>(self, buttons: Vec<Element<'a, M>>) -> Element<'a, M> {
-        let buttons = Row::with_children(buttons).spacing(gap::M);
+        let buttons = Row::with_children(buttons).spacing(gap::M).wrap().align_x(Alignment::End);
         container(buttons).padding(Padding::ZERO.top(4)).align_right(Length::Fill).into()
     }
 
@@ -195,7 +195,7 @@ impl Ui {
                 lines = lines.push(container(self.rule()).padding([6, 0]));
             }
             let (ink, glyph) = if entry.danger { (t.bad, t.bad) } else { (t.fg, t.fg_3) };
-            let words = row![icon(entry.icon, dim::ICON, glyph), self.text(entry.words, Kind::Plain, ink)];
+            let words = row![icon(entry.icon, dim::ICON, glyph), self.cut(entry.words, Kind::Plain, ink)];
             let face = container(words.spacing(11).align_y(Alignment::Center)).padding([0, 10]);
             let rest = if marked == Some(i) { t.hover } else { Color::TRANSPARENT };
             let look = Look { rest, radius: inside(GAP), ..Look::quiet(t.hover, [ink; 2]) };
@@ -282,7 +282,7 @@ impl Ui {
     /// One word about how something is.
     pub fn pill<'a, M: 'a>(self, words: &'a str, tone: Tone) -> Element<'a, M> {
         let ink = self.tone(tone);
-        container(self.text(words, Kind::MicroStrong, ink))
+        container(self.line(words, Kind::MicroStrong, ink))
             .padding([2, 9])
             .style(move |_| {
                 container::background(ink.scale_alpha(0.13)).border(Border::default().rounded(10))

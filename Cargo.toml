@@ -81,3 +81,9 @@ all = { level = "warn", priority = -1 }
 strip = true
 lto = "thin"
 codegen-units = 1
+
+# The tests look at every page in every language, and that is mostly the work of these three.
+[profile.dev.package]
+cosmic-text = { opt-level = 2 }
+harfrust = { opt-level = 2 }
+read-fonts = { opt-level = 2 }

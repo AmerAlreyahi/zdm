@@ -7,8 +7,6 @@ use crate::app::{App, Message};
 use crate::prefs::Mode;
 use crate::{lang, rules, server_switch, updates, words};
 
-const IN_A_ROW: usize = 3;
-
 /// What it is about at one side, and what can be changed at the other.
 pub fn section<'a>(
     app: &App,
@@ -26,9 +24,10 @@ fn themes(app: &App, light: bool) -> Element<'_, Message> {
     let here = if light { &app.prefs.day } else { &app.prefs.night };
     let all: Vec<&'static Theme> = THEMES.iter().filter(|t| t.light == light).collect();
     let swatch = |t: &&'static Theme| ui.swatch(t, words::theme(t.key), t.key == here, Message::Theme(t.key));
-    let rows = all.chunks(IN_A_ROW).map(|some| {
+    let in_a_row = if app.size.width < dim::NARROW { 2 } else { 3 };
+    let rows = all.chunks(in_a_row).map(|some| {
         // An empty place keeps the others in their columns.
-        let empty = (some.len()..IN_A_ROW).map(|_| Space::new().width(Length::Fill).into());
+        let empty = (some.len()..in_a_row).map(|_| Space::new().width(Length::Fill).into());
         Row::with_children(some.iter().map(swatch).chain(empty)).spacing(gap::M).into()
     });
     let title = if light { words::BY_DAY() } else { words::AT_NIGHT() };
@@ -58,6 +57,7 @@ pub enum Change {
     Sort(bool),
     Language(Option<&'static str>),
     Still(bool),
+    Gradient(bool),
 }
 
 const MB: f64 = 1_000_000.0;
@@ -96,6 +96,11 @@ pub fn update(app: &mut App, change: Change) -> Task<Message> {
         Change::Still(on) => {
             app.prefs.still = on;
             set_still(on);
+            app.save_prefs();
+            return Task::none();
+        }
+        Change::Gradient(on) => {
+            app.prefs.gradient = on;
             app.save_prefs();
             return Task::none();
         }
@@ -226,10 +231,13 @@ fn appearance(app: &App) -> Element<'_, Message> {
         mode(words::LIGHT(), Mode::Light),
     ]);
     let still = ui.switch(app.prefs.still, Message::Set(Change::Still(!app.prefs.still)));
+    let gradient = ui.switch(app.prefs.gradient, Message::Set(Change::Gradient(!app.prefs.gradient)));
     let general = column![
         language(app),
         ui.rule(),
         line(app, words::LIGHT_OR_DARK(), words::LIGHT_OR_DARK_SUB(), modes),
+        ui.rule(),
+        line(app, words::GRADIENT(), words::GRADIENT_SUB(), gradient),
         ui.rule(),
         line(app, words::LESS_MOVEMENT(), words::LESS_MOVEMENT_SUB(), still),
     ];

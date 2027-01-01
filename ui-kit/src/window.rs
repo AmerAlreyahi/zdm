@@ -1,13 +1,15 @@
 //! The window without a system frame: top bar, sidebar, and one raised sheet for the page.
+use iced::gradient::Linear;
 use iced::widget::{Column, Space, column, container, mouse_area, row, stack};
 use iced::window::Direction;
-use iced::{Alignment, Border, Element, Length, Padding, mouse};
+use iced::{Alignment, Background, Border, Degrees, Element, Length, Padding, mouse};
 
+use crate::cut::Cut;
 use crate::draw::Line;
 use crate::glow::{Fold, Glow, Look};
 use crate::icons::{Icon, icon, logo};
 use crate::mirror::{is_rtl, turned};
-use crate::tokens::{RADIUS, dim, gap, inside};
+use crate::tokens::{RADIUS, Tokens, dim, gap, inside, mix};
 use crate::ui::{Kind, Tone, Ui, quad};
 
 /// What stands before the name of a line below.
@@ -72,6 +74,8 @@ pub struct Shell<'a, M> {
     pub on_resize: fn(Direction) -> M,
     /// The width of the window.
     pub width: f32,
+    /// The colour of the theme runs softly around the page.
+    pub gradient: bool,
 }
 
 impl Ui {
@@ -92,7 +96,7 @@ impl Ui {
     ) -> Element<'a, M> {
         let [minimise, maximise, close] = buttons;
         let twice = maximise.1.clone();
-        let brand = row![logo(20.0), self.text(name, Kind::Name, self.t.fg)].spacing(gap::M);
+        let brand = row![logo(20.0), self.line(name, Kind::Name, self.t.fg)].spacing(gap::M);
         let ends = row![
             self.caption(Icon::Minus, 15.0, minimise.0, minimise.1),
             self.caption(Icon::Maximise, 13.0, maximise.0, maximise.1),
@@ -126,7 +130,7 @@ impl Ui {
         let t = self.t;
         let glyph = nav.on.then_some(t.accent);
         let badge = nav.badge.map(|n| {
-            let count = container(self.text(n.to_string(), Kind::MicroStrong, t.bg)).padding([1, 7]);
+            let count = container(self.line(n.to_string(), Kind::MicroStrong, t.bg)).padding([1, 7]);
             count.style(move |_| container::background(t.accent).border(Border::default().rounded(9)))
         });
         let closed = if is_rtl() { Icon::ArrowLeft } else { Icon::Arrow };
@@ -140,7 +144,7 @@ impl Ui {
             );
         let line = row![
             icon(nav.icon, 17.0, glyph),
-            container(self.text(nav.label, Kind::Control, None)).width(Length::Fill),
+            container(self.line(nav.label, Kind::Control, None)).width(Length::Fill),
             ends.spacing(gap::HAIR).align_y(Alignment::Center),
         ]
         .spacing(11);
@@ -162,12 +166,15 @@ impl Ui {
             Mark::Dot(tone, about) => (container(self.dot(tone)).center(MARK).into(), Some(about)),
         };
         let kind = if twig.on { Kind::SmallMedium } else { Kind::Small };
-        let line = row![mark, container(self.cut(twig.label, kind, None)).width(Length::Fill)]
-            .push(twig.end.map(|end| self.text(end, Kind::Micro, t.fg_3)))
+        let label = Cut::new(twig.label.into(), kind, None, t);
+        let label = if about.is_some() { label.told() } else { label };
+        let line = row![mark, container(label).width(Length::Fill)]
+            .push(twig.end.map(|end| self.line(end, Kind::Micro, t.fg_3)))
             .spacing(gap::NAME);
         let line = self.nav_face(line, twig.on, 31.0, Padding::ZERO.left(23).right(12), twig.press);
         match about {
-            Some(about) => self.hint(line, about),
+            // The name too, for there may be too little room for it.
+            Some(about) => self.hint(line, format!("{}\n{about}", twig.label)),
             None => line,
         }
     }
@@ -228,10 +235,27 @@ impl Ui {
         let window = container(column![bar, body.height(Length::Fill)])
             .width(Length::Fill)
             .height(Length::Fill)
-            .style(move |_| container::background(t.bg));
+            .style(move |_| container::background(ground(t, s.gradient)));
         // The edges stay where they are: each pulls its own side.
         resizable(turned(window), s.on_resize)
     }
+}
+
+/// How much of the accent lies on the ground where the gradient begins, in the middle and where it ends. Words in the
+/// sidebar are read on it, so it is never much, and less by day.
+pub(crate) fn run(light: bool) -> [f32; 3] {
+    if light { [0.10, 0.02, 0.06] } else { [0.14, 0.02, 0.08] }
+}
+
+/// What lies behind the sidebar and around the sheet.
+fn ground(t: Tokens, gradient: bool) -> Background {
+    if !gradient {
+        return t.bg.into();
+    }
+    // From the corner where reading begins to the one across.
+    let line = Linear::new(Degrees(if is_rtl() { 225.0 } else { 135.0 }));
+    let [first, middle, last] = run(t.light).map(|part| mix(t.accent, part, t.bg));
+    line.add_stop(0.0, first).add_stop(0.5, middle).add_stop(1.0, last).into()
 }
 
 /// Edges and corners that resize a window without a system frame.

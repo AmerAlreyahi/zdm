@@ -43,7 +43,7 @@ pub fn legend<'a>(ui: Ui, end: Option<String>) -> Element<'a, Message> {
         mark(Piece::ToCome, words::TO_COME()),
     ];
     let end = end.map(|end| container(ui.text(end, Kind::Micro, ui.t.fg_3)).align_right(Length::Fill));
-    Row::new().push(marks.spacing(gap::XL)).push(end).into()
+    Row::new().push(marks.spacing(gap::L).wrap().vertical_spacing(0.0)).push(end).into()
 }
 
 pub fn pieces_tab<'a>(ui: Ui, d: &Download, columns: u16, count: u64) -> Element<'a, Message> {

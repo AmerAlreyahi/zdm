@@ -221,6 +221,8 @@ words! {
     GENERAL_SUB,
     LESS_MOVEMENT,
     LESS_MOVEMENT_SUB,
+    GRADIENT,
+    GRADIENT_SUB,
     THEMES,
     CONNECTIONS_EACH,
     CONNECTIONS_SUB,
@@ -751,12 +753,27 @@ pub fn sign_in_to(name: &str) -> String {
     say!("sign-in-to", name)
 }
 
+/// An address in a sentence: it may go on in the next line behind a dot or a dash, and not in the middle of a word. One
+/// that no real name reaches loses its middle. Its end stays, because that says whose it is.
+fn with_ends(host: &str) -> String {
+    const FIRST: usize = 20;
+    const LAST: usize = 40;
+    let letters: Vec<char> = host.chars().collect();
+    let host = if letters.len() > FIRST + LAST {
+        let (first, last) = (&letters[..FIRST], &letters[letters.len() - LAST..]);
+        first.iter().chain(&['…']).chain(last).collect()
+    } else {
+        host.to_string()
+    };
+    host.replace('.', ".\u{200b}").replace('-', "-\u{200b}")
+}
+
 pub fn cert_sub(host: &str) -> String {
-    say!("cert-sub", host)
+    say!("cert-sub", host = with_ends(host))
 }
 
 pub fn trust_sub(host: &str) -> String {
-    say!("trust-sub", host)
+    say!("trust-sub", host = with_ends(host))
 }
 
 words! {

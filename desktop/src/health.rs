@@ -22,6 +22,8 @@ const REMEMBERED: usize = 40;
 const LINE: f32 = 44.0;
 /// The window with a log.
 const LOG: f32 = 420.0;
+/// What a dialog with the log needs around it, so that its button can be seen in a low window too.
+const AROUND_LOG: f32 = 280.0;
 const WIDE: f32 = 860.0;
 
 /// What is known about a server while its page is open.
@@ -337,10 +339,11 @@ pub fn status<'a>(app: &'a App, id: u32) -> Element<'a, AppMessage> {
     }
     let mut tasks = Column::new().spacing(gap::M).push(ui.text(words::TASKS(), Kind::Title, t.fg));
     let cells = |all: [Element<'a, AppMessage>; 4]| {
-        let shares = [46, 22, 16, 16].into_iter().zip(all);
-        Row::with_children(shares.map(|(s, c)| container(c).width(Length::FillPortion(s)).into()))
+        let shares = [42, 20, 20, 18].into_iter().zip(all);
+        let cells = shares.map(|(s, c)| container(c).width(Length::FillPortion(s)).into());
+        Row::with_children(cells).spacing(gap::S)
     };
-    let label = |words: &'static str| ui.text(words, Kind::Column, t.fg_3);
+    let label = |words| ui.column(words);
     tasks = tasks.push(cells([
         label(words::TASK()),
         label(words::USER()),
@@ -358,7 +361,7 @@ pub fn status<'a>(app: &'a App, id: u32) -> Element<'a, AppMessage> {
     let below = Level::new(gap::PAGE).card(Length::Fill, ui.card(disks)).card(Length::Fill, ui.card(tasks));
     let trouble = health.trouble.clone().map(|why| ui.notice(why, Tone::Warn));
     let page = Column::new().push(trouble).push(figures).push(below).spacing(gap::PAGE);
-    ui.scroll(page).height(Length::Fill).into()
+    ui.scroll_clear(page).height(Length::Fill).into()
 }
 
 fn system_line(now: &Reading) -> String {
@@ -385,13 +388,16 @@ pub fn docker<'a>(app: &'a App, id: u32) -> Element<'a, AppMessage> {
         }
         Some(Ok(Some(all))) => all,
     };
+    // In a narrow window the ports make room for how it is and what can be done.
+    let shares =
+        if app.size.width < dim::NARROW { [16, 18, 18, 16, 0, 32] } else { [18, 19, 15, 16, 11, 21] };
     let cells = |all: [Element<'a, AppMessage>; 6]| {
-        let cells = [18, 22, 13, 19, 12, 16].into_iter().zip(all).map(|(share, cell)| {
+        let cells = shares.into_iter().zip(all).filter(|(share, _)| *share > 0).map(|(share, cell)| {
             container(cell).padding([0.0, gap::M]).width(Length::FillPortion(share)).into()
         });
         Row::with_children(cells).align_y(Alignment::Center)
     };
-    let label = |words: &'static str| ui.text(words, Kind::Column, t.fg_3);
+    let label = |words| ui.column(words);
     let head = cells([
         label(words::NAME()),
         label(words::IMAGE()),
@@ -403,10 +409,10 @@ pub fn docker<'a>(app: &'a App, id: u32) -> Element<'a, AppMessage> {
     let mut rows = Column::new();
     for one in all {
         let state = match one.state {
-            Standing::Running => ui.status(Icon::Check, words::CONTAINER_RUNS(), Tone::Good),
-            Standing::Restarting => ui.status(Icon::Warn, words::CONTAINER_RESTARTS(), Tone::Warn),
-            Standing::Paused => ui.status(Icon::Pause, words::CONTAINER_PAUSED(), Tone::Quiet),
-            Standing::Stopped => ui.status(Icon::Power, words::CONTAINER_STOPPED(), Tone::Quiet),
+            Standing::Running => ui.state(Icon::Check, words::CONTAINER_RUNS(), Tone::Good),
+            Standing::Restarting => ui.state(Icon::Warn, words::CONTAINER_RESTARTS(), Tone::Warn),
+            Standing::Paused => ui.state(Icon::Pause, words::CONTAINER_PAUSED(), Tone::Quiet),
+            Standing::Stopped => ui.state(Icon::Power, words::CONTAINER_STOPPED(), Tone::Quiet),
         };
         let busy = app.servers.health.get(&id).is_some_and(|h| h.busy.contains(&one.name));
         let name = || one.name.clone();
@@ -496,8 +502,9 @@ pub fn space<'a>(app: &'a App, id: u32) -> Element<'a, AppMessage> {
 pub fn log<'a>(app: &'a App, name: &'a str, term: &'a Terminal) -> Element<'a, AppMessage> {
     let ui = app.ui;
     let close = Some(AppMessage::CloseDialog);
+    let high = LOG.min(app.size.height - AROUND_LOG);
     let body = vec![
-        container(console::screen(app, term, |input| say(Message::Scroll(input)))).height(LOG).into(),
+        container(console::screen(app, term, |input| say(Message::Scroll(input)))).height(high).into(),
         ui.answers(vec![ui.button(Button::Main, None, words::CLOSE(), close)]),
     ];
     let head = Head { icon: None, title: words::log_of(name), sub: None, close: words::CLOSE() };

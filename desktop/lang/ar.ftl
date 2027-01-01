@@ -468,6 +468,8 @@ appearance-sub = مظهر ZDM وحركته.
 general-sub = لغة ZDM وحركته.
 less-movement = حركة أقل
 less-movement-sub = لا شيء ينزلق أو يتلاشى.
+gradient = تدرّج لوني خفيف
+gradient-sub = لون السمة يتدرّج بهدوء حول الصفحة.
 themes = السمات
 rules-sub = ما ينطبق دائمًا على ملفات موقع معيّن.
 every-day = مرة يوميًا.
@@ -1005,22 +1007,13 @@ weekday-7 = الأحد
 # ما يشبهه كل مظهر.
 theme-iris = مظهر ZDM
 theme-sapphire = أزرق عميق
-theme-station = أسود وذهبي
 theme-emerald = أخضر داكن
-theme-violet = حبري وليلكي
-theme-black = لشاشات OLED
 theme-graphite = بلا ألوان
 theme-copper = دافئ وداكن
-theme-fjord = رمادي مزرق بارد
 theme-rose = ليلي ووردي
-theme-lagoon = فيروزي عميق
-theme-cocoa = بني وكريمي
 theme-mist = مظهر ZDM
-theme-daylight = أبيض وأزرق
 theme-sand = دافئ بلون الصدأ
-theme-paper = رمادي وبرونزي
 theme-mint = أخضر منعش
-theme-blush = وردي ناعم
 
 # ما يقوله محرّك التنزيل.
 engine-zdm-cant-use-the-folder = لا يستطيع ZDM استخدام المجلد الذي يحفظ فيه قائمته.

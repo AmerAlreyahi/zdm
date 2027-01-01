@@ -39,7 +39,7 @@ A free, open source download manager for Windows, macOS and Linux, written in Ru
 | **The files on your server** | **Sync: see what would change first** |
 | <img src="docs/images/server.png" alt="The files of a server, with tabs for sync, terminal, status, Docker and space used"> | <img src="docs/images/sync.png" alt="The Sync page: files that would be sent, deleted or kept, and why"> |
 
-18 themes come with it, dark and light, all checked for readable text.
+Nine themes come with it, six dark and three light, all checked for readable text.
 
 ## What works, and what comes
 

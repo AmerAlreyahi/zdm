@@ -14,6 +14,9 @@ Newest first. Versions follow [semver](https://semver.org).
 - The side buttons of the mouse go back and forward, through the pages and through the folders of a server.
 - **Less movement** in Settings keeps everything still.
 - The pages of the extension in the stores of Chrome, Edge and Firefox open from Settings.
+- Nothing runs over the edge of its card, button or window any more, in any language, however long a name or an error is.
+- Nine themes in place of 18: six dark, three light, with the colours they had. Who used another one gets the one that comes nearest.
+- **Soft gradient** in Settings, **Appearance**: a quiet run of the theme's colour around the page. It is off until you want it.
 - On Windows the taskbar shows the icon of ZDM, and the window has round corners on Windows 11.
 
 ## 0.2.0, 29 December 2026
