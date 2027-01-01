@@ -27,11 +27,11 @@ With real browsers, a small website and a stand-in for the bridge (none of your 
 | Z-13.1 | The browser's download is cancelled only after ZDM answers that it has it; 5 seconds, then the browser goes on |
 | Z-13.2 | Never caught: not http or https, private windows unless allowed, forms (POST), files under the chosen size |
 | Z-13.3 | Every message has `v: 1` and an `id` the answer repeats; anything else is not an answer |
-| Z-13.5 | The window shows connected, ZDM not running, or ZDM not installed |
-| Z-13.6 | A site can be switched off |
-| Z-13.7 | All links on a page, filtered and sent together; the page is read only when the list is opened |
+| Z-13.5 | The window shows connected, ZDM closed with a button that starts it, or ZDM not installed with a button that gets it. It looks again every 2 seconds. The icon has a mark after ZDM could not be reached, until it can |
+| Z-13.6 | Everything can be switched off, or one site |
+| Z-13.7 | Right-click "Download all links": all links on a page, filtered and sent together; the page is read only when the list is opened |
 | Z-36 | Right-click "Download with ZDM to…": ZDM opens its window for the link, and asks whether it goes to this computer or to a ZDM Server. Only the link is sent, no sign-in |
-| Z-13.8 | Right-click "Download with ZDM"; the message after catching, with "Use the browser" |
+| Z-13.8 | No window when ZDM takes a download, or when the browser goes on with it. Only a right-click "Download with ZDM" that ZDM didn't take is told, with "Use the browser" |
 | Z-13.9 | English and Arabic, right to left. **The Arabic has not been read by a native speaker** |
 | Z-13.10 | No inline script, no remote code, text from pages and from ZDM only set as text |
 | Z-13.11 | The fewest permissions; cookies and sites only when the person allows them |
@@ -69,7 +69,6 @@ Firefox id `zero-download-manager@ameralreyahi.github.io` and the Chrome and Edg
 
 ## Known limits
 
-- ZDM keeps its copy after "Use the browser": there is no message to take a download back.
 - Firefox: a file that arrives before ZDM answers is kept, so there are two copies.
 - If ZDM answers after 5 seconds, both download it.
 - Private windows in Chrome and Edge send no sign-in.

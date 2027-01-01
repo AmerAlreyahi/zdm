@@ -1,7 +1,7 @@
-import { api, ask, cookiesFor, loadSettings, t } from './api.ts';
+import { api, ask, cookiesFor, loadSettings, mark, t } from './api.ts';
 import { type Deps, finish, takeOver } from './catch.ts';
 import { nameOf, plainName } from './links.ts';
-import type { Reply } from './protocol.ts';
+import { type Reply, status, unreached } from './protocol.ts';
 import { isWeb, type Item, PostSeen, referrerFor, shouldCatch } from './rules.ts';
 
 // Firefox's download items also say which cookie jar they used, and have no finalUrl.
@@ -44,23 +44,25 @@ async function canSee(url: string): Promise<boolean> {
 }
 
 export interface Note {
-  ok: boolean; name: string; url: string; size?: number; download?: number | string; message?: string;
+  name: string; url: string; message?: string;
   /** Where it began, so that "Use the browser" stays there. */
-  private?: boolean; storeId?: string;
+  private: boolean; storeId?: string;
 }
-/** The small window that says what happened, with the way back to the browser. */
-async function tell(note: Note): Promise<void> {
+type From = Pick<Note, 'private' | 'storeId'>;
+
+/** After a right-click the browser has nothing to go on with, so a no is told, with the way back. A yes needs no window. */
+async function answered(reply: Reply, url: string, from: From): Promise<void> {
+  await heard(reply);
+  if (reply.ok) return;
+  const message = status(reply) === 'not-installed' ? t('welcomeNotFound') : unreached(reply) ? t('notRunning') : reply.message;
   const k = `note:${crypto.randomUUID()}`;
-  await api.storage.session.set({ [k]: note });
+  await api.storage.session.set({ [k]: { url, name: nameOf(url), message, ...from } satisfies Note });
   await api.windows.create({ url: `caught.html?k=${k}`, type: 'popup', width: 540, height: 180 });
 }
 
-function noteFor(reply: Reply, url: string, name: string, from: { private: boolean; storeId?: string }, size?: number): Note {
-  return {
-    ok: reply.ok, url, name, ...from,
-    ...(size ? { size } : {}),
-    ...(reply.ok ? (reply.download === undefined ? {} : { download: reply.download }) : { message: reply.message }),
-  };
+/** The icon shows when ZDM can't be reached, until it can. */
+async function heard(reply: Reply): Promise<void> {
+  if (reply.ok || unreached(reply)) await mark(reply.ok ? '' : '!');
 }
 
 async function add(url: string, o: { name?: string; size?: number; referrer?: string; page?: string; storeId?: string; private: boolean }) {
@@ -90,7 +92,7 @@ async function consider(item: Download): Promise<void> {
   if (!(await canSee(item.url)) || !(await canSee(url))) return;
 
   const name = plainName(item.filename) || nameOf(url);
-  const from = { private: item.incognito, ...(item.cookieStoreId ? { storeId: item.cookieStoreId } : {}) };
+  const from: From = { private: item.incognito, ...(item.cookieStoreId ? { storeId: item.cookieStoreId } : {}) };
   const size = item.totalBytes > 0 ? item.totalBytes : undefined;
   const reply = await takeOver(item.id, {
     ...journal,
@@ -99,7 +101,8 @@ async function consider(item: Download): Promise<void> {
       ...(size ? { size } : {}),
     }),
   });
-  if (reply?.ok) await tell(noteFor(reply, url, name, from, size));
+  // Nothing is shown: it is in ZDM now, or the browser goes on.
+  if (reply) await heard(reply);
 }
 
 if (api.downloads.onDeterminingFilename) {
@@ -135,12 +138,8 @@ api.contextMenus.onClicked.addListener((info, tab) => {
   const url = info.linkUrl ?? info.srcUrl ?? '';
   if (!isWeb(url)) return;
   const storeId = (tab as { cookieStoreId?: string } | undefined)?.cookieStoreId;
-  const from = { private: tab?.incognito ?? false, ...(storeId ? { storeId } : {}) };
-  if (info.menuItemId === 'choose') {
-    void ask({ type: 'choose', url }).then((reply) => (reply.ok ? undefined : tell(noteFor(reply, url, nameOf(url), from))));
-    return;
-  }
+  const from: From = { private: tab?.incognito ?? false, ...(storeId ? { storeId } : {}) };
   const page = info.pageUrl ?? '';
-  void add(url, { ...from, referrer: page, page })
-    .then((reply) => tell(noteFor(reply, url, nameOf(url), from)));
+  const asked = info.menuItemId === 'choose' ? ask({ type: 'choose', url }) : add(url, { ...from, referrer: page, page });
+  void asked.then((reply) => answered(reply, url, from));
 });

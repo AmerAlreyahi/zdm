@@ -10,7 +10,8 @@ const DEFAULTS: Settings = { enabled: true, minMB: 5, off: [], cookies: true, in
 export const loadSettings = async (): Promise<Settings> => (await api.storage.local.get({ ...DEFAULTS })) as unknown as Settings;
 export const saveSettings = (s: Partial<Settings>): Promise<void> => api.storage.local.set(s);
 
-export const ZDM_PAGE = 'https://github.com/AmerAlreyahi/zdm';
+/** The setup for every system. */
+export const ZDM_PAGE = 'https://github.com/AmerAlreyahi/zdm#get-it';
 /** To pass on a sign-in. Firefox counts what goes to a program on the same computer as leaving the browser, and asks for that too. */
 export const SIGN_IN = {
   permissions: ['cookies' as const],
@@ -22,6 +23,12 @@ export const hasAccess = (): Promise<boolean> => api.permissions.contains({ orig
 
 export const ask = (a: Ask): Promise<Reply> =>
   send(request(a), (host, m) => api.runtime.sendNativeMessage(host, m));
+
+/** A mark on the icon of the extension: something waits for the person in its window. */
+export async function mark(text: '!' | ''): Promise<void> {
+  await api.action.setBadgeBackgroundColor({ color: '#F0A35E' });
+  await api.action.setBadgeText({ text });
+}
 
 const browserName = (): string =>
   /Firefox\//.test(navigator.userAgent) ? 'Firefox' : /Edg\//.test(navigator.userAgent) ? 'Edge' : 'Chrome';

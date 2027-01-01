@@ -1,57 +1,77 @@
-import { api, ask, hasAccess, hello, loadSettings, saveSettings, t, ZDM_PAGE } from './api.ts';
+import { api, ask, hasAccess, hello, loadSettings, mark, saveSettings, t, ZDM_PAGE } from './api.ts';
 import { collect, kindOf, type Link, matches, tidy } from './links.ts';
 import { status } from './protocol.ts';
 import { hostOf, isOff } from './rules.ts';
-import { $, allowButton, el, translate } from './ui.ts';
+import { $, allowButton, again, el, translate } from './ui.ts';
 
 const show = (id: string, on = true) => { $(id).hidden = !on; };
-const PILL = { connected: 'good', 'not-running': 'warn', 'not-installed': 'bad' } as const;
-const WORD = { connected: 'connected', 'not-running': 'notRunning', 'not-installed': 'notFound' } as const;
+const box = (id: string) => $<HTMLInputElement>(id);
 
 async function main(): Promise<void> {
   translate();
-  $('options').addEventListener('click', () => void api.runtime.openOptionsPage());
   const asked = Number(new URLSearchParams(location.search).get('tab'));
-  if (asked) return links(asked, false);
-
-  const state = status(await hello());
-  const pill = $('state');
-  pill.className = `st ${PILL[state]}`;
-  $('stateText').textContent = t(WORD[state]);
-  pill.hidden = false;
-  if (state !== 'connected') {
-    show(state);
-    $('start').addEventListener('click', () => void ask({ type: 'open', what: 'app' }).then((r) => { if (r.ok) location.reload(); }));
-    $('get').addEventListener('click', () => void api.tabs.create({ url: ZDM_PAGE }));
-    return;
-  }
-  show('connected');
-  $('open').addEventListener('click', () => void ask({ type: 'open', what: 'app' }).then(() => window.close()));
-  show('access', !(await hasAccess()));
-  allowButton('allow', () => show('access', false));
+  if (asked) return links(asked);
 
   const [tab] = await api.tabs.query({ active: true, currentWindow: true });
-  $('all').addEventListener('click', () => void links(tab!.id!, true));
   const host = hostOf(tab?.url ?? '');
-  show('all', !!host);
-  if (!host) return;
-  const toggle = $<HTMLInputElement>('catch');
-  const paint = () => {
-    $('siteTitle').textContent = t(toggle.checked ? 'catchHere' : 'leftToBrowser');
-    show('nothing', !toggle.checked);
-  };
-  $('siteName').textContent = host;
-  toggle.checked = !isOff(host, (await loadSettings()).off);
-  paint();
-  show('site');
-  toggle.addEventListener('change', () => void (async () => {
-    const { off } = await loadSettings();
-    await saveSettings({ off: toggle.checked ? off.filter((s) => !isOff(host, [s])) : [...off, host] });
-    paint();
+  $('options').addEventListener('click', () => void api.runtime.openOptionsPage().then(() => window.close()));
+  $('start').addEventListener('click', () => void (async () => {
+    $<HTMLButtonElement>('start').disabled = true;
+    await ask({ type: 'open', what: 'app' });
+    $<HTMLButtonElement>('start').disabled = false;
+    await paint(host);
   })());
+  $('get').addEventListener('click', () => void api.tabs.create({ url: ZDM_PAGE }));
+  allowButton('allow', () => void paint(host));
+  box('send').addEventListener('change', () => void saveSettings({ enabled: box('send').checked }).then(() => paint(host)));
+  box('site').addEventListener('change', () => void (async () => {
+    const { off } = await loadSettings();
+    await saveSettings({ off: box('site').checked ? off.filter((s) => !isOff(host, [s])) : [...off, host] });
+    await paint(host);
+  })());
+  await paint(host);
+  // ZDM may be installed or started while this is open.
+  again(() => ($('panel').dataset.state === 'connected' ? undefined : paint(host)));
 }
 
-async function links(tabId: number, back: boolean): Promise<void> {
+/** One thing at a time: get ZDM, allow it, start it. Then only the two switches are left. */
+async function paint(host: string): Promise<void> {
+  const [reply, access, { enabled, off }] = await Promise.all([hello(), hasAccess(), loadSettings()]);
+  const zdm = status(reply);
+  const state = zdm === 'not-installed' ? zdm : access ? zdm : 'access';
+  const here = !isOff(host, off);
+  const on = state === 'connected';
+  if (on) void mark('');
+
+  const panel = $('panel');
+  panel.dataset.state = state;
+  panel.classList.toggle('off', !enabled || !here);
+  const [title, text] = {
+    connected: ['connected', enabled ? (here ? 'goes' : 'staysHere') : 'stays'],
+    access: ['accessTitle', 'accessText'],
+    'not-running': ['notRunning', enabled ? 'notRunningText' : 'stays'],
+    'not-installed': ['installTitle', 'installText'],
+  }[state]!;
+  $('title').textContent = t(title!);
+  $('text').textContent = t(text!);
+  show('start', state === 'not-running');
+  show('get', state === 'not-installed');
+  show('allow', state === 'access');
+  show('safe', state === 'not-running' || state === 'not-installed');
+  $('safeText').textContent = t(state === 'not-running' ? 'safeClosed' : 'safeMissing');
+
+  show('switches', on);
+  box('send').checked = enabled;
+  $('sendText').textContent = t(enabled ? 'sendOn' : 'sendOff');
+  show('siteRow', !!host);
+  $('siteName').textContent = host;
+  box('site').checked = here;
+  box('site').disabled = !enabled;
+  $('siteText').textContent = t(here ? 'siteOn' : 'siteOff');
+}
+
+/** All links of a page, from the right-click menu, in a window of its own. */
+async function links(tabId: number): Promise<void> {
   let page = '';
   let all: Link[] = [];
   try {
@@ -59,10 +79,8 @@ async function links(tabId: number, back: boolean): Promise<void> {
     page = r!.result!.page;
     all = tidy(r!.result!.links);
   } catch { /* a page the browser doesn't let extensions read */ }
-  for (const id of ['connected', 'state', 'head']) show(id, false);
+  show('panel', false);
   show('links');
-  show('back', back);
-  $('back').addEventListener('click', () => location.reload());
 
   const chosen = new Set<string>();
   let kind = 'all';
@@ -70,8 +88,8 @@ async function links(tabId: number, back: boolean): Promise<void> {
   const shown = () => all.filter((l) => (kind === 'all' || kindOf(l.name) === kind) && matches(l.name, filter.value.trim()));
   const count = () => {
     $('count').textContent = t('linkCount', all.length, chosen.size);
-    $('send').textContent = t('sendMany', chosen.size);
-    $<HTMLButtonElement>('send').disabled = !chosen.size;
+    $('sendAll').textContent = t('sendMany', chosen.size);
+    $<HTMLButtonElement>('sendAll').disabled = !chosen.size;
     const list = shown();
     $<HTMLInputElement>('every').checked = !!list.length && list.every((l) => chosen.has(l.url));
   };
@@ -102,7 +120,7 @@ async function links(tabId: number, back: boolean): Promise<void> {
     b.classList.add('on');
     draw();
   });
-  $('send').addEventListener('click', () => void (async () => {
+  $('sendAll').addEventListener('click', () => void (async () => {
     const r = await ask({ type: 'addMany', links: all.filter((l) => chosen.has(l.url)), page });
     if (r.ok) window.close();
     else { $('problem').textContent = r.message || t('notTaken'); show('problem'); }

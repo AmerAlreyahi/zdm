@@ -719,6 +719,10 @@ impl App {
             Message::Tray(there) => {
                 self.tray = there;
                 self.tell_tray();
+                // With neither an icon nor a window nobody would know that it runs.
+                if !there && !self.is_seen() {
+                    return self.show();
+                }
             }
             Message::Update(message) => return updates::update(self, message),
             Message::Asked(what, reply) => return self.asked(what, &reply),

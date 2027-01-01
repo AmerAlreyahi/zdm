@@ -15,31 +15,16 @@
   "message": "Connected to ZDM $1"
  },
  "notRunning": {
-  "message": "Not running"
+  "message": "ZDM is closed"
  },
  "notFound": {
-  "message": "Not found"
+  "message": "ZDM not found"
  },
  "options": {
-  "message": "Options"
- },
- "catchHere": {
-  "message": "Catch downloads here"
- },
- "leftToBrowser": {
-  "message": "Left to the browser"
- },
- "catchSite": {
-  "message": "Catch downloads on this site"
- },
- "nothingTitle": {
-  "message": "Nothing is caught here"
- },
- "nothingText": {
-  "message": "Right-click a link and choose Download with ZDM to send just that one."
+  "message": "Settings"
  },
  "accessTitle": {
-  "message": "Catching is off"
+  "message": "One step left"
  },
  "accessText": {
   "message": "ZDM needs your permission to see downloads made by forms, so it can leave those alone, and to pass on a site’s sign-in."
@@ -47,32 +32,20 @@
  "allow": {
   "message": "Allow"
  },
- "allLinks": {
-  "message": "All links"
- },
- "openZdm": {
-  "message": "Open ZDM"
- },
- "notRunningTitle": {
-  "message": "ZDM isn’t running"
- },
  "notRunningText": {
-  "message": "Your browser keeps downloading on its own until ZDM is back."
+  "message": "It starts by itself with your next download, or start it now."
  },
  "startZdm": {
   "message": "Start ZDM"
  },
  "installTitle": {
-  "message": "Install ZDM first"
+  "message": "Get the ZDM app"
  },
  "installText": {
-  "message": "The extension only hands downloads over. The program on your computer does the work."
+  "message": "The extension sends your downloads to it. This panel connects by itself."
  },
  "getZdm": {
-  "message": "Get ZDM"
- },
- "back": {
-  "message": "Back"
+  "message": "Download ZDM"
  },
  "linkCount": {
   "message": "$1 links, $2 chosen"
@@ -107,14 +80,8 @@
  "notTaken": {
   "message": "ZDM didn’t take it"
  },
- "zdmHasIt": {
-  "message": "ZDM has it"
- },
  "useBrowser": {
   "message": "Use the browser"
- },
- "open": {
-  "message": "Open"
  },
  "menuOne": {
   "message": "Download with ZDM"
@@ -125,35 +92,23 @@
  "menuAll": {
   "message": "Download all links"
  },
- "unitKB": {
-  "message": "KB"
- },
  "unitMB": {
   "message": "MB"
  },
- "unitGB": {
-  "message": "GB"
- },
  "optionsTitle": {
-  "message": "Extension options"
- },
- "optionsSub": {
-  "message": "Limits and folders are set in ZDM itself."
- },
- "whatToCatch": {
-  "message": "What to catch"
+  "message": "Settings"
  },
  "downloads": {
   "message": "Downloads"
  },
  "downloadsHint": {
-  "message": "Hand them to ZDM instead of the browser."
+  "message": "Instead of the browser"
  },
  "largerThan": {
   "message": "Only files larger than"
  },
  "sitesTitle": {
-  "message": "Sites to leave alone"
+  "message": "Sites to leave to the browser"
  },
  "addSite": {
   "message": "Add a site"
@@ -171,25 +126,19 @@
   "message": "Privacy"
  },
  "signIn": {
-  "message": "Pass on the sign-in for a download"
+  "message": "Pass on your sign-in"
  },
  "signInHint": {
-  "message": "Only for the file you download, only to ZDM on this computer."
+  "message": "Only for the file you download, only to ZDM on this computer"
  },
  "private": {
   "message": "Private windows"
  },
  "privateHint": {
-  "message": "Off unless you allow it in the browser."
+  "message": "Off unless you also allow it in the browser"
  },
  "leaves": {
-  "message": "What leaves this computer"
- },
- "leavesHint": {
-  "message": "Nothing. There is no account and no tracking."
- },
- "nothing": {
-  "message": "Nothing"
+  "message": "Nothing leaves this computer. No account and no tracking."
  },
  "welcomeReady": {
   "message": "Ready. Download as always."
@@ -201,10 +150,10 @@
   "message": "ZDM on this computer answered. The next file over $1 MB goes there by itself."
  },
  "welcomeAllow": {
-  "message": "ZDM on this computer answered. Allow catching, and files over $1 MB go there by themselves."
+  "message": "ZDM on this computer answered. Allow it to see downloads, and files over $1 MB go there by themselves."
  },
  "welcomeNotRunning": {
-  "message": "ZDM isn’t running. Your browser keeps downloading on its own until it is."
+  "message": "ZDM is closed. It starts by itself with your next download."
  },
  "welcomeNotFound": {
   "message": "ZDM isn’t installed on this computer yet. Your browser keeps downloading on its own."
@@ -213,12 +162,48 @@
   "message": "Press download"
  },
  "cardDownloadText": {
-  "message": "Big files open in ZDM."
+  "message": "Big files go to ZDM."
  },
  "cardMenu": {
   "message": "Right-click a link"
  },
  "cardMenuText": {
   "message": "Send just that one."
+ },
+ "goes": {
+  "message": "Downloads go straight to ZDM"
+ },
+ "stays": {
+  "message": "Downloads stay in the browser"
+ },
+ "staysHere": {
+  "message": "Downloads here stay in the browser"
+ },
+ "send": {
+  "message": "Send downloads to ZDM"
+ },
+ "sendOn": {
+  "message": "On for every site"
+ },
+ "sendOff": {
+  "message": "Off for every site"
+ },
+ "siteOn": {
+  "message": "On for this site"
+ },
+ "siteOff": {
+  "message": "Off for this site"
+ },
+ "safe": {
+  "message": "Nothing is lost"
+ },
+ "safeClosed": {
+  "message": "If it can’t start, the browser takes the file"
+ },
+ "safeMissing": {
+  "message": "The browser downloads as usual until then"
+ },
+ "smaller": {
+  "message": "Smaller ones stay in the browser"
  }
 }

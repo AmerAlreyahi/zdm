@@ -512,6 +512,32 @@ fn closing_leaves_it_beside_the_clock() {
 }
 
 #[test]
+fn woken_by_a_download_it_stays_beside_the_clock() {
+    use crate::door::Reply;
+    use zdm_protocol::door::{Answer, Ask};
+    let mut s = stage();
+    s.tell(Message::Tray(true));
+    s.tell(Message::Close);
+    assert!(!s.app.has_window());
+    let (reply, mut said) = Reply::new();
+    let add = Ask::Add {
+        url: "https://a.example/1.zip".into(),
+        name: None,
+        referrer: None,
+        cookies: None,
+        user_agent: None,
+        folder: None,
+        queue: None,
+    };
+    s.tell(Message::Asked(add, reply));
+    assert!(matches!(said.try_recv(), Ok(Answer::Added { .. })));
+    assert!(!s.app.has_window(), "nobody asked for the window");
+    // Without the icon it would run unseen.
+    s.tell(Message::Tray(false));
+    assert!(s.app.has_window());
+}
+
+#[test]
 fn a_new_version_is_offered_and_taken_only_when_asked() {
     use crate::updates::{Message as Update, State as Is};
     use zdm_update::{Error, Kind, Release};

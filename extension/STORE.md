@@ -31,7 +31,7 @@ Firefox takes the ID from the file, so it can be published at any time.
 >
 > - Press download as always, and ZDM takes over the large files: in parts, with pause and resume, also after a restart.
 > - Right-click a link to download it with ZDM, or choose which of your own servers gets it.
-> - See all links of a page, filter them, and send the ones you want.
+> - Right-click a page to see all its links, filter them, and send the ones you want.
 > - Switch it off for single sites.
 >
 > If ZDM isn't running or can't take a file, your browser downloads it as usual. Nothing is lost.
@@ -62,7 +62,7 @@ None is sold, used for anything else, or used for credit.
 
 ## For the reviewers
 
-- Without the ZDM program the window of the extension says "Not found" and downloads stay in the browser. ZDM is at
+- Without the ZDM program the window of the extension says "Get the ZDM app" and downloads stay in the browser. ZDM is at
   https://github.com/AmerAlreyahi/zdm/releases.
 - The scripts are bundled from TypeScript with esbuild, not minified. Mozilla asks for the source: give it the source of the release from GitHub.
   To build it with Node 24: `cd extension && npm ci && npm run build`, then `dist/firefox` is what was uploaded, but for the licence.

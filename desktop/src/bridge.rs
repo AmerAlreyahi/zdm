@@ -18,6 +18,9 @@ pub const CHROME: &[&str] = &[
 ];
 pub const FIREFOX: &str = "zero-download-manager@ameralreyahi.github.io";
 
+/// ZDM was woken by a download, not by a person: it stays beside the clock and opens no window.
+pub const QUIETLY: &str = "--quietly";
+
 const LONGEST: u32 = 4 << 20;
 /// The extension waits five seconds, then lets the browser go on. An answer after that would mean two copies.
 const PATIENCE: Duration = Duration::from_millis(4000);
@@ -124,6 +127,7 @@ fn start() -> bool {
     let Ok(program) = std::env::current_exe() else { return false };
     let command = || {
         let mut command = Command::new(&program);
+        command.arg(QUIETLY);
         // The pipes of the browser aren't for ZDM: it would wait for them to close.
         command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
         command

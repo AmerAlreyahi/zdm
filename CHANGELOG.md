@@ -2,6 +2,13 @@
 
 Newest first. Versions follow [semver](https://semver.org).
 
+## Next
+
+- The browser extension only hands downloads to ZDM, and has a new look: one window with two switches, for everything and for the site in front.
+- No window comes up any more when ZDM takes a download.
+- When ZDM is closed or not installed, the extension says so and offers one button to start or get it. Its icon has a mark until ZDM is reached.
+- A download from the browser starts ZDM beside the clock, without opening its window.
+
 ## 0.2.0, 29 December 2026
 
 - ZDM speaks 12 languages: English, Arabic, German, Spanish, French, Indonesian, Brazilian Portuguese, Turkish, Russian, Hindi, Japanese and

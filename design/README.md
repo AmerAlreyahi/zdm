@@ -1,6 +1,6 @@
 # ZDM design
 
-132 screens in 12 groups. Draft: liked, not every screen approved.
+131 screens in 12 groups. Draft: liked, not every screen approved.
 Two themes of its own, Iris (dark) and Mist (light), and 16 more.
 
 `fonts/` holds the fonts for the pictures (OFL). `source/` makes every board. From there: `python3 build.py && python3 measure.py && python3 build.py`, then
