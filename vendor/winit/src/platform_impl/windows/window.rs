@@ -60,7 +60,7 @@ use crate::platform_impl::platform::dpi::{
 };
 use crate::platform_impl::platform::drop_handler::FileDropHandler;
 use crate::platform_impl::platform::event_loop::{self, ActiveEventLoop, DESTROY_MSG_ID};
-use crate::platform_impl::platform::icon::{self, IconType, WinCursor};
+use crate::platform_impl::platform::icon::{self, IconType, WinCursor, WinIcon};
 use crate::platform_impl::platform::ime::ImeContext;
 use crate::platform_impl::platform::keyboard::KeyEventBuilder;
 use crate::platform_impl::platform::monitor::{self, MonitorHandle};
@@ -1257,7 +1257,13 @@ impl InitData<'_> {
 
         win.set_skip_taskbar(self.attributes.platform_specific.skip_taskbar);
         win.set_window_icon(self.attributes.window_icon.clone());
-        win.set_taskbar_icon(self.attributes.platform_specific.taskbar_icon.clone());
+        // ZDM: iced gives no icon for the taskbar, and Windows then shows one it may have kept from an
+        // older version. The program has its own inside, in every size.
+        let taskbar_icon = self.attributes.platform_specific.taskbar_icon.clone();
+        let own = || WinIcon::from_resource(1, None).ok().map(|inner| Icon { inner });
+        win.set_taskbar_icon(
+            taskbar_icon.or_else(own).or_else(|| self.attributes.window_icon.clone()),
+        );
 
         let attributes = self.attributes.clone();
 

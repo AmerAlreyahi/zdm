@@ -310,7 +310,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
         Part::Servers => (words::SERVERS_TAB_SUB(), server_switch::settings(app)),
         Part::Updates => {
             let all = updates::settings(app);
-            (words::ONCE_A_DAY(), section(app, words::UPDATES(), words::NOTHING_SENT(), all))
+            (words::ONCE_A_DAY(), section(app, words::UPDATES(), words::NEWER_ZDM(), all))
         }
     };
     let part = |words, part| (words, app.settings_part == part, Message::Set(Change::Part(part)));

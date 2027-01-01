@@ -28,6 +28,8 @@ SolidCompression=yes
 WizardStyle=modern
 SetupIconFile=..\..\assets\icons\zdm.ico
 UninstallDisplayIcon={app}\{#Exe}
+; Nothing is opened with ZDM. Said at the end, Windows looks at the icons again and forgets the old one.
+ChangesAssociations=yes
 
 [Files]
 Source: "..\..\target\release\{#Exe}"; DestDir: "{app}"; Flags: ignoreversion

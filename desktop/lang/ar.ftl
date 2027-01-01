@@ -452,6 +452,55 @@ upload-stopped = توقف الرفع. الملفات التي وصلت تبقى 
 disconnected = انقطع الاتصال.
 let-go = أفلت للرفع
 
+## Queues, the settings and servers on or off
+fold = عرض أقل
+unfold = عرض المزيد
+queues = قوائم الانتظار
+queue-empty = لا شيء ينتظر هنا
+queue-empty-sub = انقر بالزر الأيمن على تنزيل وانقله إلى هذه القائمة، أو اختر القائمة عند إضافته.
+your-browsers-sub = التنزيل الذي تضغطه هناك يُفتح في ZDM.
+extension-sub = تسلّم التنزيلات إلى ZDM فقط.
+not-working = هل هناك ما لا يعمل؟
+open-guide = افتح الدليل
+speed-title-sub = لكل تنزيل جديد.
+saving-sub = أين تُحفظ الملفات المكتملة.
+appearance-sub = مظهر ZDM وحركته.
+general-sub = لغة ZDM وحركته.
+less-movement = حركة أقل
+less-movement-sub = لا شيء ينزلق أو يتلاشى.
+themes = السمات
+rules-sub = ما ينطبق دائمًا على ملفات موقع معيّن.
+every-day = مرة يوميًا.
+newer-zdm = إصدار أحدث من ZDM، عند توفره.
+servers-tab-sub = الخوادم والأجهزة الأخرى، مفعّلة أو متوقفة.
+servers-and-pcs = الخوادم والأجهزة الأخرى
+turn-on = تفعيل
+turn-off = إيقاف
+keep-on = إبقاؤها مفعّلة
+your-servers = خوادمك
+your-servers-sub = وكذلك جهاز لك يعمل عليه ZDM Server.
+servers-off-sub = ZDM مدير تنزيلات فقط، ولا يتصل بأي خادم.
+when-on = ما تحصل عليه عند التفعيل
+on-open = افتح خوادمك
+on-open-sub = اعرض الملفات وأرسلها واجلبها عبر SFTP وFTPS وWebDAV وS3.
+on-sync = أبقِ المجلدات متطابقة
+on-sync-sub = زامن مجلدًا هنا مع مجلد على خادم.
+on-far = نزّل في مكان آخر
+on-far-sub = يواصل جهاز عليه ZDM Server العمل بينما هذا الجهاز مطفأ.
+servers-still-sub = ستعود كما تركتها، مع كلمات مرورها.
+servers-off-title = إيقاف الخوادم والأجهزة الأخرى؟
+terminal-ends = ما زالت هناك طرفية مفتوحة، وستُغلق.
+finish-first = أكملها أولًا
+finish-first-sub = بعد ذلك تتوقف الخوادم تلقائيًا.
+stop-now = أوقفها الآن
+stops-downloads = تحتفظ التنزيلات بما وصل، وتواصل عندما تستأنفها.
+stops-uploads = ما كان يُرسل يجب إرساله من جديد.
+stops-both = تحتفظ التنزيلات بما وصل. وما كان يُرسل يجب إرساله من جديد.
+nothing-changed-there = لا يتغيّر شيء على الخوادم ولا يُحذف.
+sites-go-on = تستمر التنزيلات من المواقع كالمعتاد.
+off-when-done = أوقفها عند الاكتمال
+servers-are-off = فعّل الخوادم من الإعدادات، وسيواصل تلقائيًا.
+
 ## With something to fill in. Keep what stands in { } as it is; each language has the plurals it needs.
 add-count =
     { $count ->
@@ -1052,3 +1101,46 @@ engine-the-update-isnt-the-one = هذا التحديث ليس من صنعنا، 
 engine-this-version-has-no-update = لا يتضمن هذا الإصدار تحديثًا لنظامك بعد.
 broke-off = انقطع قبل أن يكتمل. قد يكون اسم الملف السابق الآن { $name }
 update-not-saved = تعذّر حفظ التحديث: { $why }
+add-to = أضف إلى { $browser }
+store-page = يفتح صفحتها في المتجر: { $store }.
+servers-here = المحفوظة: { $all }، المتصلة: { $open }. مكانها في الشريط الجانبي.
+servers-ending =
+    { $count ->
+        [one] تتوقف عند وصول ملف واحد.
+        [two] تتوقف عند وصول ملفين.
+        [few] تتوقف عند وصول { $count } ملفات.
+        [many] تتوقف عند وصول { $count } ملفًا.
+       *[other] تتوقف عند وصول { $count } ملف.
+    }
+servers-still =
+    { $count ->
+        [one] ما زال خادم واحد محفوظًا
+        [two] ما زال خادمان محفوظين
+        [few] ما زالت { $count } خوادم محفوظة
+        [many] ما زال { $count } خادمًا محفوظًا
+       *[other] ما زال { $count } خادم محفوظًا
+    }
+servers-stay =
+    { $count ->
+        [one] يبقى خادمك وكلمة مروره محفوظين على هذا الجهاز.
+        [two] يبقى خادماك وكلمتا مرورهما محفوظة على هذا الجهاز.
+        [few] تبقى خوادمك الـ{ $count } وكلمات مرورها محفوظة على هذا الجهاز.
+        [many] تبقى خوادمك الـ{ $count } وكلمات مرورها محفوظة على هذا الجهاز.
+       *[other] تبقى خوادمك الـ{ $count } وكلمات مرورها محفوظة على هذا الجهاز.
+    }
+still-moving =
+    { $count ->
+        [one] ما زال ملف واحد يُنقل مع { $name }.
+        [two] ما زال ملفان يُنقلان مع { $name }.
+        [few] ما زالت { $count } ملفات تُنقل مع { $name }.
+        [many] ما زال { $count } ملفًا يُنقل مع { $name }.
+       *[other] ما زال { $count } ملف يُنقل مع { $name }.
+    }
+still-moving-many =
+    { $count ->
+        [one] ما زال ملف واحد يُنقل. عدد الخوادم: { $servers }.
+        [two] ما زال ملفان يُنقلان. عدد الخوادم: { $servers }.
+        [few] ما زالت { $count } ملفات تُنقل. عدد الخوادم: { $servers }.
+        [many] ما زال { $count } ملفًا يُنقل. عدد الخوادم: { $servers }.
+       *[other] ما زال { $count } ملف يُنقل. عدد الخوادم: { $servers }.
+    }

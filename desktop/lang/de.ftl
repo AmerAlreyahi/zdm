@@ -448,6 +448,55 @@ upload-stopped = Das Hochladen wurde gestoppt. Bereits angekommene Dateien bleib
 disconnected = Getrennt.
 let-go = Zum Hochladen loslassen
 
+## Queues, the settings and servers on or off
+fold = Weniger zeigen
+unfold = Mehr zeigen
+queues = Warteschlangen
+queue-empty = Hier wartet nichts
+queue-empty-sub = Klicke einen Download mit rechts an und verschiebe ihn in diese Warteschlange, oder wähle sie beim Hinzufügen.
+your-browsers-sub = Ein Download, den du dort anklickst, öffnet sich in ZDM.
+extension-sub = Sie gibt nur Downloads an ZDM weiter.
+not-working = Funktioniert etwas nicht?
+open-guide = Anleitung öffnen
+speed-title-sub = Für jeden neuen Download.
+saving-sub = Wohin fertige Dateien kommen.
+appearance-sub = Wie ZDM aussieht und sich bewegt.
+general-sub = Wie ZDM spricht und sich bewegt.
+less-movement = Weniger Bewegung
+less-movement-sub = Nichts gleitet oder blendet.
+themes = Farbschemata
+rules-sub = Was für die Dateien einer Website immer gilt.
+every-day = Einmal am Tag.
+newer-zdm = Ein neueres ZDM, wenn es eines gibt.
+servers-tab-sub = Server und andere PCs, an oder aus.
+servers-and-pcs = Server und andere PCs
+turn-on = Einschalten
+turn-off = Ausschalten
+keep-on = Eingeschaltet lassen
+your-servers = Deine Server
+your-servers-sub = Auch ein PC von dir, auf dem ZDM Server läuft.
+servers-off-sub = ZDM ist nur ein Download-Manager. Es verbindet sich mit keinem Server.
+when-on = Was du hast, wenn es an ist
+on-open = Deine Server öffnen
+on-open-sub = Dateien ansehen, senden und holen, über SFTP, FTPS, WebDAV und S3.
+on-sync = Ordner gleich halten
+on-sync-sub = Gleiche einen Ordner hier mit einem auf einem Server ab.
+on-far = Woanders herunterladen
+on-far-sub = Ein PC mit ZDM Server macht weiter, während dieser aus ist.
+servers-still-sub = Sie kommen zurück, wie du sie verlassen hast, mit ihren Passwörtern.
+servers-off-title = Server und andere PCs ausschalten?
+terminal-ends = Ein Terminal ist noch offen. Es wird geschlossen.
+finish-first = Erst fertig werden lassen
+finish-first-sub = Danach schalten sich die Server von selbst aus.
+stop-now = Jetzt anhalten
+stops-downloads = Downloads behalten, was sie haben, und gehen weiter, wenn du sie fortsetzt.
+stops-uploads = Was gerade gesendet wurde, muss neu gesendet werden.
+stops-both = Downloads behalten, was sie haben. Was gerade gesendet wurde, muss neu gesendet werden.
+nothing-changed-there = Auf den Servern wird nichts geändert oder gelöscht.
+sites-go-on = Downloads von Websites gehen wie gewohnt weiter.
+off-when-done = Ausschalten, wenn alles fertig ist
+servers-are-off = Schalte Server in den Einstellungen ein, dann geht es von selbst weiter.
+
 ## With something to fill in. Keep what stands in { } as it is; each language has the plurals it needs.
 add-count =
     { $count ->
@@ -900,3 +949,31 @@ engine-the-update-isnt-the-one = Das Update stammt nicht von uns, daher hat ZDM 
 engine-this-version-has-no-update = Für diese Version gibt es noch kein Update für dein System.
 broke-off = Es ist abgebrochen. Die vorherige Datei heißt jetzt möglicherweise { $name }
 update-not-saved = Das Update konnte nicht gespeichert werden: { $why }
+add-to = Zu { $browser } hinzufügen
+store-page = Öffnet die Seite im Store: { $store }.
+servers-here = { $all } gespeichert, { $open } verbunden. Sie haben ihren Platz in der Seitenleiste.
+servers-ending =
+    { $count ->
+        [one] Schaltet sich aus, wenn { $count } Datei angekommen ist.
+       *[other] Schaltet sich aus, wenn { $count } Dateien angekommen sind.
+    }
+servers-still =
+    { $count ->
+        [one] { $count } Server ist noch gespeichert
+       *[other] { $count } Server sind noch gespeichert
+    }
+servers-stay =
+    { $count ->
+        [one] Dein Server und sein Passwort bleiben auf diesem PC gespeichert.
+       *[other] Deine { $count } Server und ihre Passwörter bleiben auf diesem PC gespeichert.
+    }
+still-moving =
+    { $count ->
+        [one] { $count } Datei ist noch mit { $name } unterwegs.
+       *[other] { $count } Dateien sind noch mit { $name } unterwegs.
+    }
+still-moving-many =
+    { $count ->
+        [one] { $count } Datei ist noch mit { $servers } Servern unterwegs.
+       *[other] { $count } Dateien sind noch mit { $servers } Servern unterwegs.
+    }

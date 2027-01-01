@@ -448,6 +448,55 @@ upload-stopped = O envio foi interrompido. Os arquivos que já chegaram ficam no
 disconnected = Desconectado.
 let-go = Solte para enviar
 
+## Queues, the settings and servers on or off
+fold = Mostrar menos
+unfold = Mostrar mais
+queues = Filas
+queue-empty = Nada espera aqui
+queue-empty-sub = Clique com o botão direito em um download e mova-o para esta fila, ou escolha a fila ao adicionar.
+your-browsers-sub = Um download clicado lá abre no ZDM.
+extension-sub = Ela só entrega os downloads ao ZDM.
+not-working = Algo não funciona?
+open-guide = Abrir o guia
+speed-title-sub = Para cada novo download.
+saving-sub = Para onde vão os arquivos prontos.
+appearance-sub = Como o ZDM aparece e se move.
+general-sub = Como o ZDM fala e se move.
+less-movement = Menos movimento
+less-movement-sub = Nada desliza nem esmaece.
+themes = Temas
+rules-sub = O que os arquivos de um site sempre fazem.
+every-day = Uma vez por dia.
+newer-zdm = Um ZDM mais novo, quando houver.
+servers-tab-sub = Servidores e outros PCs, ativados ou não.
+servers-and-pcs = Servidores e outros PCs
+turn-on = Ativar
+turn-off = Desativar
+keep-on = Manter ativado
+your-servers = Seus servidores
+your-servers-sub = Também um PC seu com o ZDM Server.
+servers-off-sub = O ZDM é só um gerenciador de downloads. Ele não se conecta a nenhum servidor.
+when-on = O que você tem quando está ativado
+on-open = Abra seus servidores
+on-open-sub = Veja, envie e traga arquivos por SFTP, FTPS, WebDAV e S3.
+on-sync = Mantenha pastas iguais
+on-sync-sub = Sincronize uma pasta daqui com uma de um servidor.
+on-far = Baixe em outro lugar
+on-far-sub = Um PC com o ZDM Server continua enquanto este está desligado.
+servers-still-sub = Eles voltam como você deixou, com as senhas.
+servers-off-title = Desativar servidores e outros PCs?
+terminal-ends = Um terminal ainda está aberto. Ele será fechado.
+finish-first = Terminar primeiro
+finish-first-sub = Depois disso, os servidores se desativam sozinhos.
+stop-now = Parar agora
+stops-downloads = Os downloads guardam o que já têm e continuam quando você retomar.
+stops-uploads = O que estava sendo enviado terá que ser enviado de novo.
+stops-both = Os downloads guardam o que já têm. O que estava sendo enviado terá que ser enviado de novo.
+nothing-changed-there = Nada nos servidores é alterado ou excluído.
+sites-go-on = Os downloads de sites continuam normalmente.
+off-when-done = Desativar quando terminarem
+servers-are-off = Ative os servidores nas configurações, e ele continua sozinho.
+
 ## With something to fill in. Keep what stands in { } as it is; each language has the plurals it needs.
 add-count =
     { $count ->
@@ -908,3 +957,31 @@ engine-the-update-isnt-the-one = A atualização não é a que nós fizemos, ent
 engine-this-version-has-no-update = Esta versão ainda não tem atualização para o seu sistema.
 broke-off = Interrompido. O arquivo de antes agora pode se chamar { $name }
 update-not-saved = Não foi possível salvar a atualização: { $why }
+add-to = Adicionar ao { $browser }
+store-page = Abre a página na loja: { $store }.
+servers-here = { $all } salvos, { $open } conectados. Eles têm seu lugar na barra lateral.
+servers-ending =
+    { $count ->
+        [one] Desativa quando { $count } arquivo chegar.
+       *[other] Desativa quando { $count } arquivos chegarem.
+    }
+servers-still =
+    { $count ->
+        [one] { $count } servidor continua salvo
+       *[other] { $count } servidores continuam salvos
+    }
+servers-stay =
+    { $count ->
+        [one] Seu servidor e a senha dele continuam salvos neste PC.
+       *[other] Seus { $count } servidores e as senhas deles continuam salvos neste PC.
+    }
+still-moving =
+    { $count ->
+        [one] { $count } arquivo ainda está em transferência com { $name }.
+       *[other] { $count } arquivos ainda estão em transferência com { $name }.
+    }
+still-moving-many =
+    { $count ->
+        [one] { $count } arquivo ainda está em transferência com { $servers } servidores.
+       *[other] { $count } arquivos ainda estão em transferência com { $servers } servidores.
+    }

@@ -448,6 +448,55 @@ upload-stopped = Отправка остановлена. Файлы, котор
 disconnected = Отключено.
 let-go = Отпустите, чтобы отправить
 
+## Queues, the settings and servers on or off
+fold = Показать меньше
+unfold = Показать больше
+queues = Очереди
+queue-empty = Здесь ничего не ждёт
+queue-empty-sub = Щёлкните загрузку правой кнопкой и переместите её в эту очередь или выберите очередь при добавлении.
+your-browsers-sub = Загрузка, начатая там, откроется в ZDM.
+extension-sub = Оно только передаёт загрузки в ZDM.
+not-working = Что-то не работает?
+open-guide = Открыть инструкцию
+speed-title-sub = Для каждой новой загрузки.
+saving-sub = Куда попадают готовые файлы.
+appearance-sub = Как ZDM выглядит и движется.
+general-sub = Язык и движение в ZDM.
+less-movement = Меньше движения
+less-movement-sub = Ничего не скользит и не растворяется.
+themes = Темы
+rules-sub = Что всегда действует для файлов сайта.
+every-day = Раз в день.
+newer-zdm = Новая версия ZDM, когда она есть.
+servers-tab-sub = Серверы и другие ПК: вкл. или выкл.
+servers-and-pcs = Серверы и другие ПК
+turn-on = Включить
+turn-off = Выключить
+keep-on = Оставить включёнными
+your-servers = Ваши серверы
+your-servers-sub = В том числе ваш ПК, на котором работает ZDM Server.
+servers-off-sub = ZDM — только менеджер загрузок. Он не подключается ни к одному серверу.
+when-on = Что вы получите, если включить
+on-open = Откройте свои серверы
+on-open-sub = Смотрите, отправляйте и получайте файлы по SFTP, FTPS, WebDAV и S3.
+on-sync = Одинаковые папки
+on-sync-sub = Синхронизируйте папку здесь с папкой на сервере.
+on-far = Загрузка в другом месте
+on-far-sub = ПК с ZDM Server продолжит, пока этот выключен.
+servers-still-sub = Они вернутся такими, какими вы их оставили, с паролями.
+servers-off-title = Выключить серверы и другие ПК?
+terminal-ends = Терминал ещё открыт. Он будет закрыт.
+finish-first = Сначала закончить
+finish-first-sub = Потом серверы выключатся сами.
+stop-now = Остановить сейчас
+stops-downloads = Загрузки сохранят то, что уже есть, и продолжатся, когда вы их возобновите.
+stops-uploads = То, что отправлялось, придётся отправить заново.
+stops-both = Загрузки сохранят то, что уже есть. То, что отправлялось, придётся отправить заново.
+nothing-changed-there = На серверах ничего не меняется и не удаляется.
+sites-go-on = Загрузки с сайтов продолжаются как обычно.
+off-when-done = Выключить, когда закончатся
+servers-are-off = Включите серверы в настройках, и загрузка продолжится сама.
+
 ## With something to fill in. Keep what stands in { } as it is; each language has the plurals it needs.
 add-count =
     { $count ->
@@ -980,3 +1029,41 @@ engine-the-update-isnt-the-one = Это обновление не от нас, �
 engine-this-version-has-no-update = Для вашей системы пока нет обновления этой версии.
 broke-off = Прервалось. Прежний файл теперь может называться { $name }
 update-not-saved = Не удалось сохранить обновление: { $why }
+add-to = Добавить в { $browser }
+store-page = Откроет страницу в магазине: { $store }.
+servers-here = Сохранено: { $all }, подключено: { $open }. Их место на боковой панели.
+servers-ending =
+    { $count ->
+        [one] Выключится, когда придёт { $count } файл.
+        [few] Выключится, когда придут { $count } файла.
+        [many] Выключится, когда придут { $count } файлов.
+       *[other] Выключится, когда придут { $count } файла.
+    }
+servers-still =
+    { $count ->
+        [one] { $count } сервер по-прежнему сохранён
+        [few] { $count } сервера по-прежнему сохранены
+        [many] { $count } серверов по-прежнему сохранены
+       *[other] { $count } сервера по-прежнему сохранены
+    }
+servers-stay =
+    { $count ->
+        [one] { $count } сервер и его пароль останутся на этом ПК.
+        [few] { $count } сервера и их пароли останутся на этом ПК.
+        [many] { $count } серверов и их пароли останутся на этом ПК.
+       *[other] { $count } сервера и их пароли останутся на этом ПК.
+    }
+still-moving =
+    { $count ->
+        [one] { $count } файл ещё передаётся: { $name }.
+        [few] { $count } файла ещё передаются: { $name }.
+        [many] { $count } файлов ещё передаются: { $name }.
+       *[other] { $count } файла ещё передаются: { $name }.
+    }
+still-moving-many =
+    { $count ->
+        [one] { $count } файл ещё передаётся. Серверов: { $servers }.
+        [few] { $count } файла ещё передаются. Серверов: { $servers }.
+        [many] { $count } файлов ещё передаются. Серверов: { $servers }.
+       *[other] { $count } файла ещё передаются. Серверов: { $servers }.
+    }

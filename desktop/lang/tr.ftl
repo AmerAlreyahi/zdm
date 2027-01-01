@@ -448,6 +448,55 @@ upload-stopped = Yükleme durduruldu. Ulaşan dosyalar sunucuda kalır.
 disconnected = Bağlantı kesildi.
 let-go = Yüklemek için bırakın
 
+## Queues, the settings and servers on or off
+fold = Daha az göster
+unfold = Daha çok göster
+queues = Kuyruklar
+queue-empty = Burada bekleyen yok
+queue-empty-sub = Bir indirmeye sağ tıklayıp bu kuyruğa taşıyın ya da eklerken kuyruğu seçin.
+your-browsers-sub = Orada tıkladığınız bir indirme ZDM’de açılır.
+extension-sub = Yalnızca indirmeleri ZDM’ye aktarır.
+not-working = Çalışmayan bir şey mi var?
+open-guide = Rehberi aç
+speed-title-sub = Her yeni indirme için.
+saving-sub = Biten dosyaların gittiği yer.
+appearance-sub = ZDM’nin görünüşü ve hareketi.
+general-sub = ZDM’nin dili ve hareketi.
+less-movement = Daha az hareket
+less-movement-sub = Hiçbir şey kaymaz ya da solmaz.
+themes = Temalar
+rules-sub = Bir sitenin dosyaları için her zaman geçerli olan.
+every-day = Günde bir kez.
+newer-zdm = Varsa daha yeni bir ZDM.
+servers-tab-sub = Sunucular ve diğer bilgisayarlar, açık ya da kapalı.
+servers-and-pcs = Sunucular ve diğer bilgisayarlar
+turn-on = Aç
+turn-off = Kapat
+keep-on = Açık bırak
+your-servers = Sunucularınız
+your-servers-sub = ZDM Server çalışan bir bilgisayarınız da olabilir.
+servers-off-sub = ZDM yalnızca bir indirme yöneticisidir. Hiçbir sunucuya bağlanmaz.
+when-on = Açıkken neler var
+on-open = Sunucularınızı açın
+on-open-sub = SFTP, FTPS, WebDAV ve S3 ile dosyaları görün, gönderin ve alın.
+on-sync = Klasörleri aynı tutun
+on-sync-sub = Buradaki bir klasörü sunucudaki biriyle eşitleyin.
+on-far = Başka yerde indirin
+on-far-sub = Bu bilgisayar kapalıyken ZDM Server olan bir bilgisayar devam eder.
+servers-still-sub = Parolalarıyla birlikte bıraktığınız gibi geri gelirler.
+servers-off-title = Sunucular ve diğer bilgisayarlar kapatılsın mı?
+terminal-ends = Hâlâ açık bir terminal var. Kapatılacak.
+finish-first = Önce bitsin
+finish-first-sub = Sonra sunucular kendiliğinden kapanır.
+stop-now = Şimdi durdur
+stops-downloads = İndirmeler ellerindekini korur ve siz sürdürünce devam eder.
+stops-uploads = Gönderilmekte olanın yeniden gönderilmesi gerekir.
+stops-both = İndirmeler ellerindekini korur. Gönderilmekte olanın yeniden gönderilmesi gerekir.
+nothing-changed-there = Sunucularda hiçbir şey değişmez ya da silinmez.
+sites-go-on = Web sitelerinden indirmeler her zamanki gibi sürer.
+off-when-done = Bitince kapat
+servers-are-off = Ayarlardan sunucuları açın, kendiliğinden devam edecektir.
+
 ## With something to fill in. Keep what stands in { } as it is; each language has the plurals it needs.
 add-count =
     { $count ->
@@ -848,3 +897,31 @@ engine-the-update-isnt-the-one = Güncelleme bizim yaptığımız değil, bu yü
 engine-this-version-has-no-update = Bu sürümün sisteminiz için henüz bir güncellemesi yok.
 broke-off = Bağlantı koptu. Önceki dosyanın yeni adı { $name } olabilir
 update-not-saved = Güncelleme kaydedilemedi: { $why }
+add-to = { $browser } tarayıcısına ekle
+store-page = Mağaza sayfasını açar: { $store }.
+servers-here = { $all } kayıtlı, { $open } bağlı. Yerleri kenar çubuğunda.
+servers-ending =
+    { $count ->
+        [one] { $count } dosya gelince kapanır.
+       *[other] { $count } dosya gelince kapanır.
+    }
+servers-still =
+    { $count ->
+        [one] { $count } sunucu hâlâ kayıtlı
+       *[other] { $count } sunucu hâlâ kayıtlı
+    }
+servers-stay =
+    { $count ->
+        [one] Sunucunuz ve parolası bu bilgisayarda kayıtlı kalır.
+       *[other] { $count } sunucunuz ve parolaları bu bilgisayarda kayıtlı kalır.
+    }
+still-moving =
+    { $count ->
+        [one] { $name } ile { $count } dosya hâlâ aktarılıyor.
+       *[other] { $name } ile { $count } dosya hâlâ aktarılıyor.
+    }
+still-moving-many =
+    { $count ->
+        [one] { $servers } sunucuyla { $count } dosya hâlâ aktarılıyor.
+       *[other] { $servers } sunucuyla { $count } dosya hâlâ aktarılıyor.
+    }

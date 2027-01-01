@@ -31,10 +31,11 @@ See `ARCHITECTURE.md`. Parts: `core`, `protocol`, `service`, `ui-kit`, `desktop`
 - **Downloads:** the app opens on them; queues are groups in the list. Choose by click, Ctrl, Shift or a drawn box, then right-click. Chosen
   rows are rounded. The summary sits on the side or at the bottom, percentage first.
 - **One download:** one card with 8 parts, the percentage in the exact centre and the whole file, both sides the same size, no lines between.
-- **Sidebar:** a tree, categories under Downloads and places under Servers.
+- **Sidebar:** a tree with icons: categories under Downloads, the queues, places under Servers (1 January 2027).
 - **Top bar:** search in the centre, large, no frame, no shortcut text, the same space above and below.
 - **Files on servers:** one list with drag in, right-click and Download, not two panes. Sync is a tab of a server.
-- **Settings:** a page with tabs.
+- **Settings:** a page with tabs, the chosen one underlined. Servers has a tab of its own, where it can be switched off as a whole; never under
+  Appearance (1 January 2027).
 - **Many languages**, not only Arabic, after 0.1.0 as an update (28 December 2026). Each language is a file of its own, so that different models
   can write them; what a file leaves out is shown in English.
 - **Missing extension:** tell the person and give the link, but not as a banner across the page.

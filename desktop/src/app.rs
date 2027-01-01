@@ -272,6 +272,12 @@ fn window_settings() -> window::Settings {
         decorations: false,
         exit_on_close_request: false,
         icon: tray::window_icon(),
+        // As round as everything in it. Windows 10 knows only square windows.
+        #[cfg(windows)]
+        platform_specific: window::settings::PlatformSpecific {
+            corner_preference: window::settings::platform::CornerPreference::Round,
+            ..Default::default()
+        },
         ..window::Settings::default()
     }
 }

@@ -275,7 +275,7 @@ words! {
     LOOK_FOR_UPDATES,
     ONCE_A_DAY,
     EVERY_DAY,
-    NOTHING_SENT,
+    NEWER_ZDM,
 }
 
 pub fn version(number: &str) -> String {

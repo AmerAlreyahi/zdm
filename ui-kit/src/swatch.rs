@@ -5,7 +5,7 @@ use iced::{Alignment, Border, Color, Element, Length};
 use crate::glow::{Glow, Look};
 use crate::icons::{Icon, icon};
 use crate::themes::Theme;
-use crate::tokens::{Tokens, dim, gap, inside};
+use crate::tokens::{Tokens, dim, gap};
 use crate::ui::{Kind, Ui, quad};
 
 fn bar<'a, M: 'a>(width: f32, height: f32, color: Color) -> Element<'a, M> {
@@ -46,7 +46,7 @@ impl Ui {
         let t = self.t;
         let words = column![self.text(theme.name, Kind::Control, t.fg), self.cut(about, Kind::Micro, t.fg_3)];
         let mark = on.then(|| icon(Icon::Check, dim::ICON_S, t.accent));
-        let face = row![picture(Tokens::from(theme), inside(SPACE)), words.width(Length::Fill)]
+        let face = row![picture(Tokens::from(theme), 6.0), words.width(Length::Fill)]
             .push(mark)
             .spacing(gap::L)
             .align_y(Alignment::Center);

@@ -448,6 +448,55 @@ upload-stopped = Se detuvo la subida. Los archivos que llegaron se quedan en el 
 disconnected = Desconectado.
 let-go = Suelta para subir
 
+## Queues, the settings and servers on or off
+fold = Mostrar menos
+unfold = Mostrar más
+queues = Colas
+queue-empty = Aquí no espera nada
+queue-empty-sub = Haz clic derecho en una descarga y muévela a esta cola, o elige la cola al añadirla.
+your-browsers-sub = Una descarga que pulses allí se abre en ZDM.
+extension-sub = Solo pasa las descargas a ZDM.
+not-working = ¿Algo no funciona?
+open-guide = Abrir la guía
+speed-title-sub = Para cada descarga nueva.
+saving-sub = Adónde van los archivos terminados.
+appearance-sub = Cómo se ve y se mueve ZDM.
+general-sub = Cómo habla y se mueve ZDM.
+less-movement = Menos movimiento
+less-movement-sub = Nada se desliza ni se desvanece.
+themes = Temas
+rules-sub = Lo que hacen siempre los archivos de un sitio.
+every-day = Una vez al día.
+newer-zdm = Un ZDM más nuevo, cuando lo haya.
+servers-tab-sub = Servidores y otros PC, activados o no.
+servers-and-pcs = Servidores y otros PC
+turn-on = Activar
+turn-off = Desactivar
+keep-on = Dejar activado
+your-servers = Tus servidores
+your-servers-sub = También un PC tuyo con ZDM Server.
+servers-off-sub = ZDM es solo un gestor de descargas. No se conecta a ningún servidor.
+when-on = Lo que tienes cuando está activado
+on-open = Abre tus servidores
+on-open-sub = Ve, envía y trae archivos por SFTP, FTPS, WebDAV y S3.
+on-sync = Mantén carpetas iguales
+on-sync-sub = Sincroniza una carpeta de aquí con una de un servidor.
+on-far = Descarga en otro sitio
+on-far-sub = Un PC con ZDM Server sigue mientras este está apagado.
+servers-still-sub = Vuelven tal como los dejaste, con sus contraseñas.
+servers-off-title = ¿Desactivar servidores y otros PC?
+terminal-ends = Todavía hay un terminal abierto. Se cerrará.
+finish-first = Terminar primero
+finish-first-sub = Los servidores se desactivan solos después.
+stop-now = Parar ahora
+stops-downloads = Las descargas conservan lo que tienen y siguen cuando las reanudes.
+stops-uploads = Lo que se estaba enviando habrá que enviarlo de nuevo.
+stops-both = Las descargas conservan lo que tienen. Lo que se estaba enviando habrá que enviarlo de nuevo.
+nothing-changed-there = No se cambia ni se borra nada en los servidores.
+sites-go-on = Las descargas de sitios web siguen como siempre.
+off-when-done = Desactivar cuando terminen
+servers-are-off = Activa los servidores en los ajustes y seguirá solo.
+
 ## With something to fill in. Keep what stands in { } as it is; each language has the plurals it needs.
 add-count =
     { $count ->
@@ -915,3 +964,31 @@ engine-the-update-isnt-the-one = La actualización no es la que hicimos, así qu
 engine-this-version-has-no-update = Esta versión aún no tiene actualización para tu sistema.
 broke-off = Se interrumpió. Puede que el archivo anterior ahora se llame { $name }
 update-not-saved = No se pudo guardar la actualización: { $why }
+add-to = Añadir a { $browser }
+store-page = Abre su página en la tienda: { $store }.
+servers-here = { $all } guardados, { $open } conectados. Tienen su lugar en la barra lateral.
+servers-ending =
+    { $count ->
+        [one] Se desactiva cuando llegue { $count } archivo.
+       *[other] Se desactiva cuando lleguen { $count } archivos.
+    }
+servers-still =
+    { $count ->
+        [one] { $count } servidor sigue guardado
+       *[other] { $count } servidores siguen guardados
+    }
+servers-stay =
+    { $count ->
+        [one] Tu servidor y su contraseña siguen guardados en este PC.
+       *[other] Tus { $count } servidores y sus contraseñas siguen guardados en este PC.
+    }
+still-moving =
+    { $count ->
+        [one] { $count } archivo sigue en camino con { $name }.
+       *[other] { $count } archivos siguen en camino con { $name }.
+    }
+still-moving-many =
+    { $count ->
+        [one] { $count } archivo sigue en camino con { $servers } servidores.
+       *[other] { $count } archivos siguen en camino con { $servers } servidores.
+    }

@@ -448,6 +448,55 @@ upload-stopped = L’envoi a été arrêté. Les fichiers déjà arrivés resten
 disconnected = Déconnecté.
 let-go = Relâchez pour envoyer
 
+## Queues, the settings and servers on or off
+fold = Afficher moins
+unfold = Afficher plus
+queues = Files d’attente
+queue-empty = Rien n’attend ici
+queue-empty-sub = Faites un clic droit sur un téléchargement et déplacez-le dans cette file, ou choisissez-la au moment de l’ajout.
+your-browsers-sub = Un téléchargement lancé là-bas s’ouvre dans ZDM.
+extension-sub = Elle ne fait que confier les téléchargements à ZDM.
+not-working = Quelque chose ne marche pas ?
+open-guide = Ouvrir le guide
+speed-title-sub = Pour chaque nouveau téléchargement.
+saving-sub = Où vont les fichiers terminés.
+appearance-sub = L’apparence et les mouvements de ZDM.
+general-sub = La langue et les mouvements de ZDM.
+less-movement = Moins de mouvement
+less-movement-sub = Rien ne glisse ni ne s’estompe.
+themes = Thèmes
+rules-sub = Ce que font toujours les fichiers d’un site.
+every-day = Une fois par jour.
+newer-zdm = Un ZDM plus récent, quand il y en a un.
+servers-tab-sub = Serveurs et autres PC, activés ou non.
+servers-and-pcs = Serveurs et autres PC
+turn-on = Activer
+turn-off = Désactiver
+keep-on = Laisser activé
+your-servers = Vos serveurs
+your-servers-sub = Aussi un PC à vous où tourne ZDM Server.
+servers-off-sub = ZDM est seulement un gestionnaire de téléchargements. Il ne se connecte à aucun serveur.
+when-on = Ce que vous avez une fois activé
+on-open = Ouvrir vos serveurs
+on-open-sub = Voir, envoyer et récupérer des fichiers par SFTP, FTPS, WebDAV et S3.
+on-sync = Garder des dossiers identiques
+on-sync-sub = Synchronisez un dossier d’ici avec un dossier d’un serveur.
+on-far = Télécharger ailleurs
+on-far-sub = Un PC avec ZDM Server continue quand celui-ci est éteint.
+servers-still-sub = Ils reviendront tels que vous les avez laissés, avec leurs mots de passe.
+servers-off-title = Désactiver les serveurs et autres PC ?
+terminal-ends = Un terminal est encore ouvert. Il sera fermé.
+finish-first = Les terminer d’abord
+finish-first-sub = Les serveurs se désactivent ensuite tout seuls.
+stop-now = Les arrêter maintenant
+stops-downloads = Les téléchargements gardent ce qu’ils ont et continuent quand vous les reprenez.
+stops-uploads = Ce qui était en cours d’envoi devra être renvoyé.
+stops-both = Les téléchargements gardent ce qu’ils ont. Ce qui était en cours d’envoi devra être renvoyé.
+nothing-changed-there = Rien n’est modifié ni supprimé sur les serveurs.
+sites-go-on = Les téléchargements depuis les sites web continuent normalement.
+off-when-done = Désactiver quand c’est terminé
+servers-are-off = Activez les serveurs dans les paramètres, et il reprendra tout seul.
+
 ## With something to fill in. Keep what stands in { } as it is; each language has the plurals it needs.
 add-count =
     { $count ->
@@ -911,3 +960,31 @@ engine-the-update-isnt-the-one = La mise à jour n’est pas celle que nous avon
 engine-this-version-has-no-update = Cette version n’a pas encore de mise à jour pour votre système.
 broke-off = Ça a coupé. L’ancien fichier s’appelle peut-être maintenant { $name }
 update-not-saved = La mise à jour n’a pas pu être enregistrée : { $why }
+add-to = Ajouter à { $browser }
+store-page = Ouvre sa page dans la boutique : { $store }.
+servers-here = { $all } enregistrés, { $open } connectés. Ils ont leur place dans la barre latérale.
+servers-ending =
+    { $count ->
+        [one] Se désactive quand { $count } fichier sera arrivé.
+       *[other] Se désactive quand { $count } fichiers seront arrivés.
+    }
+servers-still =
+    { $count ->
+        [one] { $count } serveur est toujours enregistré
+       *[other] { $count } serveurs sont toujours enregistrés
+    }
+servers-stay =
+    { $count ->
+        [one] Votre serveur et son mot de passe restent enregistrés sur ce PC.
+       *[other] Vos { $count } serveurs et leurs mots de passe restent enregistrés sur ce PC.
+    }
+still-moving =
+    { $count ->
+        [one] { $count } fichier est encore en transfert avec { $name }.
+       *[other] { $count } fichiers sont encore en transfert avec { $name }.
+    }
+still-moving-many =
+    { $count ->
+        [one] { $count } fichier est encore en transfert avec { $servers } serveurs.
+       *[other] { $count } fichiers sont encore en transfert avec { $servers } serveurs.
+    }

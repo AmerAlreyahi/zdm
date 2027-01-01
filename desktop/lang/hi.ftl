@@ -448,6 +448,55 @@ upload-stopped = अपलोड रोक दिया गया। जो फ�
 disconnected = डिस्कनेक्ट हो गया।
 let-go = अपलोड करने के लिए छोड़ें
 
+## Queues, the settings and servers on or off
+fold = कम दिखाएं
+unfold = ज़्यादा दिखाएं
+queues = कतारें
+queue-empty = यहां कुछ इंतज़ार में नहीं है
+queue-empty-sub = किसी डाउनलोड पर राइट-क्लिक करके उसे इस कतार में ले जाएं, या जोड़ते समय कतार चुनें।
+your-browsers-sub = वहां क्लिक किया गया डाउनलोड ZDM में खुलता है।
+extension-sub = यह केवल डाउनलोड ZDM को सौंपता है।
+not-working = कुछ काम नहीं कर रहा?
+open-guide = गाइड खोलें
+speed-title-sub = हर नए डाउनलोड के लिए।
+saving-sub = पूरी हुई फ़ाइलें कहां जाती हैं।
+appearance-sub = ZDM कैसा दिखता और चलता है।
+general-sub = ZDM की भाषा और हलचल।
+less-movement = कम हलचल
+less-movement-sub = कुछ भी सरकता या धुंधलाता नहीं।
+themes = थीम
+rules-sub = किसी साइट की फ़ाइलों पर हमेशा क्या लागू होता है।
+every-day = दिन में एक बार।
+newer-zdm = नया ZDM, जब भी उपलब्ध हो।
+servers-tab-sub = सर्वर और दूसरे पीसी, चालू या बंद।
+servers-and-pcs = सर्वर और दूसरे पीसी
+turn-on = चालू करें
+turn-off = बंद करें
+keep-on = चालू रखें
+your-servers = आपके सर्वर
+your-servers-sub = आपका वह पीसी भी जिस पर ZDM Server चलता है।
+servers-off-sub = ZDM केवल डाउनलोड मैनेजर है। यह किसी सर्वर से कनेक्ट नहीं होता।
+when-on = चालू होने पर आपको क्या मिलता है
+on-open = अपने सर्वर खोलें
+on-open-sub = SFTP, FTPS, WebDAV और S3 से फ़ाइलें देखें, भेजें और लाएं।
+on-sync = फ़ोल्डर एक जैसे रखें
+on-sync-sub = यहां के फ़ोल्डर को सर्वर के फ़ोल्डर से सिंक करें।
+on-far = कहीं और डाउनलोड करें
+on-far-sub = यह पीसी बंद हो तब भी ZDM Server वाला पीसी जारी रखता है।
+servers-still-sub = वे पासवर्ड सहित वैसे ही लौटेंगे जैसे आपने छोड़े थे।
+servers-off-title = सर्वर और दूसरे पीसी बंद करें?
+terminal-ends = एक टर्मिनल अभी खुला है। वह बंद हो जाएगा।
+finish-first = पहले पूरा होने दें
+finish-first-sub = उसके बाद सर्वर अपने आप बंद हो जाएंगे।
+stop-now = अभी रोकें
+stops-downloads = डाउनलोड जितना हो चुका है उसे रखते हैं, और आपके जारी करने पर आगे बढ़ते हैं।
+stops-uploads = जो भेजा जा रहा था उसे फिर से भेजना होगा।
+stops-both = डाउनलोड जितना हो चुका है उसे रखते हैं। जो भेजा जा रहा था उसे फिर से भेजना होगा।
+nothing-changed-there = सर्वर पर कुछ भी बदला या मिटाया नहीं जाता।
+sites-go-on = वेबसाइटों के डाउनलोड हमेशा की तरह चलते रहते हैं।
+off-when-done = पूरा होने पर बंद करें
+servers-are-off = सेटिंग में सर्वर चालू करें, और यह अपने आप जारी हो जाएगा।
+
 ## With something to fill in. Keep what stands in { } as it is; each language has the plurals it needs.
 add-count =
     { $count ->
@@ -916,3 +965,31 @@ engine-the-update-isnt-the-one = यह अपडेट हमारा बन�
 engine-this-version-has-no-update = इस वर्ज़न के लिए आपके सिस्टम का कोई अपडेट अभी नहीं है।
 broke-off = यह बीच में टूट गया। पहले की फ़ाइल का नाम अब { $name } हो सकता है
 update-not-saved = अपडेट सेव नहीं हो सका: { $why }
+add-to = { $browser } में जोड़ें
+store-page = इसका स्टोर पेज खोलता है: { $store }।
+servers-here = { $all } सहेजे गए, { $open } कनेक्टेड। इनकी जगह साइडबार में है।
+servers-ending =
+    { $count ->
+        [one] { $count } फ़ाइल आने पर बंद होगा।
+       *[other] { $count } फ़ाइलें आने पर बंद होगा।
+    }
+servers-still =
+    { $count ->
+        [one] { $count } सर्वर अब भी सहेजा हुआ है
+       *[other] { $count } सर्वर अब भी सहेजे हुए हैं
+    }
+servers-stay =
+    { $count ->
+        [one] आपका सर्वर और उसका पासवर्ड इस पीसी पर सहेजा रहता है।
+       *[other] आपके { $count } सर्वर और उनके पासवर्ड इस पीसी पर सहेजे रहते हैं।
+    }
+still-moving =
+    { $count ->
+        [one] { $name } के साथ { $count } फ़ाइल अभी चल रही है।
+       *[other] { $name } के साथ { $count } फ़ाइलें अभी चल रही हैं।
+    }
+still-moving-many =
+    { $count ->
+        [one] { $servers } सर्वर के साथ { $count } फ़ाइल अभी चल रही है।
+       *[other] { $servers } सर्वर के साथ { $count } फ़ाइलें अभी चल रही हैं।
+    }

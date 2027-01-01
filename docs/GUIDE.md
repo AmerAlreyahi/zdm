@@ -164,6 +164,11 @@ folder, and whether each kind of file gets a folder of its own. A change counts 
 **Rules for a site**: the files of a site can always go to the same folder, use fewer connections, or wait in a queue. A rule for `nasa.gov` also
 counts for `images.nasa.gov`, unless that has one of its own. What you choose while adding a link counts more than a rule.
 
+**Servers**: switch servers and other PCs off, and everything about them leaves the window. Downloads from websites go on. Files still on their
+way can finish first, or stop now. Your servers stay saved and come back when you switch them on.
+
+**Less movement**, under **Appearance**, keeps everything still.
+
 ## New versions
 
 ZDM looks once a day and shows a small box above the speed. **Restart now** fetches the new version, checks our signature, and starts it;
