@@ -3,7 +3,7 @@
 use iced::keyboard::Key;
 use iced::keyboard::Modifiers;
 use iced::keyboard::key::{Code, Named};
-use iced::{Event, Point, Size, window};
+use iced::{Event, Point, Size, mouse, window};
 use zdm_protocol::{Id, Probe, Problem, Settings, State};
 
 use crate::app::{App, Filter, Message, Page};
@@ -12,6 +12,7 @@ use crate::engine::Engine;
 use crate::prefs::Dock;
 use crate::sample::Sample;
 use crate::stage::Stage;
+use crate::trail::Way;
 use crate::words;
 
 const BLENDER: &str = "blender-5.0-linux-x64.tar.xz";
@@ -1633,6 +1634,87 @@ fn z26_without_servers_zdm_is_a_download_manager_only() {
     assert!(s.app.prefs.servers && s.app.servers.is_open(1));
     assert_eq!(*server.heard.lock().unwrap(), ["right"], "the password was still there");
     assert_ne!(s.get(1).state, State::NeedsYou);
+}
+
+#[test]
+fn z26_the_side_buttons_of_the_mouse_go_back_and_forward() {
+    let mut s = stage();
+    let first = s.app.page;
+    s.side(mouse::Button::Back);
+    s.side(mouse::Button::Forward);
+    assert_eq!(s.app.page, first, "nowhere to go yet");
+    s.tell(Message::Go(Page::One(Id(1))));
+    s.tell(Message::Go(Page::Settings));
+    s.click(words::APPEARANCE());
+    let tab = |s: &Stage| (s.app.page, s.app.settings_part);
+    assert_eq!(tab(&s), (Page::Settings, crate::look::Part::Appearance));
+    s.side(mouse::Button::Back);
+    assert_eq!(tab(&s), (Page::Settings, crate::look::Part::Downloads));
+    s.side(mouse::Button::Back);
+    assert_eq!(s.app.page, Page::One(Id(1)));
+    s.side(mouse::Button::Forward);
+    s.side(mouse::Button::Forward);
+    assert_eq!(tab(&s), (Page::Settings, crate::look::Part::Appearance));
+    // A question isn't lost by a slip of the thumb.
+    s.tell(Message::AskAdd);
+    s.side(mouse::Button::Back);
+    assert!(s.app.dialog.is_some() && s.app.page == Page::Settings);
+    s.key(Named::Escape);
+    // What is gone is passed over, and another way ends the one that lay ahead.
+    s.side(mouse::Button::Back);
+    s.app.engine.remove(Id(1), false);
+    s.tell(Message::Tick);
+    s.side(mouse::Button::Back);
+    assert_eq!(s.app.page, first);
+    s.tell(Message::Go(Page::Servers));
+    s.side(mouse::Button::Forward);
+    assert_eq!(s.app.page, Page::Servers);
+    // A search is still there after a look at what it found.
+    s.tell(Message::Search("blender".into()));
+    s.tell(Message::Press(Id(s.shown()[0]), zdm_ui_kit::Press::Twice));
+    assert!(matches!(s.app.page, Page::One(_)));
+    s.side(mouse::Button::Back);
+    assert!(s.app.page == Page::List(None) && s.app.search == "blender");
+}
+
+#[test]
+fn z26_the_side_buttons_walk_through_folders() {
+    let (mut s, _) = with_a_server();
+    s.click(words::IT_MATCHES());
+    let on = "/var/www/studio-site";
+    let folder = |s: &Stage| s.app.servers.live[&1].folder.clone();
+    let open = |s: &mut Stage, to: &str| {
+        s.tell(Message::Servers(crate::servers::Message::Look(1, Some(format!("{on}{to}")))));
+    };
+    open(&mut s, "/content");
+    open(&mut s, "/assets");
+    s.tell(Message::Go(Page::List(None)));
+    s.side(mouse::Button::Back);
+    assert!(s.app.page == Page::Server(1) && folder(&s) == format!("{on}/assets"));
+    s.side(mouse::Button::Back);
+    assert_eq!(folder(&s), format!("{on}/content"));
+    s.side(mouse::Button::Back);
+    assert_eq!(folder(&s), on);
+    s.side(mouse::Button::Forward);
+    s.side(mouse::Button::Forward);
+    assert_eq!(folder(&s), format!("{on}/assets"));
+    // Twice before the slow server has answered once: both count.
+    drop(s.begin(Message::Step(Way::Back)));
+    s.side(mouse::Button::Back);
+    assert_eq!(folder(&s), on);
+    s.side(mouse::Button::Forward);
+    assert_eq!(folder(&s), format!("{on}/content"));
+    // The tabs of the server are steps as well.
+    s.click(words::SYNC());
+    s.side(mouse::Button::Back);
+    assert!(s.app.servers.live[&1].part == crate::servers::Part::Files);
+    assert_eq!(folder(&s), format!("{on}/content"));
+    // Away from the server and out of it: the folder opens only where there is a connection.
+    s.click(words::DISCONNECT());
+    s.side(mouse::Button::Back);
+    assert_eq!(s.app.page, Page::Servers);
+    s.side(mouse::Button::Forward);
+    assert!(s.app.page == Page::Server(1) && !s.app.servers.is_open(1));
 }
 
 #[test]

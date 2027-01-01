@@ -11,6 +11,7 @@ Newest first. Versions follow [semver](https://semver.org).
 - The sidebar has icons and shows your queues. Each queue has a page of its own, and every part folds.
 - Settings are drawn anew. **Servers** is a tab of its own and can be switched off: ZDM is then only a download manager. Your servers stay saved,
   and ZDM asks first when files are still on their way.
+- The side buttons of the mouse go back and forward, through the pages and through the folders of a server.
 - **Less movement** in Settings keeps everything still.
 - The pages of the extension in the stores of Chrome, Edge and Firefox open from Settings.
 - On Windows the taskbar shows the icon of ZDM, and the window has round corners on Windows 11.

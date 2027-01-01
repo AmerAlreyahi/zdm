@@ -320,8 +320,7 @@ pub fn one<'a>(app: &'a App, server: &'a Saved) -> Element<'a, AppMessage> {
                 (words.to_string(), live.part == part, press)
             };
             let mut tabs = vec![tab(words::FILES(), Part::Files), tab(words::SYNC(), Part::Sync)];
-            // The others need a shell on the server.
-            if server.kind == Protocol::Sftp && !server.only_files {
+            if server.has_shell() {
                 tabs.extend([
                     tab(words::TERMINAL(), Part::Terminal),
                     tab(words::STATUS(), Part::Status),

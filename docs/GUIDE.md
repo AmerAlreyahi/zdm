@@ -156,6 +156,8 @@ The `.deb` puts it in your path. On Windows it lies in `%LOCALAPPDATA%\Programs\
 
 `Ctrl` `V` adds the link you copied, `Ctrl` `N` opens **Add a link**, `Ctrl` `F` goes to the search, and `Esc` closes what lies on top.
 
+The side buttons of a mouse go back and forward: through the pages, their tabs, and the folders of a server.
+
 ## Settings
 
 Under **Downloads**: how many connections and downloads at once, a speed limit for everything together (in MB a second, empty for none), the

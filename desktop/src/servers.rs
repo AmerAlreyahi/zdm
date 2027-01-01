@@ -95,6 +95,11 @@ impl Saved {
         }
     }
 
+    /// The terminal, the status, Docker and the space need one on the server.
+    pub fn has_shell(&self) -> bool {
+        self.kind == Protocol::Sftp && !self.only_files
+    }
+
     /// ZDM may sign in by itself: its key is known, or TLS checks who it is.
     /// A ZDM Server that can download by itself.
     pub fn is_zdm(&self) -> bool {
@@ -914,7 +919,7 @@ impl App {
         focus(FIRST)
     }
 
-    fn look_in(&mut self, id: u32, folder: Option<String>) -> Task<AppMessage> {
+    pub fn look_in(&mut self, id: u32, folder: Option<String>) -> Task<AppMessage> {
         let live = self.servers.next(id);
         let Status::Open(link) = &live.status else { return Task::none() };
         live.looking = true;

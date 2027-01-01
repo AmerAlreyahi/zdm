@@ -206,6 +206,12 @@ impl Stage {
         self.event(Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)));
     }
 
+    /// One of the buttons at the side of the mouse.
+    pub fn side(&mut self, button: mouse::Button) {
+        self.event(Event::Mouse(mouse::Event::ButtonPressed(button)));
+        self.event(Event::Mouse(mouse::Event::ButtonReleased(button)));
+    }
+
     #[track_caller]
     pub fn click(&mut self, words: &str) {
         self.point(words);

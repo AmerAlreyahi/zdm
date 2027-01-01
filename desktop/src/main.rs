@@ -37,6 +37,7 @@ mod sync;
 mod system;
 #[cfg(test)]
 mod tests;
+mod trail;
 mod tray;
 mod updates;
 mod uploads;

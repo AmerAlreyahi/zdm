@@ -6,7 +6,7 @@ use std::time::Duration;
 use iced::keyboard::{self, Key, Modifiers, key::Named};
 use iced::theme::Mode as SystemMode;
 use iced::window::{self, Direction};
-use iced::{Event, Point, Size, Subscription, Task, event};
+use iced::{Event, Point, Size, Subscription, Task, event, mouse};
 use zdm_protocol::door::{Answer, Ask};
 use zdm_protocol::{Download, Id, New, Settings, State, Visit};
 use zdm_ui_kit::{Press, SEARCH, Tokens, Ui, dim, reveal, set_scale};
@@ -21,6 +21,7 @@ use crate::many::{self, Many};
 use crate::prefs::{Branch, Dock, Mode, Prefs};
 use crate::queues::Draft;
 use crate::servers::{self, Servers};
+use crate::trail::{Trail, Way};
 use crate::updates::{self, Updates};
 use crate::{
     console, format, health, look, prefs, rules, server_switch, sync, system, tray, uploads, view, words,
@@ -111,6 +112,8 @@ pub enum Message {
     Key(Stroke),
     // Where to look
     Go(Page),
+    /// The side buttons of the mouse.
+    Step(Way),
     /// Opens or closes a part of the sidebar.
     Fold(Branch),
     Filter(Filter),
@@ -230,6 +233,7 @@ pub struct App {
     pub list: Vec<Download>,
     pub history: History,
     pub page: Page,
+    pub trail: Trail,
     pub filter: Filter,
     /// The words in the top bar, and those above the list.
     pub search: String,
@@ -312,6 +316,7 @@ impl App {
             dark: true,
             history: History::default(),
             page: Page::List(None),
+            trail: Trail::default(),
             filter: Filter::All,
             search: String::new(),
             find: String::new(),
@@ -473,7 +478,7 @@ impl App {
         self.menu = (!about.is_empty()).then_some(Menu { at, marked, about });
     }
 
-    fn keep_shown(&mut self) {
+    pub fn keep_shown(&mut self) {
         if self.page.has_rows() {
             let shown = self.shown_ids();
             self.chosen.keep(&shown);
@@ -686,10 +691,15 @@ impl App {
     }
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
+        // A step along the way isn't one more.
+        let from = (!matches!(message, Message::Step(_))).then(|| self.place());
         let task = self.hear(message);
         let task = Task::batch([task, self.end_servers()]);
         if !self.prefs.servers && matches!(self.page, Page::Servers | Page::Server(_)) {
             self.page = Page::List(None);
+        }
+        if let Some(from) = from {
+            self.note_step(from);
         }
         task
     }
@@ -790,6 +800,7 @@ impl App {
                 self.page = page;
                 self.keep_shown();
             }
+            Message::Step(way) => return self.step(way),
             Message::Fold(branch) => {
                 if !self.prefs.folded.remove(&branch) {
                     self.prefs.folded.insert(branch);
@@ -1131,6 +1142,10 @@ pub fn heard(event: Event, status: event::Status, id: window::Id) -> Option<Mess
         Event::Window(window::Event::Focused) => Some(Message::Focused),
         // Keys that are let go in another window are never heard here.
         Event::Window(window::Event::Unfocused) => Some(Message::Held(Modifiers::empty())),
+        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Back)) => Some(Message::Step(Way::Back)),
+        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Forward)) => {
+            Some(Message::Step(Way::Forward))
+        }
         Event::Keyboard(keyboard::Event::ModifiersChanged(held)) => Some(Message::Held(held)),
         Event::Keyboard(keyboard::Event::KeyPressed { key, physical_key, modifiers, .. }) => {
             let ours = matches!(
